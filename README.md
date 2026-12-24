@@ -20,8 +20,9 @@ There is no ready-made download yet, so you build it once:
 2. Download this repository and run this in its folder:
    ```
    dotnet build src -c Release
+   dotnet build compiler -c Release
    ```
-   If RimWorld is not in Steam's default folder, see [Build](#build).
+   The second line is only needed for [custom events](#custom-events-experimental). If RimWorld is not in Steam's default folder, see [Build](#build).
 3. Copy the `mod` folder into RimWorld's `Mods` folder and name it `RimSlop`.
 4. Turn on Harmony and Rim Slop in the game's mod list.
 
@@ -60,6 +61,7 @@ If the AI can't be reached or you hit your request limit, a normal storyteller s
 | Harshness | Fair | How strong events may be and how often big threats come (below) |
 | Stand-in storyteller | Cassandra | Who takes over when the AI is away |
 | The AI also decides these | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
+| Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
 | Advanced | | Reasoning level, any other model name, and how much the AI is told |
 
 | Harshness | Strongest event | First big threat | Least time between big threats |
@@ -67,6 +69,12 @@ If the AI can't be reached or you hit your request limit, a normal storyteller s
 | Gentle | 90% of normal | day 9 | 5 days |
 | Fair | 130% | day 5 | 2.5 days |
 | Harsh | 180% | day 3 | 1 day |
+
+### Custom events (experimental)
+
+As a last resort, when neither the game's events nor the AI's own mix of building blocks can do what the story needs, the AI may write a new event as program code, 3 to 15 days ahead. The code may only use an approved part of the game: no files, internet or other programs. A hidden second copy of RimWorld then plays it through with a copy of your colony, and only what passes ever happens.
+
+Each one takes several requests and memory for the second copy. The game is saved as "Before a custom event" just before one starts, except in commitment mode. Only Claude has written real ones so far, and big modded colonies are not tested.
 
 ### Privacy
 
@@ -86,7 +94,7 @@ Removing the mod from a running game is not tested. Back up the save and switch 
 
 ## How it works
 
-The AI never runs code and never touches the game. It gets text and answers with JSON, and the mod checks everything before it happens.
+The AI never touches the game itself. It gets text and answers with JSON, and the mod checks everything before it happens. The one exception is [custom events](#custom-events-experimental), which are off by default: there the AI writes code, which is checked and rehearsed first.
 
 ```
 What happens in the colony          Recorder
@@ -140,6 +148,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Service.cs`, `Programs.cs`, `WebAi.cs` | The AI services and how to ask them |
 | `Settings.cs`, `StoryTab.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
+| `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
 | `SelfTest.cs` | The tests in the game (debug builds only) |
 
 [HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
@@ -175,6 +184,7 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 |---|---|
 | `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers |
 | `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder |
+| `./test.ps1 -Custom` | About two minutes: a custom event from idea to event, with a real rehearsal |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
 | `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 

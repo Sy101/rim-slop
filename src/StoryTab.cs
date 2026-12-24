@@ -93,10 +93,12 @@ public class MainTabWindow_Story : MainTabWindow
                 foreach (var line in master.Chronicle.Reverse()) yield return (When(line.tick), line.text);
                 break;
             case Page.Plans when !spoilers:
-                yield return ("", $"{master.Plans.Count} things are planned, {master.Held.Count} dice rolls are waiting for a decision.");
+                yield return ("", $"{master.Plans.Count} things are planned, {master.Held.Count} dice rolls are waiting for a decision."
+                    + (master.Workshop.Drafts.Count > 0 ? $" A custom event is {master.Workshop.Status}." : ""));
                 break;
             case Page.Plans:
                 foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return ("in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title));
+                foreach (var draft in master.Workshop.Drafts) yield return ("custom", $"{Text.ForPlayer(draft.title)} ({master.Workshop.Status}): {Text.ForPlayer(draft.idea)}");
                 foreach (var roll in master.Held) yield return ("waiting", Text.ForPlayer(roll.what));
                 foreach (var entry in master.Sky) yield return ("sky", $"{DefDatabase<WeatherDef>.GetNamedSilentFail(entry.weather)?.LabelCap ?? entry.weather} for {entry.ticks.ToStringTicksToPeriod()}");
                 if (master.Notes != "") yield return ("notes", Text.ForPlayer(master.Notes));

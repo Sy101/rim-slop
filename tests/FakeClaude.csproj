@@ -6,6 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\src\Service.cs;..\src\Programs.cs;..\src\WebAi.cs;..\src\Text.cs;..\src\Protocol.cs" />
+    <Compile Include="..\src\Service.cs;..\src\Programs.cs;..\src\WebAi.cs;..\src\Text.cs;..\src\Protocol.cs;..\src\Allowed.cs" />
+    <ProjectReference Include="..\compiler\RimSlop.Compiler.csproj" />
   </ItemGroup>
 </Project>

@@ -2,13 +2,17 @@
 # Your normal saves, settings and mod list are not used.
 #   ./test.ps1          uses a fake Claude with fixed answers
 #   ./test.ps1 -Live    plays a few days with the real Claude Code (uses your plan)
+#   ./test.ps1 -Custom  custom events only: writing, rehearsal in a second hidden copy of the game, and the event itself (a few minutes)
+#   ./test.ps1 -Live -Idea "..." -Model opus    the real Claude Code writes one custom event from this idea
 param(
     [string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld',
     [int]$TimeoutSeconds = 420,
     [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
-    [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6
+    [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6,
+    [switch]$Custom, [string]$Idea = ''
 )
 $ErrorActionPreference = 'Stop'
+if (($Custom -or $Idea) -and -not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 3000 }
 
 # Only one test may run the game at a time, and never next to the player's own game.
 # Taken before anything is prepared, because all tests share the link to the mod and the data folder.
@@ -27,7 +31,7 @@ if (-not $old -or $old.Target -ne $modFolder) {
     New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
 }
 
-$data = Join-Path $env:TEMP 'rimslop-test'
+$data = Join-Path $env:TEMP $(if ($Custom -or $Idea) { 'rimslop-test-custom' } else { 'rimslop-test' })
 $fake = "$data\fake"
 New-Item -ItemType Directory -Force "$data\Config", $fake | Out-Null
 Remove-Item $(if ($Live) { "$data\Screenshots\live-*.png" } else { "$data\Screenshots\*.png" }), "$fake\*", "$data\Config\Mod_*RimSlop*" -ErrorAction SilentlyContinue
@@ -64,6 +68,7 @@ function Build($project, $configuration) {
     if ($LASTEXITCODE) { throw "$project $configuration build failed" }
 }
 
+Build compiler Release
 Build src Debug
 Build tests Debug
 $env:RIMSLOP_FAKE = $fake
@@ -72,6 +77,7 @@ $env:RIMSLOP_LIVE_MODEL = $Model
 $env:RIMSLOP_LIVE_EFFORT = $Effort
 $env:RIMSLOP_LIVE_PLANS = $Plans
 $env:RIMSLOP_LIVE_CALLS = $MaxCalls
+$env:RIMSLOP_LIVE_IDEA = $Idea
 # Started from inside a Claude Code session, the game would pass these on to the player's Claude Code.
 Get-ChildItem env: | Where-Object Name -Match '^CLAUDE' | ForEach-Object { Remove-Item "env:$($_.Name)" }
 
@@ -89,7 +95,7 @@ try {
     foreach ($mod in $workshop) { New-Item -ItemType Junction -Path $mod.Link -Target $mod.Folder | Out-Null }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $game = Start-Process "$RimWorldDir\RimWorld.exe" -PassThru -WorkingDirectory $RimWorldDir -ArgumentList `
-        '-quicktest', $(if ($Live) { '-rimsloplive' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
+        '-quicktest', $(if ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
     if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
     "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds."
     Copy-Item "$env:USERPROFILE\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs\Player.log" "$data\Player.log" -ErrorAction SilentlyContinue

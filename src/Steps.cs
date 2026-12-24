@@ -84,6 +84,7 @@ public static partial class Steps
         ["breakdown"] = new((step, _) => step.Remove("name"), RunBreakdown),
         ["delay"] = new((step, check) => Range(step, check, "hours", 0.5f, 240, 6), (_, _) => Outcome.Done), // Handled by RunList.
         ["chance"] = new(CheckChance, (_, _) => Outcome.Done), // Handled by RunList.
+        ["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => scene.Master.Workshop.Begin(step, scene)), // Only the workshop makes these.
     };
 
     // ---- Lists ----
@@ -193,6 +194,8 @@ public static partial class Steps
         if (WhyNotOf(steps) is { } text) SendLetter(title, text, LetterDefOf.NegativeEvent);
     }
 
+    public static bool IsCustom(Planned item) => Json.Array(item.steps) is [JsonObject step, ..] && Json.Str(step, "do") == "custom";
+
     // The reason these steps hold ready, or null.
     private static string WhyNotOf(IEnumerable<JsonObject> steps) =>
         steps.Select(step => Json.Str(step, "if_not") is var text && text != "" ? text : WhyNotOf(Branches(step))).FirstOrDefault(text => text != null);
@@ -221,6 +224,7 @@ public static partial class Steps
             (tick, latest) = (tick + wait, latest + wait);
             if (kind == "event" && DefDatabase<IncidentDef>.GetNamedSilentFail(Json.Str(step, "name")) is { } def && Catalog.IsBigThreat(def)) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
             if (kind == "settlement") found.AddRange([(Rare.Settlement, tick), (Rare.Settlement, latest)]);
+            if (kind == "custom" && Json.Bool(step, "threat")) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
             if (kind != "chance") continue;
             var (first, last) = (int.MaxValue, latest);
             foreach (string inner in (string[])["steps", "otherwise"])

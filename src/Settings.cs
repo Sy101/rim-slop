@@ -36,6 +36,8 @@ public class Settings : ModSettings
     public Harshness harshness = Harshness.Fair;
     public string standIn = "Cassandra";
     public string program = "";
+    public bool customEvents;
+    public string customModel = ""; // Empty: chosen by CustomModel.
     // The most the report to the AI lists.
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
@@ -49,6 +51,8 @@ public class Settings : ModSettings
 
     public Service Service => Service.Get(service);
     public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
+    // Writing code is harder than planning. Of other services we don't know what the player can use, so there it is the model they already chose.
+    public string CustomModel => !Service.Local && customModel != "" && ModelName.IsMatch(customModel) ? customModel : Service.Id == "claude" ? "opus" : Model;
     // Without a path it is only the server, and the part we need is under /v1.
     public string Address => !Service.Local ? Service.Url : Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.AbsolutePath == "/" ? address.TrimEnd('/') + "/v1" : address;
     public string ProgramPath => Service.Program == null ? null : Programs.Find(Service.Program, program);
@@ -106,6 +110,8 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref harshness, "harshness", Harshness.Fair);
         Scribe_Values.Look(ref standIn, "standIn", "Cassandra");
         Scribe_Values.Look(ref program, "program", "");
+        Scribe_Values.Look(ref customEvents, "customEvents");
+        Scribe_Values.Look(ref customModel, "customModel", "");
         Scribe_Values.Look(ref peopleListed, "peopleListed", 24);
         Scribe_Values.Look(ref factionsListed, "factionsListed", 20);
         Scribe_Values.Look(ref activeQuestsListed, "activeQuestsListed", 12);
@@ -152,6 +158,8 @@ public class RimSlopMod : Mod
         Instance = this;
         Settings.Current = GetSettings<Settings>();
         Rolls.PatchAll("Sy101.RimSlop");
+        if (Rehearsal.On) Rehearsal.Watchdog();
+        else System.Threading.Tasks.Task.Run(RehearsalRun.DeleteOld);
     }
 
     public override string SettingsCategory() => "Rim Slop";
@@ -168,7 +176,7 @@ public class RimSlopMod : Mod
         Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
             {
                 if (each == settings.Service) return;
-                (settings.service, settings.model, settings.program) = (each.Id, each.DefaultModel, "");
+                (settings.service, settings.model, settings.customModel, settings.program) = (each.Id, each.DefaultModel, "", "");
                 installed = null;
             },
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
@@ -213,6 +221,16 @@ public class RimSlopMod : Mod
         list.Label($"Now: events up to {settings.MaxStrength:P0} of normal strength, big threats from day {settings.FirstBigThreatDay:0} and at least {settings.DaysBetweenBigThreats:0.#} days apart.");
         Choose(list, "Stand-in storyteller", settings.StandIn.LabelCap, DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder),
             def => def.LabelCap, def => settings.standIn = def.defName, "Takes over whenever the AI is not available.");
+        list.GapLine();
+
+        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
+        if (settings.customEvents)
+        {
+            if (!service.Local) Choose(list, "Model that writes them", ModelLabel(settings.CustomModel), service.Models.Select(each => each.id), ModelLabel, value => settings.customModel = value,
+                "Writing code is harder than planning, so a stronger model gets there with fewer tries.");
+            list.Label("Each one takes several requests. During a rehearsal a second copy of the game runs in the background without a window: it needs memory, and your game may be a bit slower for a few minutes. Your game stops for a moment before each one, as when it saves. They are only written while less than half of the request limit is used.\n"
+                + "Just before such an event starts, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again. Switching this off also ends one that is going on.");
+        }
         list.GapLine();
 
         list.Label("The AI also decides these. Unticked ones are left to the game's own dice.");

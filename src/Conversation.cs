@@ -15,8 +15,11 @@ public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps, 
 public sealed record WeatherChoice(string Name, float Hours);
 public sealed record RollChoice(int Id, string Action, float Hours, JsonObject Step, string Why);
 
+public sealed record CustomIdea(string Title, float InDays, string Idea, string Why);
+
 public sealed class Plan
 {
+    public CustomIdea Custom;
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
     public readonly List<RollChoice> Rolls = [];
@@ -47,6 +50,7 @@ public sealed class Conversation
     private readonly Service service = Settings.Current.Service;
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.Model, effort = Settings.Current.effort;
     private readonly TimeSpan timeout = Settings.Current.Timeout;
+    private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
 
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
@@ -92,8 +96,8 @@ public sealed class Conversation
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
         waiting = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token)
-            : WebAi.Ask(service.Name, address, key, model, effort, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token));
+            ? Programs.Ask(service, program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token)
+            : WebAi.Ask(service.Name, address, key, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)
@@ -176,6 +180,14 @@ public sealed class Conversation
             var found = Colony.Match(Json.Str(entry, "name"), RimSlop.Rolls.PossibleWeather(map), out string hint);
             if (found != null) plan.Weather.Add(new WeatherChoice(found.defName, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 72)));
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
+        }
+
+        // The last resort: without a reason why events and steps can't do it, there is none.
+        if (custom && answer["custom"] is JsonObject idea && Text.Clean(Json.Str(idea, "idea"), 1000, lines: true) is { Length: > 0 } what && Text.Clean(Json.Str(idea, "missing"), 400) is { Length: > 0 } missing)
+        {
+            Log.Message("[Rim Slop] A custom event is needed: " + missing);
+            string title = Text.Clean(Json.Str(idea, "title"), 60);
+            plan.Custom = new CustomIdea(title == "" ? "Something new" : title, Math.Clamp(Json.Num(idea, "in_days") ?? 5, Workshop.MinDays, Workshop.MaxDays), what, Text.Clean(Json.Str(idea, "why"), 200));
         }
 
         foreach (var entry in Json.List(answer, "rolls").Take(30)) ReadRoll(entry, plan, errors);
