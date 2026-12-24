@@ -1,8 +1,8 @@
 # Rim Slop: handoff
 
-**Goal:** a RimWorld 1.7 mod where an LLM is the storyteller (game master), running on the player's own AI subscription.
+**Goal:** a RimWorld 1.7 mod where an LLM is the storyteller (game master), running on the player's own AI subscription, or on an open model on their own computer.
 
-**Status (24 December 2026):** Claude Code runs the whole story in the game (build order steps 1 to 6). Three separate attempts were built and compared (pull requests 4, 5 and 6). This is the combined version: attempt A with the best parts of B and C. Not proven yet: long games and balance.
+**Status (24 December 2026):** The AI runs the whole story in the game (build order steps 1 to 6), and the player chooses which AI. Three separate attempts were built and compared (pull requests 4, 5 and 6). This is the combined version: attempt A with the best parts of B and C. Not proven yet: long games and balance.
 
 ## What we found
 
@@ -33,6 +33,24 @@ claude -p "<colony summary>" --model haiku --effort low --safe-mode --tools "" -
 
 The answer is in the `structured_output` field.
 
+### Other AI services
+Checked on 24 December 2026. The list is in `Service.cs`.
+
+| Route | How | Tested |
+|---|---|---|
+| Claude plan | Claude Code | Real plans in the game |
+| ChatGPT plan | Codex (`codex exec`), 0.180 | Real plans from a real report, outside the game: 6 to 10 s |
+| Google AI plan | Antigravity (`agy`), 1.6.4 | Only until the sign-in. No real plan yet |
+| Open model on this computer | Ollama or LM Studio, over their OpenAI-style web API | Real plans with Ollama and `qwen3:8b`, outside the game: 16 s on an RTX 5070 Ti. LM Studio not tested |
+| API key: OpenAI, Gemini, Qwen, Mistral, DeepSeek, OpenRouter | The same web API | Addresses and error messages only. No real plan yet, because that needs keys |
+
+- **Codex** has no single switch for "no tools", so we turn off each one. It stops at a switch it doesn't know, so a very old Codex has to be updated.
+- **Antigravity** has no place for rules, so they go in front of the report. The reasoning level is part of the model name. Signed out, it opens the browser at every try, so the mod asks `agy login --status` first. Google's [terms](https://antigravity.google/terms/) allow starting the unmodified program this way. The older Gemini CLI is left out: its terms call this a violation.
+- **Local models:** Ollama lets a model read only 4,000 tokens on graphics cards under 24 GB, and silently drops the rest, rules included. The mod notices and says so. `qwen3:8b` makes more mistakes than the big models, such as an event without a name.
+- **Web API:** models differ in which reasoning levels they accept. If one refuses, the mod asks again without the extras.
+- **Alibaba's Coding Plan** forbids use outside coding tools, so it is not offered.
+- **API keys** are kept as plain text in the mod's settings file, never in a save or a log.
+
 ## Approach
 
 We write our own mod from scratch. RimAgent is only a source of ideas: we don't copy or build on its code.
@@ -55,7 +73,7 @@ Components don't save their own data, so our memory of the story belongs in a `G
 All C#, inside the mod, with no helper program:
 
 - `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format.
-- `Conversation.cs` runs one planning talk, `Claude.cs` starts Claude Code in the background.
+- `Conversation.cs` runs one planning talk. `Service.cs` lists the AI services, `Programs.cs` starts Claude Code, Codex or Antigravity in the background, `WebAi.cs` asks local models and API services.
 - `Steps.cs` checks and runs the building blocks. `Catalog.cs` finds every event and quest, also from other mods.
 - `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls and brings in the stand-in storyteller.
 - `Rolls.cs` catches the game's own dice. `Settings.cs` and `StoryTab.cs` are what the player sees.
@@ -67,7 +85,7 @@ All C#, inside the mod, with no helper program:
 - When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay.
 
 ### Settings
-- **Model:** a list of names Claude Code accepts, plus a free text field for others. All ten in the list were tried on 24 December 2026 (Claude Code 2.1.358).
+- **AI service and model:** a list of models for each service, plus a free text field for others. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Request limit:** a number per real hour, day or week, counted back from now.
 - **Reasoning level (advanced):** `--effort`. Each level has its own time limit. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
 
@@ -96,9 +114,9 @@ Tested outside the game on a made-up colony: linking steps by ID gave 2 of 6 val
 ### Harness
 A small loop of our own. The AI answers each round with either lookups (a colonist, a faction, an event search) or a finished plan. The mod answers lookups from the live game and sends back checker errors. Limit the rounds.
 
-Claude Code is used only as "text in, JSON out", with its own tools switched off, so no MCP server is needed. Decided: the first version supports Claude Code only. The same loop should later work with Codex (`codex exec --output-schema`) and API keys.
+Claude Code is used only as "text in, JSON out", with its own tools switched off, so no MCP server is needed. Codex and Antigravity are used the same way.
 
-Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none. Codex was not tested.
+Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none.
 
 ### Memory
 Each part has a fixed size limit, so the briefing doesn't grow with the colony's age:
@@ -119,12 +137,12 @@ Steps 1 to 6 are done.
 4. **Real game master:** add memory and the lookup loop, plan about a day ahead and re-plan after big moments.
 5. **Recipes:** start with a few building blocks and the checker.
 6. **Full control:** take over the game's own random rolls, one kind at a time.
-7. **More freedom:** extra AI services and a personality.
+7. **More freedom:** a personality. Extra AI services are done.
 
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
 Tests:
-- `dotnet run --project tests`: a few seconds, without the game.
+- `dotnet run --project tests`: a few seconds, without the game. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
 - `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
 - `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
 

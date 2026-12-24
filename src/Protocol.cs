@@ -3,6 +3,9 @@ namespace RimSlop;
 // What the AI is told, and the shape its answers must have.
 public static class Protocol
 {
+    // For services that take no schema of their own.
+    public static string InText(string rules, string schema) => $"{rules}\n\nAnswer with one JSON object and nothing else. It must fit this JSON schema:\n{schema}";
+
     public const string Rules = """
 You are the storyteller of a RimWorld colony. You alone decide what happens to it: raids, traders, visitors, disease, quests, weather, breakdowns.
 

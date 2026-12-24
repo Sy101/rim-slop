@@ -6,6 +6,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\src\Claude.cs;..\src\Text.cs;..\src\Protocol.cs" />
+    <Compile Include="..\src\Service.cs;..\src\Programs.cs;..\src\WebAi.cs;..\src\Text.cs;..\src\Protocol.cs" />
   </ItemGroup>
 </Project>
