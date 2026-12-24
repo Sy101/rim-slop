@@ -100,7 +100,7 @@ public static class Recorder
             {
                 if (def == TaleDefOf.SoldPrisoner)
                 {
-                    if (args is [_, Pawn sold, ..]) master.Forget(sold); // After the one who sold them.
+                    if (args is [_, Pawn sold, ..]) Gone(master, sold, "sold"); // After the one who sold them.
                     return;
                 }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
@@ -125,8 +125,14 @@ public static class Recorder
         // A colonist who is let out of prison, or a slave who was one before, stays.
         private static void Postfix(Thing __0) => Safely(master =>
         {
-            if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) master.Forget(gone);
+            if (__0 is Pawn { RaceProps.Humanlike: true, Dead: false, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
         });
+    }
+
+    private static void Gone(GameMaster master, Pawn pawn, string how)
+    {
+        master.Record($"{Colony.Tag(pawn)} was {how}"); // The game sends no letter about it.
+        master.Forget(pawn);
     }
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>

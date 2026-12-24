@@ -637,10 +637,12 @@ public partial class SelfTest(Game game) : GameComponent
         reactor.SetFaction(Faction.OfPlayer);
         reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
         RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""");
-        int during = IncidentWorker_Picky.Fired.Count, away = Master.AllowedTick(Map, Rare.BigThreat) - Find.TickManager.TicksGame;
+        int during = IncidentWorker_Picky.Fired.Count;
+        string held = Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]";
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky"); // Or it would count as the next big threat itself.
+        int away = Master.AllowedTick(Map, Rare.BigThreat) - Find.TickManager.TicksGame;
         reactor.Destroy();
-        RunPicky(Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]");
-        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky");
+        RunPicky(held);
         Check(during == 0 && away >= GameMaster.Gap(Rare.BigThreat) && IncidentWorker_Picky.Fired.Count == 1, $"no big threat is added while the ship starts up: {during}, the next one is {away} ticks away. Afterwards it comes: {IncidentWorker_Picky.Fired.Count}");
         picky.category = category;
 
@@ -937,7 +939,8 @@ public partial class SelfTest(Game game) : GameComponent
             ((List<Planned>)Master.Plans).Add(new Planned { id = -9, title = "About Violet", tick = far, giveUpTick = far, steps = """[{"do":"letter","title":"Violet","text":"Violet sings."}]""" });
             action(person);
             int kept = ((List<Planned>)Master.Plans).RemoveAll(item => item.id == -9);
-            Check(kept == (leaves ? 0 : 1), $"{way}: what was planned about them {(leaves ? "is withdrawn" : "stays")}");
+            bool told = Master.Log.Any(line => line.text.StartsWith(Colony.Tag(person) + " was "));
+            Check(kept == (leaves ? 0 : 1) && told == leaves, $"{way}: what was planned about them {(leaves ? "is withdrawn, and the AI is told" : "stays")}");
             if (!person.Destroyed) person.Destroy();
         }
 
@@ -980,8 +983,15 @@ public partial class SelfTest(Game game) : GameComponent
         int again = Help();
         arrivals.Remove(IncidentDefOf.RaidFriendly);
         foreach (var fighter in fighters) fighter.Destroy();
-        int peace = Help();
-        Check(helped is > 60 and < 230 && (friendless, again, peace) == (0, 0, 0), $"allies come in {helped} of 2000 moments of a fight. Without allies {friendless}, a day after the last time {again}, in peace {peace}");
+        // Two who only stand around: enough for the game's own check, but no high danger.
+        AccessTools.Field(typeof(DangerWatcher), "lastColonistHarmedTick").SetValue(Map.dangerWatcher, -10000);
+        var idle = Enumerable.Range(0, 2).Select(_ => New(DefDatabase<PawnKindDef>.GetNamed("Mercenary_Gunner"), enemy)).ToList();
+        ally.def.allowedArrivalTemperatureRange = new FloatRange(-300, 300);
+        int small = Help();
+        bool possible = IncidentDefOf.RaidFriendly.Worker.CanFireNow(StorytellerUtility.DefaultParmsNow(IncidentDefOf.RaidFriendly.category, Map));
+        ally.def.allowedArrivalTemperatureRange = fine;
+        foreach (var fighter in idle) fighter.Destroy();
+        Check(helped is > 60 and < 230 && (friendless, again, small) == (0, 0, 0) && possible, $"allies come in {helped} of 2000 moments of a fight. Without allies {friendless}, a day after the last time {again}, without high danger {small}, though the game would allow it: {possible}");
         foreach (var (faction, kind) in kinds) SetTie(faction, kind);
 
         // The correction fails, but the first answer had a good part.
