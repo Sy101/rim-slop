@@ -1,4 +1,4 @@
-# Story Slob: handoff
+# Rim Slop: handoff
 
 **Goal:** a RimWorld 1.7 mod where an LLM is the storyteller (game master), running on the player's own AI subscription.
 
