@@ -109,7 +109,7 @@ public class Checker(Catalog catalog, float maxStrength, float bigThreatGapHours
                     step.name = entry.Name;
                     if (entry.BigThreat) BigThreat(level, hours, Wrong);
                 }
-                if (!string.IsNullOrEmpty(step.target) && !quest) Need(Names.Factions, Names.Of, "faction");
+                if (!string.IsNullOrEmpty(step.target) && !quest) Need(Names.Factions.Where(faction => entry?.Incident == null || Catalog.Suits(entry.Incident, faction)), Names.Of, "faction that would do this (enemies raid, others visit)");
                 else step.target = null;
                 break;
             case "letter":

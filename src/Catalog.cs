@@ -64,6 +64,11 @@ public class Catalog
         .SelectMany(value => value is IncidentDef one ? [one] : (value as IEnumerable)?.OfType<IncidentDef>() ?? [])
         .ToHashSet();
 
+    // The game trusts a faction it is given, so it would let friends raid and enemies come to trade.
+    public static bool Suits(IncidentDef def, Faction faction) =>
+        def.category == IncidentCategoryDefOf.ThreatBig || def.category == IncidentCategoryDefOf.ThreatSmall ? faction.HostileTo(Faction.OfPlayer)
+        : def.category?.defName != "FactionArrival" || !faction.HostileTo(Faction.OfPlayer);
+
     // The colony first, then other places the player has people, then the world.
     public static IIncidentTarget TargetFor(IncidentDef def)
     {

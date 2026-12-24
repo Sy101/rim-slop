@@ -295,6 +295,7 @@ public class Director(Game game) : GameComponent
         call = null;
         failures++;
         lastError = Words.Clean(error, 200);
+        if (!lastError.EndsWith('.')) lastError += ".";
         // Real time, because game speed must not turn into more calls: 30 s, 1 min, 2 min … up to 32 min.
         retryAt = Time.realtimeSinceStartup + 30f * (1 << Math.Min(failures - 1, 6));
         Log.Message($"[Rim Slop] No plan: {lastError}");

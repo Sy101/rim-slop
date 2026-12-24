@@ -154,6 +154,16 @@ public class SelfTest(Game game) : GameComponent
         if (!who.Awake()) who.jobs.EndCurrentJob(JobCondition.InterruptForced);
     }
 
+    private static void SkipTo(int day)
+    {
+        Find.TickManager.DebugSetTicksGame(day * Director.Day);
+        // Otherwise the game stops to ask for these names.
+        Faction.OfPlayer.Name = "Ashfield People";
+        var home = (RimWorld.Planet.Settlement)Names.Home.Parent;
+        home.Name = "Ashfield";
+        home.namedByPlayer = true;
+    }
+
     private static Pawn NewPerson(Faction faction)
     {
         var person = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager, faction);
@@ -194,7 +204,7 @@ public class SelfTest(Game game) : GameComponent
             """);
         Say($$"""
             {"schedule":[{{recipe}},
-              {"hours":1,"why":"a gift","steps":[{"do":"event","name":"ResourcePodCrash","title":"Falling {gift}","text":"Something burns in the sky."}]},
+              {"hours":1,"why":"a gift","steps":[{"do":"event","name":"ResourcePodCrash","title":"Falling {gift}","text":"Something burns in the sky."},{"do":"event","name":"FarmAnimalsWanderIn","title":"Strays","text":"Hooves in the mud."}]},
               {"hours":1,"why":"breaks","steps":[{"do":"event","name":"Test_Throws"},{"do":"items","name":"WoodLog","amount":5,"title":"After the broken event","text":"Still here."}]},
               {"hours":4,"why":"still wrong","steps":[{"do":"event","name":"NoSuchEvent"}]}],
              "chronicle":"Three people crashed here.","notes":"The stranger may return.","comment":"Let us begin."}
@@ -217,6 +227,8 @@ public class SelfTest(Game game) : GameComponent
         var letter = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().FirstOrDefault();
         Check($"letter with choices arrived, markup removed ({letter?.Label.RawText})", letter?.Label.RawText == letterTitle && !letter.Text.RawText.Contains("{") && !letter.Text.RawText.Contains("(*"));
         Check("normal event fired with the AI's letter", LetterThere("Falling (gift)"));
+        string strays = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter>().FirstOrDefault(one => one.Label.RawText == "Strays")?.Text.RawText;
+        Check($"the AI's words come first, then the game's own ({strays})", strays?.StartsWith("Hooves in the mud.\n\n") == true && strays.Length > 40 && !strays.Contains("BASETEXT"));
         Check("the step after a throwing event still ran", LetterThere("After the broken event") && Catalog.Broken.Any(def => def.defName == "Test_Throws"));
         if (letter == null) yield break;
         letter.OpenLetter();
@@ -430,7 +442,32 @@ public class SelfTest(Game game) : GameComponent
         Check($"a death is a milestone ({string.Join("; ", D.milestones)})", D.milestones.Any(line => line.Contains($"{Names.Of(second)} died")));
         Check("a death brings the next plan forward", D.NextPlanTick <= D.LastPlanTick + 7 * Director.Hour);
 
-        // 13. Run a few days to see that nothing piles up, then save and load once more.
+        // 13. A raid and a quest, later in the game. Two raids close together are refused.
+        foreach (var old in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(old);
+        SkipTo(20);
+        yield return PlanRound(); // to see what is possible now
+        string questName = D.Catalog.Available.First(entry => entry.def is QuestScriptDef).Name;
+        string enemyFaction = Names.Of(Names.Factions.First(faction => faction.HostileTo(Faction.OfPlayer)));
+        string raid = """{"hours":0,"why":"x","steps":[{"do":"event","name":"RaidEnemy","amount":0.5,"title":"They come at dusk","text":"Torches on the ridge."}]}""";
+        Say($$"""{"schedule":[{{raid}},{"hours":9,"why":"x","steps":[{"do":"event","name":"RaidEnemy"}]},{"hours":1,"why":"x","steps":[{"do":"event","name":"VisitorGroup","target":"{{enemyFaction}}"}]}],"chronicle":"","notes":"","comment":""}""");
+        Say($$"""{"schedule":[{{raid}},{"hours":0.1,"why":"x","steps":[{"do":"quest","name":"{{questName}}","title":"An offer","text":"A voice on the radio."}]}],"chronicle":"","notes":"","comment":""}""");
+        int quests = Find.QuestManager.QuestsListForReading.Count;
+        yield return PlanRound();
+        Check("two big threats close together are refused", prompts[^1].Contains("too close to another big threat"));
+        Check("enemies can't come as visitors", prompts[^1].Contains("not a faction that would do this"));
+        yield return Until(() => LetterThere("They come at dusk"), Now + Director.Hour);
+        var raiders = Names.Home.mapPawns.AllPawnsSpawned.Where(enemy => enemy.HostileTo(Faction.OfPlayer) && !enemy.IsPrisoner).ToList();
+        Check($"a raid came ({raiders.Count} raiders; {string.Join(" / ", D.log.TakeLast(3).Select(entry => entry.text))})", LetterThere("They come at dusk") && raiders.Count > 0);
+        Find.LetterStack.LettersListForReading.FirstOrDefault(one => one.Label.RawText == "They come at dusk")?.OpenLetter();
+        yield return Frames(40);
+        Shot("raid");
+        yield return Frames(20);
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        foreach (var enemy in raiders) enemy.Destroy();
+        yield return Hours(0.5f);
+        Check($"a quest was offered ({questName})", LetterThere("An offer") && Find.QuestManager.QuestsListForReading.Count > quests);
+
+        // 14. Run a few days to see that nothing piles up, then save and load once more.
         Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
         yield return Hours(30);
         GameDataSaveLoader.SaveGame("rimslop");
@@ -462,7 +499,7 @@ public class SelfTest(Game game) : GameComponent
         yield return Frames(60);
         if (Args.Contains("-rimsloplate")) // a colony the game sends real threats to, with someone about to break
         {
-            Find.TickManager.DebugSetTicksGame(20 * Director.Day);
+            SkipTo(20);
             for (int i = 0; i < 3; i++) NewPerson(Faction.OfPlayer);
             Upset(Names.Colonists[0]);
             Names.Colonists[0].mindState.mentalBreaker.TryDoRandomMoodCausedMentalBreak();

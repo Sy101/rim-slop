@@ -90,7 +90,7 @@ public class MainTabWindow_Story : MainTabWindow
             string Hours(int tick) => $"in {Mathf.Max(0, tick - Find.TickManager.TicksGame) / (float)Director.Hour:0.#} h";
             text += Heading("Coming up") + (director.scheduled.Count == 0 ? "Nothing is planned.\n" : string.Concat(director.scheduled.OrderBy(item => item.dueTick)
                 .Select(item => $"{Hours(item.dueTick)}: {item.summary}. {item.why}\n"))) + "\n";
-            if (director.held.Count > 0) text += Heading("Held back until the AI decides") + string.Concat(director.held.Select(item => $"{item.about} (at most until {Hours(item.deadline)})\n")) + "\n";
+            if (director.held.Count > 0) text += Heading("Held back until the AI decides") + string.Concat(director.held.Select(item => $"{item.about} ({Hours(item.deadline)} at the latest)\n")) + "\n";
             text += Heading("The AI's notes") + (director.notes == "" ? "None yet.\n" : director.notes + "\n") + "\n";
         }
         else text += $"{director.scheduled.Count} things are planned and {director.held.Count} random events are held back. You can show them under Settings, but that spoils the story.\n\n".Colorize(Color.gray);

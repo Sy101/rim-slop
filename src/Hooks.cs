@@ -156,11 +156,19 @@ public static class HoldBreakdownStart
 [HarmonyPatch(typeof(LetterStack), nameof(LetterStack.ReceiveLetter), typeof(Letter), typeof(string), typeof(int), typeof(bool))]
 public static class RecordLetter
 {
+    public static void Prefix(Letter let)
+    {
+        if (Runner.StoryWords is not { } step || let is not ChoiceLetter letter) return;
+        Runner.StoryWords = null;
+        // Our text first, then the game's own, which has the facts the player needs.
+        if (step.title != "") letter.Label = step.title;
+        if (step.text != "") letter.Text = step.text + "\n\n" + letter.Text;
+    }
+
     public static void Postfix(Letter let, int delayTicks)
     {
         if (delayTicks > 0) return;
         string label = Words.Clean(let.Label, 60);
-        if (Runner.Running) Runner.LettersSent.Add(let.Label);
         Director.Current?.Note($"Letter \"{label}\": {Words.Clean((let as ChoiceLetter)?.Text ?? "", 170)}");
     }
 }

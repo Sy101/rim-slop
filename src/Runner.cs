@@ -14,7 +14,8 @@ public static class Runner
 {
     // True while the AI's own steps run, so the hooks let them through and the log knows whose event it was.
     public static bool Running { get; private set; }
-    public static readonly List<string> LettersSent = [];
+    // The AI's own words for the event that is starting. The first letter the event sends gets them.
+    public static Step StoryWords;
 
     private static readonly AccessTools.FieldRef<WeatherDecider, int> WeatherDuration =
         AccessTools.FieldRefAccess<WeatherDecider, int>("curWeatherDuration");
@@ -33,7 +34,6 @@ public static class Runner
             }
             string problem;
             Running = true;
-            LettersSent.Clear();
             try { problem = One(director, step, why); }
             catch (Exception e)
             {
@@ -41,7 +41,11 @@ public static class Runner
                 if (Broken(step) is { } def) Catalog.Broken.Add(def);
                 Log.Warning($"[Rim Slop] {Describe(step)} failed, the game goes on: {e}");
             }
-            finally { Running = false; }
+            finally
+            {
+                Running = false;
+                StoryWords = null;
+            }
             any |= problem == null;
             director.Note(problem == null ? $"The storyteller did: {Describe(step)}" : $"The storyteller's {Describe(step)} did not happen: {problem}");
         }
@@ -165,14 +169,18 @@ public static class Runner
         if (target == null) return "there is nowhere for it to happen";
         var parms = StorytellerUtility.DefaultParmsNow(def.category, target);
         parms.questScriptDef = quest;
-        if (parms.points >= 0) parms.points = Mathf.Min(parms.points * (step.amount ?? 1), StorytellerUtility.GlobalPointsMax);
-        parms.faction = Names.Named(Names.Factions, step.target, Names.Of);
-        // Our text first, then the game's own, which has the facts the player needs.
-        if (step.title != "") parms.customLetterLabel = step.title;
-        if (step.text != "") parms.customLetterText = step.text + "\n\n{BASETEXT}";
+        // Below the game's own minimum no faction can send anyone, and the raid would silently not happen.
+        if (parms.points > 0) parms.points = Mathf.Clamp(parms.points * (step.amount ?? 1), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax);
+        parms.faction = Names.Named(Names.Factions.Where(faction => Catalog.Suits(def, faction)), step.target, Names.Of); // null: the game picks one
+        // Not through the event's own custom letter text: every event treats that differently.
+        StoryWords = step;
         if (!Find.Storyteller.TryFire(new FiringIncident(def, null, parms))) return "the game did not allow it at that moment";
-        // Many events write their own letter and ignore ours, so the story still gets told in a second one.
-        if (step.title != "" && step.text != "" && !LettersSent.Contains(step.title)) Letter(step, LetterDefOf.NeutralEvent, null);
+        // An event without a letter still gets its story told.
+        if (StoryWords != null && step.title != "" && step.text != "")
+        {
+            StoryWords = null;
+            Letter(step, LetterDefOf.NeutralEvent, null);
+        }
         return null;
     }
 

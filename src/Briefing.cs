@@ -103,7 +103,7 @@ public static class Briefing
         var colonists = Names.Colonists;
         float eaten = colonists.Count * 1.6f + Names.Prisoners.Count * 1.6f;
         var store = map.resourceCounter;
-        text.AppendLine($"In storage (things lying around outside are not counted): food for {(eaten > 0 ? store.TotalHumanEdibleNutrition / eaten : 0):F0} days, {store.Silver} silver, {store.GetCount(ThingDefOf.Steel)} steel, {store.GetCount(ThingDefOf.WoodLog)} wood, {store.GetCount(ThingDefOf.MedicineIndustrial)} medicine, {store.GetCount(ThingDefOf.ComponentIndustrial)} components.");
+        text.AppendLine($"Food: enough for {(eaten > 0 ? store.TotalHumanEdibleNutrition / eaten : 0):F0} days in storage and {(eaten > 0 ? LooseFood(map) / eaten : 0):F0} more lying around. In storage: {store.Silver} silver, {store.GetCount(ThingDefOf.Steel)} steel, {store.GetCount(ThingDefOf.WoodLog)} wood, {store.GetCount(ThingDefOf.MedicineIndustrial)} medicine, {store.GetCount(ThingDefOf.ComponentIndustrial)} components.");
         int enemies = map.mapPawns.AllPawnsSpawned.Count(pawn => pawn.HostileTo(Faction.OfPlayer) && !pawn.Downed && !pawn.IsPrisoner);
         if (enemies > 0) text.AppendLine($"Enemies on the map now: {enemies}.");
         var conditions = map.gameConditionManager.ActiveConditions;
@@ -121,13 +121,18 @@ public static class Briefing
         return text.ToString();
     }
 
+    private static float LooseFood(Map map) => map.listerThings.ThingsInGroup(ThingRequestGroup.FoodSourceNotPlantOrTree)
+        .Where(thing => thing.def is { category: ThingCategory.Item, IsCorpse: false, ingestible.HumanEdible: true } && !thing.IsInAnyStorage() && !thing.IsForbidden(Faction.OfPlayer) && !thing.Fogged())
+        .Sum(thing => thing.GetStatValue(StatDefOf.Nutrition) * thing.stackCount);
+
     private static string Person(Pawn pawn)
     {
         var traits = pawn.story?.traits.allTraits.Select(trait => Words.Clean(trait.LabelCap, 25)) ?? [];
         var skills = pawn.skills?.skills.Where(skill => !skill.TotallyDisabled).OrderByDescending(skill => skill.Level).Take(3).Select(skill => $"{skill.def.label} {skill.Level}") ?? [];
         string state = pawn.InMentalState ? $", {pawn.MentalStateDef.label}" : pawn.Downed ? ", downed" : pawn.Inspired ? ", inspired" : "";
         string mood = pawn.needs?.mood is { } need ? $"mood {need.CurLevel:P0} (breaks below {pawn.mindState.mentalBreaker.BreakThresholdMinor:P0})" : "";
-        return $"{Names.Of(pawn)}, {pawn.gender.ToString().ToLowerInvariant()}, {pawn.ageTracker.AgeBiologicalYears}, {Words.Clean(pawn.story?.TitleShortCap, 30)}; {string.Join(", ", traits)}; {string.Join(", ", skills)}; {mood}, health {pawn.health.summaryHealth.SummaryHealthPercent:P0}{state}";
+        var ills = pawn.health.hediffSet.hediffs.Where(hediff => hediff.Visible && hediff.def.isBad).Take(3).Select(hediff => Words.Clean(hediff.LabelCap, 30)).ToList();
+        return $"{Names.Of(pawn)}, {pawn.gender.ToString().ToLowerInvariant()}, {pawn.ageTracker.AgeBiologicalYears}, {Words.Clean(pawn.story?.TitleShortCap, 30)}; {string.Join(", ", traits)}; {string.Join(", ", skills)}; {mood}, health {pawn.health.summaryHealth.SummaryHealthPercent:P0}{state}{(ills.Count > 0 ? " (" + string.Join(", ", ills) + ")" : "")}";
     }
 
     // ---- Lookups ----
