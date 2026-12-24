@@ -329,11 +329,14 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings");
         foreach (int _ in Frames(20)) yield return 0;
+        float Height() => (float)AccessTools.Field(typeof(RimSlopMod), "height").GetValue(RimSlopMod.Instance);
+        float closed = Height();
         AccessTools.Field(typeof(RimSlopMod), "advanced").SetValue(RimSlopMod.Instance, true);
         foreach (int _ in Frames(5)) yield return 0;
         AccessTools.Field(typeof(RimSlopMod), "scroll").SetValue(RimSlopMod.Instance, new UnityEngine.Vector2(0, 2000));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-advanced");
+        Check(Height() > closed + 80, $"the settings window makes room for the advanced settings: {closed:0} to {Height():0}");
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
@@ -360,7 +363,7 @@ public class SelfTest(Game game) : GameComponent
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 20 * GenDate.TicksPerDay);
         Pawn New(PawnKindDef kind, Faction faction)
         {
-            var pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, faction, forceGenerateNewPawn: true, fixedBiologicalAge: 30, canGeneratePawnRelations: false));
+            var pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, faction, forceGenerateNewPawn: true, fixedBiologicalAge: 30, canGeneratePawnRelations: false, mustBeCapableOfViolence: true));
             GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(Map.mapPawns.FreeColonistsSpawned.First().Position, Map, 8), Map);
             return pawn;
         }
@@ -411,6 +414,9 @@ public class SelfTest(Game game) : GameComponent
         string Later(string before) => Problems($$"""[{{before}}{"do":"event","name":"{{later}}"}]""");
         Check(Later("").Contains("can happen now") && Later("""{"do":"delay","hours":30},""") == "" && Deal($$"""{"do":"event","name":"{{later}}"}""", "") == "", $"{later} is not possible now, but may be planned for later or in a choice: {Later("")} / {Later("""{"do":"delay","hours":30},""")}");
 
+        var weak = JsonNode.Parse("""{"strength":0.5}""").AsObject();
+        Check((Steps.Points(500, weak, 400), Steps.Points(500, weak), Steps.Points(300, weak, 400)) == (400, 250, 300), "a weak event still gets the least it needs, but never more than normal");
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -430,6 +436,7 @@ public class SelfTest(Game game) : GameComponent
             ($$"""{"do":"quest","name":"{{scan.Quests.First(quest => Catalog.FromTheGame(quest)).defName}}"}""", () => Find.QuestManager.QuestsListForReading.Count > quests),
             ("""{"do":"event","name":"FarmAnimalsWanderIn","title":"Block animals","text":"They look lost."}""", () => Letter("Block animals") is ChoiceLetter letter
                 && letter.Text.Resolve() is var words && words.StartsWith("They look lost.") && words.Length > 20 && !words.Contains("BASETEXT")),
+            ("""{"do":"event","name":"ShipChunkDrop","title":"Block chunk","text":"Something burns up."}""", () => Letter("Block chunk") is ChoiceLetter { Text: var words } && words.Resolve() == "Something burns up."),
             // The weakest raid there is must still bring someone.
             ("""{"do":"event","name":"RaidEnemy","strength":0.3,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
         ];
@@ -464,6 +471,24 @@ public class SelfTest(Game game) : GameComponent
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";
         Check(Letter("A drawing") == null && !Master.Plans.Any(item => item.title == "Only Rose"), "stories about the dead are withdrawn");
         Check(rest.Contains("Steel") && rest.Contains("sun rose") && !rest.Contains("Rose"), "but the gift still comes: " + rest);
+
+        // The same while Claude is still thinking about a report in which she lived.
+        fresh[0].Name = new NameTriple("Lily", "Lily", "Smith");
+        Say(Answer("""[{"title":"Too late","in_hours":30,"steps":[{"do":"letter","title":"Lily","text":"Lily looks at the graves."}]},{"title":"Still fine","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]}]"""));
+        Master.PlanNow();
+        var talk = AccessTools.Field(typeof(GameMaster), "talk");
+        for (int i = 0; i < 6000 && talk.GetValue(Master) == null; i++) Find.TickManager.DoSingleTick();
+        fresh[0].Kill(null);
+        while (Master.Thinking) yield return 0;
+        Check(Master.Problem == "" && !Master.Plans.Any(item => item.title == "Too late") && Master.Plans.Any(item => item.title == "Still fine"), "a plan made before a death says nothing about the dead: " + Master.Problem);
+        Check(Master.NextPlanTick <= Find.TickManager.TicksGame + GenDate.TicksPerDay / 4, "and the next plan comes soon");
+
+        // The correction fails, but the first answer had a good part.
+        Say(Answer("""[{"title":"Good part","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));
+        Say(null, "crash");
+        int before = Asked;
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == before + 2 && Master.Problem == "" && Master.Plans.Any(item => item.title == "Good part") && !Master.Plans.Any(item => item.title == "Bad part"), "without a correction the good part of a plan is used: " + Master.Problem);
     }
 
     // Makes the game's own code roll each kind for real.

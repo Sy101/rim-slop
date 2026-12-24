@@ -121,7 +121,7 @@ public class RimSlopMod : Mod
         var settings = Settings.Current;
         var view = new Rect(0, 0, inRect.width - 20, height);
         Widgets.BeginScrollView(inRect, ref scroll, view);
-        var list = new Listing_Standard { ColumnWidth = view.width };
+        var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Otherwise it starts a second column, out of sight, whenever the content grows.
         list.Begin(view);
 
         list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, the stand-in storyteller runs the game and Claude is never started.");

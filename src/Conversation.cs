@@ -41,6 +41,11 @@ public sealed class Conversation
     private Task<AiReply> waiting;
     private int lookupRounds;
     private bool corrected;
+    private Plan partial; // What was fine in the first answer, in case the correction never comes.
+
+    // Fixed for the whole talk, because the player may be changing the settings meanwhile.
+    private readonly string program = Claude.FindProgram(Settings.Current.program), model = Settings.Current.Model, effort = Settings.Current.effort;
+    private readonly TimeSpan timeout = TimeSpan.FromSeconds(Settings.Current.timeoutSeconds);
 
     public readonly int StartTick = Find.TickManager.TicksGame;
     public Plan Result { get; private set; }
@@ -72,17 +77,20 @@ public sealed class Conversation
             Log.Warning("[Rim Slop] Could not use Claude's answer. " + e);
             Problem = "Claude's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
+        if (Problem != null && partial != null)
+        {
+            Log.Message("[Rim Slop] No correction, so only the good parts of the plan are used: " + Problem);
+            (Problem, HitLimit, Result) = (null, false, partial);
+        }
         return Problem != null || Result != null;
     }
 
     private void Send()
     {
-        if (clock.Elapsed.TotalSeconds > 2.5 * Settings.Current.timeoutSeconds) { Problem = "Planning took too long."; return; }
-        string program = Claude.FindProgram(Settings.Current.program);
+        if (clock.Elapsed > 2.5 * timeout) { Problem = "Planning took too long."; return; }
         if (program == null) { Problem = "Claude Code was not found. See the settings."; return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
-        string model = Settings.Current.Model, effort = Settings.Current.effort, text = message.ToString();
-        var timeout = TimeSpan.FromSeconds(Settings.Current.timeoutSeconds);
+        string text = message.ToString();
         waiting = Task.Run(() => Claude.Ask(program, model, effort, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token));
     }
 
@@ -106,13 +114,11 @@ public sealed class Conversation
         if (errors.Count > 0 && !corrected)
         {
             corrected = true;
+            partial = Read(answer, [], replaceBroken: true);
             message.Append("\n\n=== YOUR PLAN ===\n").Append(answer.ToJsonString()).Append("\n\n=== MISTAKES ===\n- ").Append(string.Join("\n- ", errors.Take(15)))
-                .Append("\n\nSend the whole plan again with these fixed. This is the last chance: events that are still wrong are left out.");
+                .Append("\n\nSend the whole plan again with these fixed. This is the last chance: events that are still wrong are replaced by an ordinary one.");
             Send();
-            if (!HitLimit) return;
-            // No call left for a correction, so use the parts that were fine.
-            (Problem, HitLimit) = (null, false);
-            plan = Read(answer, [], replaceBroken: true);
+            return;
         }
         foreach (string error in errors) Log.Message("[Rim Slop] Left out of the plan: " + error);
         Result = plan;
@@ -131,7 +137,7 @@ public sealed class Conversation
             Cancel = (answer["cancel"] as JsonArray ?? []).Select(node => node is JsonValue v && v.TryGetValue(out int id) ? id : -1).ToHashSet(),
         };
 
-        float horizon = Settings.Current.planDays * 24 + 12;
+        float horizon = Horizon;
         var threats = master.BigThreatTicks(map, plan.Cancel);
         int waiting = master.Plans.Count(item => item.rollKey == "" && !plan.Cancel.Contains(item.id));
         int number = 0;
@@ -190,6 +196,9 @@ public sealed class Conversation
         else if (action is not ("release" or "delay" or "drop")) { errors.Add($"roll {roll.id}: unknown action"); return; }
         plan.Rolls.Add(new RollChoice(roll.id, action, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 48), step, Text.Clean(Json.Str(entry, "why"), 200)));
     }
+
+    // The latest an event may start.
+    public static float Horizon => Settings.Current.planDays * 24 + 12;
 
     public static int Hours(int ticks) => (int)Math.Ceiling(ticks / (float)GenDate.TicksPerHour);
 }

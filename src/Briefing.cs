@@ -44,7 +44,7 @@ public static class Briefing
         Part(text, "ILLNESSES", [string.Join(", ", Catalog.Illnesses.Keys.Select(def => def.defName))], 600);
 
         int bigThreat = master.BigThreatAllowedTick(map) - Find.TickManager.TicksGame;
-        text.Append($"\n=== YOUR TURN ===\nPlan the next {Settings.Current.planDays * 24:0} hours. Tone the player chose: {Settings.Current.harshness.ToString().ToLowerInvariant()}. ")
+        text.Append($"\n=== YOUR TURN ===\nPlan the next {Settings.Current.planDays * 24:0} hours; in_hours may be at most {Conversation.Horizon:0}. Tone the player chose: {Settings.Current.harshness.ToString().ToLowerInvariant()}. ")
             .Append(Find.Storyteller.difficulty.allowBigThreats ? bigThreat > 0 ? $"The next big threat may come {Conversation.Hours(bigThreat)} hours from now at the earliest. " : "A big threat is allowed, but not required. " : "Big threats are switched off. ")
             .Append($"Gifts in one event may be worth up to {Steps.GiftLimit(map):0} silver.");
         return text.ToString();
@@ -73,7 +73,7 @@ public static class Briefing
         text.Append($"\n--- COLONY NOW ---\n{Text.Clean(Faction.OfPlayer.Name, 40)}, {Day(Find.TickManager.TicksGame)}, {GenLocalDate.Season(map).Label()}, {GenLocalDate.HourInteger(map)}h, ")
             .Append($"{map.Biome.label}, {map.mapTemperature.OutdoorTemp:0} C outside. Difficulty: {Text.Clean(Find.Storyteller.difficultyDef.label, 30)}.\n")
             .Append($"{colonists} colonists, {map.mapPawns.PrisonersOfColonyCount} prisoners, {map.mapPawns.SlavesOfColonySpawned.Count} slaves, {map.mapPawns.SpawnedColonyAnimals.Count} animals. ")
-            .Append($"Wealth {map.wealthWatcher.WealthTotal:0}. Food for {food / eaten:0.#} days in storage and {LooseFood(map) / eaten:0.#} more lying around. Medicine: {map.resourceCounter.GetCountIn(ThingRequestGroup.Medicine)}. Silver: {map.resourceCounter.Silver}.\n")
+            .Append($"Wealth {map.wealthWatcher.WealthTotal:0}. Food for {food / eaten:0.#} days in storage and {LooseFood(map) / eaten:0.#} more lying around. Medicine: {map.listerThings.ThingsInGroup(ThingRequestGroup.Medicine).Where(thing => !thing.IsForbidden(Faction.OfPlayer) && !thing.Fogged()).Sum(thing => thing.stackCount)}. Silver: {Colony.Stock(map, ThingDefOf.Silver).Sum(thing => thing.stackCount)}.\n")
             .Append($"Normal threat strength now: {StorytellerUtility.DefaultThreatPointsNow(map):0} points. Danger on the map: {map.dangerWatcher.DangerRating.ToString().ToLowerInvariant()}.");
         var going = map.gameConditionManager.ActiveConditions.Select(condition => Text.Clean(condition.LabelCap, 40)).ToList();
         if (going.Count > 0) text.Append(" Going on: ").Append(string.Join(", ", going)).Append('.');

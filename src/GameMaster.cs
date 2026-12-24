@@ -113,6 +113,8 @@ public class GameMaster : GameComponent
     private StandIn standIn;
     private bool fighting;
     private bool atLimit;
+    private readonly List<Pawn> goneMeanwhile = []; // Since Claude got the report, so the coming plan may still speak of them.
+    private bool planAgainSoon;
 
     public GameMaster(Game game)
     {
@@ -182,7 +184,10 @@ public class GameMaster : GameComponent
         if (!scan.Tick()) return;
         var done = scan;
         scan = null;
-        if (Colony.Home != null) talk = new Conversation(this, done, Colony.Home);
+        if (Colony.Home == null) return;
+        goneMeanwhile.Clear();
+        planAgainSoon = false;
+        talk = new Conversation(this, done, Colony.Home);
     }
 
     public static string LimitText => $"The limit is reached: {Settings.Current.CallsUsed} of {Settings.Current.callLimit} requests used in the last {Settings.Current.callPeriod.ToString().ToLowerInvariant()}.";
@@ -190,7 +195,11 @@ public class GameMaster : GameComponent
     public void PlanNow() => nextPlanTick = Now;
 
     // After a big moment: soon, but never right after the last plan, so a bad day can't use up the player's calls.
-    public void PlanSoon(int apart = MinTicksBetweenPlans) => nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
+    public void PlanSoon(int apart = MinTicksBetweenPlans)
+    {
+        if (talk != null) planAgainSoon = true; // The plan being made knows nothing of this moment.
+        nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
+    }
 
     private void PlanningFailed(string why, bool limit = false)
     {
@@ -225,6 +234,8 @@ public class GameMaster : GameComponent
             sky.AddRange(plan.Weather.Select(entry => new SkyPlan { mapId = map, weather = entry.Name, ticks = Steps.Hours(entry.Hours) }));
         }
         foreach (var choice in plan.Rolls) DecideRoll(choice);
+        foreach (var pawn in goneMeanwhile) Forget(pawn);
+        if (planAgainSoon) PlanSoon();
 
         notes = plan.Notes;
         if (plan.ChronicleRewrite != "" && ChronicleFull)
@@ -284,6 +295,7 @@ public class GameMaster : GameComponent
     // Someone died or was taken. Withdraws what was planned about them.
     public void Forget(Pawn gone)
     {
+        if (talk != null) goneMeanwhile.Add(gone);
         held.RemoveAll(roll => Steps.Strip([JsonNode.Parse(roll.step)], gone));
         foreach (var item in plans.ToList())
         {

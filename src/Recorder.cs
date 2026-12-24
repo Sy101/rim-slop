@@ -13,7 +13,15 @@ public static class Recorder
     private static string title, text;
 
     // The AI's words for the running event, until a letter has taken them.
-    public static bool WordsLeft => title != null;
+    private static bool WordsLeft => title != null;
+
+    // True if no letter has taken them. From then on none will, so the caller can send them itself.
+    public static bool TakeWords()
+    {
+        bool left = WordsLeft;
+        title = null;
+        return left;
+    }
 
     public static IDisposable Watch(string who, string title = "", string text = "")
     {
@@ -95,7 +103,12 @@ public static class Recorder
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>
     {
-        if (!pawn.RaceProps.Humanlike || !(pawn.IsColonist || pawn.Faction == Faction.OfPlayer)) return;
+        if (!pawn.RaceProps.Humanlike) return;
+        if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
+        {
+            if (pawn.IsPrisonerOfColony && what != AdaptationEvent.Downed) master.Forget(pawn);
+            return;
+        }
         if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down"); return; }
         master.Milestone(Colony.Tag(pawn) + (what == AdaptationEvent.Died ? " died" : what == AdaptationEvent.Kidnapped ? " was kidnapped" : " was left behind"));
         master.Forget(pawn);

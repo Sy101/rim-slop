@@ -280,8 +280,9 @@ public static class Steps
     }
 
     // Never below what the game itself uses at the least: with fewer points a raid can't pay for a single raider and silently fails.
-    private static float Points(float normal, JsonObject step) =>
-        Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax);
+    // The same goes for the least an event itself needs, if the colony is big enough for it.
+    public static float Points(float normal, JsonObject step, float least = 0) =>
+        Math.Max(Math.Min(normal, least), Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax));
 
     private static void Strength(JsonObject step) =>
         step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, 0.3f, Settings.Current.MaxStrength);
@@ -295,7 +296,7 @@ public static class Steps
         if (Catalog.IsBigThreat(incident) && target is Map { dangerWatcher.DangerRating: StoryDanger.High }) return Outcome.Later;
 
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
-        if (parms.points > 0) parms.points = Points(parms.points, step);
+        if (parms.points > 0) parms.points = Points(parms.points, step, incident.minThreatPoints);
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
         if (!incident.Worker.CanFireNow(parms)) return Outcome.Later;
 
@@ -303,7 +304,7 @@ public static class Steps
         {
             if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms))) return scene.Fail($"{incident.LabelCap} could not happen");
             // An event without a letter still gets its story told.
-            if (title != "" && text != "" && Recorder.WordsLeft) SendLetter(title, text, LetterDefOf.NeutralEvent);
+            if (title != "" && text != "" && Recorder.TakeWords()) SendLetter(title, text, LetterDefOf.NeutralEvent);
         }
         return Outcome.Done;
     }
