@@ -49,7 +49,8 @@ public static class Catalog
 
     private static List<IncidentDef> FindEvents()
     {
-        var kept = StartedBy(Ours).ToHashSet(); // Endings and one-time story quests: our storyteller already runs these.
+        // Endings, one-time story quests and the last rescue: our storyteller already runs these. Allies come by themselves too, but the AI may still send them.
+        var kept = StartedBy(Ours).Where(def => def.Worker is not IncidentWorker_RaidFriendly).ToHashSet();
         var usedByOthers = DefDatabase<StorytellerDef>.AllDefs.Where(def => def != Ours).SelectMany(StartedBy).ToHashSet();
         return DefDatabase<IncidentDef>.AllDefs.Where(def =>
         {

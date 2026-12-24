@@ -254,6 +254,7 @@ public static class Rehearsal
     private static IEnumerable<int> Script()
     {
         Stage("before");
+        DebugSettings.enableStoryteller = false; // Raids and allies that come by themselves would count as the event's.
         string source = File.ReadAllText(InFolder("event.cs")), code = EventBuilder.Fingerprint(source), title = File.ReadAllText(InFolder("title.txt"));
         var built = EventBuilder.Build(source).Result;
         Problems.UnionWith(built.Problems);

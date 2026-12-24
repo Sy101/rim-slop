@@ -7,7 +7,7 @@
     <portraitLarge>RimSlop/Storyteller</portraitLarge>
     <portraitTiny>RimSlop/Storyteller</portraitTiny>
     <listOrder>60</listOrder>
-    <!-- BaseStoryteller's list, minus everything on a random timer: the AI starts those. What stays is the game endings, one-time story quests and direct consequences. -->
+    <!-- BaseStoryteller's list, minus everything on a random timer: the AI starts those. What stays is the game endings, one-time story quests and direct consequences. Added is what all of the game's own storytellers have on top of it. -->
     <comps Inherit="False">
       <li Class="StorytellerCompProperties_SingleOnceFixed">
         <fireAfterDaysPassed>20</fireAfterDaysPassed>
@@ -76,6 +76,32 @@
           <li>Map_Misc</li>
         </allowedTargetTags>
         <enableIfAnyModActive><li>Ludeon.RimWorld.Biotech</li></enableIfAnyModActive>
+      </li>
+      <!-- The raids while the ship starts up, as in the game's own storytellers. -->
+      <li Class="StorytellerCompProperties_ThreatsGenerator">
+        <allowedTargetTags><li>Map_RaidBeacon</li></allowedTargetTags>
+        <parms>
+          <allowedThreats>Raids</allowedThreats>
+          <onDays>1.0</onDays>
+          <offDays>0.5</offDays>
+          <minSpacingDays>0.04</minSpacingDays>
+          <numIncidentsRange>1~2</numIncidentsRange>
+          <minThreatPoints>500</minThreatPoints>
+        </parms>
+      </li>
+      <!-- The man in black, when nobody is left standing. -->
+      <li Class="StorytellerCompProperties_Triggered">
+        <incident>StrangerInBlackJoin</incident>
+        <delayTicks>180</delayTicks>
+      </li>
+      <!-- Allies who come to help. The number is for a year of nothing but fighting: 5 to 8 percent for each 1000 ticks of high danger, the more of the factions are allies. -->
+      <li Class="StorytellerCompProperties_FactionInteraction">
+        <compClass>RimSlop.StorytellerComp_AlliedHelp</compClass>
+        <incident>RaidFriendly</incident>
+        <baseIncidentsPerYear>300</baseIncidentsPerYear>
+        <minSpacingDays>2</minSpacingDays>
+        <fullAlliesOnly>true</fullAlliesOnly>
+        <minDanger>High</minDanger>
       </li>
       <!-- Only listens: tells the mod when a colonist is lost. -->
       <li Class="RimSlop.StorytellerCompProperties_RimSlop" />

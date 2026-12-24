@@ -83,7 +83,7 @@ All C#, inside the mod, with no helper program:
 - Big threats keep their distance, delays counted. What the player chooses themselves is exempt.
 - Settlement changes do the same: 3 days apart. A settlement stays if it is its faction's last one, if a quest, a trade request, pods or a player's caravan on their way need it, or if it has a map open. No new one closer than 7 tiles, or with 12 already within 27 tiles. At most 3 camps within 27 tiles. This holds for later steps too, and is asked again when the step runs.
 - The last choice of a letter is always free. Its window can't be put off forever, so a colony with nothing would be stuck.
-- When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
+- When someone dies, is taken, sold, released, banished or sent to another faction in a pod, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
 ### Settings
 Three pages: **AI** (which one, how often), **Story** (how it feels) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
@@ -96,7 +96,11 @@ Three pages: **AI** (which one, how often), **Story** (how it feels) and **Advan
 ### Who controls what
 Decided: the AI controls everything that can happen, unless a mod or quest forces an event at that moment.
 
-- **Storyteller events and new quests:** only the AI starts them. Keep inheriting `BaseStoryteller` for the game endings, one-time story quests and direct consequences such as drilling infestations. Its randomly timed components (work sites, epic quests, beggars, pilgrims, Gauranlen pods, Polux trees, noxious haze) should be removed from our storyteller, so the AI decides those too.
+- **Storyteller events and new quests:** only the AI starts them. Our storyteller inherits `BaseStoryteller`, but has its own list of components (`Storyteller.xml`): the game endings, one-time story quests and direct consequences such as drilling infestations. Its randomly timed components (work sites, epic quests, beggars, pilgrims, Gauranlen pods, Polux trees, noxious haze) are left out, so the AI decides those too.
+- **Exceptions that come by themselves,** as with every storyteller of the game, also while the AI is in charge. The stand-in skips them, so nothing comes twice:
+  - the raids while the ship starts up,
+  - the man in black, when no colonist is left standing. The AI can't send him, because he comes at most every 60 days,
+  - allies who help in a fight (`AlliedHelp.cs`). The AI can send them too. The game's component picks its moments all over the year, which meets only a few percent of the fights. Ours throws its dice every 1,000 ticks of high danger, at most once every 2 days. In nine raids timed in the game that means help in about half of them: 10 to 30 percent of the quick ones, most of the sieges.
 - **The game's own random rolls:** mental breaks, weather, inspirations, parties, prison breaks, slave rebellions, social fights, random illness and breakdowns. These don't go through the storyteller, so each kind needs its own Harmony hook. A roll becomes a proposal that the AI can release, delay, change or drop. The AI can also start one itself.
 - **Mental breaks can't be held forever:** the AI can delay one by up to two in-game days. After that the game's normal roll takes over, so bad mood still matters.
 - **The world map:** the AI can make two other factions hostile, neutral or allied, destroy a settlement, let another faction take it, found a new one near the colony, and set up a camp the player can raid. The game does all of this silently, so each step sends its own letter with a link to the place. Relations with the player stay with the goodwill step. Raid sources and condition causers are left out, because they attack outside our threat spacing.

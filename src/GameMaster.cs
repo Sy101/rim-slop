@@ -314,7 +314,7 @@ public class GameMaster : GameComponent
         (rest.why, rest.promised) = (why, item.promised);
     }
 
-    // Someone died or was taken. Withdraws what was planned about them.
+    // Someone died, was taken or had to leave. Withdraws what was planned about them.
     public void Forget(Pawn gone)
     {
         if (talk != null) goneMeanwhile.Add(gone);

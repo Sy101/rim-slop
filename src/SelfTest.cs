@@ -11,6 +11,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 using Verse.AI;
+using Verse.AI.Group;
 
 namespace RimSlop;
 
@@ -289,7 +290,8 @@ public class SelfTest(Game game) : GameComponent
         var standIn = new StandIn();
         standIn.Run(Master);
         var comps = (List<StorytellerComp>)AccessTools.Field(typeof(StandIn), "comps").GetValue(standIn);
-        Check(comps.Any(comp => comp is StorytellerComp_OnOffCycle) && !comps.Any(comp => comp is StorytellerComp_DeepDrillInfestation or StorytellerComp_SingleOnceFixed), $"the stand-in has the normal parts, without doubles: {comps.Count}");
+        Check(comps.Any(comp => comp is StorytellerComp_OnOffCycle) && !comps.Any(comp => comp is StorytellerComp_DeepDrillInfestation or StorytellerComp_SingleOnceFixed or StorytellerComp_ThreatsGenerator or StorytellerComp_Triggered
+            || comp.props is StorytellerCompProperties_FactionInteraction { incident.Worker: IncidentWorker_RaidFriendly }), $"the stand-in has the normal parts, without doubles: {comps.Count}");
         var ours = Find.Storyteller.storytellerComps;
         Find.Storyteller.storytellerComps = comps;
         int now = Find.TickManager.TicksGame;
@@ -302,6 +304,26 @@ public class SelfTest(Game game) : GameComponent
         Find.TickManager.DebugSetTicksGame(now);
         Find.Storyteller.storytellerComps = ours;
         Check(fired > 5, $"in 25 days the stand-in would bring {fired} events");
+
+        // While the ship starts up, raids come one after the other. Only from our own storyteller, also when the stand-in helps out.
+        int Raids()
+        {
+            int raids = 0;
+            for (int hour = 0; hour < 15 * 60; hour++)
+            {
+                Find.TickManager.DebugSetTicksGame(now + hour * 1000);
+                raids += ours.Sum(comp => Find.Storyteller.MakeIncidentsForInterval(comp, [Map]).Count(incident => incident.def == IncidentDefOf.RaidEnemy));
+            }
+            Find.TickManager.DebugSetTicksGame(now);
+            return raids;
+        }
+        int calm = Raids();
+        var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), Map.Center, Map, WipeMode.Vanish);
+        reactor.SetFaction(Faction.OfPlayer);
+        reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
+        int siege = Raids();
+        reactor.Destroy();
+        Check(calm == 0 && siege >= 8, $"in the 15 days the ship needs to start there are {siege} raids, and {calm} without it");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Frames(40)) yield return 0;
@@ -398,6 +420,20 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in Ticks(600)) yield return 0;
         Check(Asked == asked && !Master.Thinking, "and Claude is not started");
         Find.Storyteller.def = Catalog.Ours;
+
+        // 9. When nobody is left standing, the man in black comes.
+        bool Rescue()
+        {
+            foreach (QueuedIncident queued in Find.Storyteller.incidentQueue) if (queued.FiringIncident.def.defName == "StrangerInBlackJoin") return true;
+            return false;
+        }
+        var standing = PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_OfPlayerFaction.Where(pawn => pawn.RaceProps.Humanlike && !pawn.Downed).ToList();
+        foreach (var pawn in standing.Skip(1)) pawn.health.AddHediff(HediffDefOf.Anesthetic);
+        bool early = Rescue();
+        standing[0].health.AddHediff(HediffDefOf.Anesthetic);
+        Check(!early && Rescue(), $"the man in black is on his way once all {standing.Count} are down");
+        foreach (int _ in Ticks(240)) yield return 0;
+        Check(!Rescue() && Map.mapPawns.FreeColonistsSpawned.Any(pawn => pawn.kindDef.defName == "StrangerInBlack" && !pawn.Downed), "and he arrives");
     }
 
     // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
@@ -853,6 +889,69 @@ public class SelfTest(Game game) : GameComponent
         var grave = Letter("A grave for Rose") as ChoiceLetter_Story;
         Check(grave != null && Left(Json.Array(grave.choices).OfType<JsonObject>()) == "Bury Rose: ; Say nothing: ", "a letter about a death, planned after it, comes with its choices");
         if (grave != null) Find.LetterStack.RemoveLetter(grave);
+
+        // The same for everyone who leaves, but not for those who stay.
+        var trader = new TradeShip(DefDatabase<TraderKindDef>.AllDefs.First(kind => kind.orbital), null);
+        var pod = new ActiveTransporterInfo();
+        foreach (var (way, leaves, kind, action) in ((string, bool, GuestStatus?, Action<Pawn>)[])[
+            ("sold", true, GuestStatus.Prisoner, pawn => pawn.PreTraded(TradeAction.PlayerSells, fresh[2], trader)),
+            ("released", true, GuestStatus.Prisoner, GenGuest.PrisonerRelease),
+            ("a released slave", true, GuestStatus.Slave, GenGuest.SlaveRelease),
+            ("banished", true, null, pawn => PawnBanishUtility.Banish(pawn)),
+            ("sent away in a pod", true, GuestStatus.Prisoner, pawn => { pawn.DeSpawn(); pod.innerContainer.TryAdd(pawn); FactionGiftUtility.GiveGift([pod], Colony.Settlements[0]); }),
+            ("recruited", false, GuestStatus.Prisoner, pawn => RecruitUtility.Recruit(pawn, Faction.OfPlayer)),
+            ("enslaved", false, GuestStatus.Prisoner, pawn => pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave)),
+            ("a colonist let out of prison", false, null, pawn => { pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner); GenGuest.PrisonerRelease(pawn); })])
+        {
+            var person = New(kind == null ? PawnKindDefOf.Colonist : PawnKindDefOf.Pirate, kind == null ? Faction.OfPlayer : Find.FactionManager.RandomEnemyFaction());
+            person.Name = new NameTriple("Violet", "Violet", "Smith");
+            if (kind is { } status) person.guest.SetGuestStatus(Faction.OfPlayer, status);
+            ((List<Planned>)Master.Plans).Add(new Planned { id = -9, title = "About Violet", tick = far, giveUpTick = far, steps = """[{"do":"letter","title":"Violet","text":"Violet sings."}]""" });
+            action(person);
+            int kept = ((List<Planned>)Master.Plans).RemoveAll(item => item.id == -9);
+            Check(kept == (leaves ? 0 : 1), $"{way}: what was planned about them {(leaves ? "is withdrawn" : "stays")}");
+            if (!person.Destroyed) person.Destroy();
+        }
+
+        // Only children of the colony belong in its history.
+        int Births() => Master.Chronicle.Count(line => line.text.EndsWith(" had a child"));
+        int births = Births();
+        var dog = New(DefDatabase<PawnKindDef>.GetNamed("Husky"), Faction.OfPlayer);
+        var guest = New(PawnKindDefOf.Colonist, Find.FactionManager.RandomNonHostileFaction());
+        Hediff_Pregnant.DoBirthSpawn(dog, null);
+        TaleRecorder.RecordTale(TaleDefOf.GaveBirth, guest, fresh[2]);
+        Check(Births() == births, "animals and guests who give birth are no milestone");
+        TaleRecorder.RecordTale(TaleDefOf.GaveBirth, fresh[2], guest);
+        Check(Births() == births + 1 && Master.Chronicle[^1].text.StartsWith(Colony.Tag(fresh[2])), "a colonist who gives birth is");
+        foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn == guest || pawn.def == dog.def).ToList()) pawn.Destroy();
+
+        // Allies help in a good share of serious fights, and only then.
+        var help = Find.Storyteller.storytellerComps.Find(comp => comp is StorytellerComp_AlliedHelp);
+        var arrivals = Map.StoryState.lastFireTicks;
+        int Help()
+        {
+            AccessTools.Field(typeof(DangerWatcher), "lastUpdateTick").SetValue(Map.dangerWatcher, -10000);
+            AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick").SetValue(((StorytellerCompProperties_FactionInteraction)help.props).incident.Worker, -1);
+            return Enumerable.Range(0, 2000).Sum(_ => Find.Storyteller.MakeIncidentsForInterval(help, [Map]).Count(incident => incident.def.defName == "RaidFriendly"));
+        }
+        void SetTie(Faction faction, FactionRelationKind kind) => faction.RelationWith(Faction.OfPlayer).kind = Faction.OfPlayer.RelationWith(faction).kind = kind;
+        var kinds = Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer).ToDictionary(faction => faction, faction => faction.PlayerRelationKind);
+        foreach (var faction in kinds.Keys.Where(faction => kinds[faction] == FactionRelationKind.Ally)) SetTie(faction, FactionRelationKind.Neutral);
+        var enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.def.permanentEnemy && faction.def.humanlikeFaction);
+        var fighters = Enumerable.Range(0, 6).Select(_ => New(DefDatabase<PawnKindDef>.GetNamed("Mercenary_Gunner"), enemy)).ToList();
+        LordMaker.MakeNewLord(enemy, new LordJob_AssaultColony(enemy), Map, fighters);
+        arrivals.Remove(IncidentDefOf.RaidFriendly);
+        int friendless = Help();
+        var ally = kinds.Keys.First(faction => faction.def.CanEverBeNonHostile && faction.def.humanlikeFaction && !faction.temporary && faction.HostileTo(enemy));
+        SetTie(ally, FactionRelationKind.Ally);
+        int helped = Help();
+        arrivals[IncidentDefOf.RaidFriendly] = Find.TickManager.TicksGame - GenDate.TicksPerDay;
+        int again = Help();
+        arrivals.Remove(IncidentDefOf.RaidFriendly);
+        foreach (var fighter in fighters) fighter.Destroy();
+        int peace = Help();
+        Check(helped is > 60 and < 230 && (friendless, again, peace) == (0, 0, 0), $"allies come in {helped} of 2000 moments of a fight. Without allies {friendless}, a day after the last time {again}, in peace {peace}");
+        foreach (var (faction, kind) in kinds) SetTie(faction, kind);
 
         // The correction fails, but the first answer had a good part.
         Say(Answer("""[{"title":"Good part","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));
