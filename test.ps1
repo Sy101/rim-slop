@@ -10,6 +10,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+# Only one test may run the game at a time, and never next to the player's own game.
+# Taken before anything is prepared, because all tests share the link to the mod and the data folder.
+$turn = New-Object System.Threading.Mutex($false, 'Global\RimSlopTest')
+try { [void]$turn.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+
 $link = Join-Path $RimWorldDir 'Mods\RimSlop'
 $modFolder = Join-Path $PSScriptRoot 'mod'
 $old = Get-Item $link -Force -ErrorAction SilentlyContinue
@@ -77,9 +82,6 @@ function Remove-TestLinks {
 $resultFile = "$data\selftest.txt"
 Remove-Item $resultFile -ErrorAction SilentlyContinue
 
-# Only one test may run the game at a time, and never next to the player's own game.
-$turn = New-Object System.Threading.Mutex($false, 'Global\RimSlopTest')
-try { [void]$turn.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
 try {
     while (Get-Process RimWorld -ErrorAction SilentlyContinue) { Start-Sleep 5 }
     Remove-TestLinks
@@ -90,6 +92,7 @@ try {
     if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
     "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds."
     Copy-Item "$env:USERPROFILE\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs\Player.log" "$data\Player.log" -ErrorAction SilentlyContinue
+    $result = if (Test-Path $resultFile) { Get-Content $resultFile -Raw -Encoding utf8 } else { "FAIL no result, see $data\Player.log" }
 }
 finally {
     Remove-TestLinks
@@ -97,6 +100,5 @@ finally {
     Build src Release
 }
 
-$result = if (Test-Path $resultFile) { Get-Content $resultFile -Raw -Encoding utf8 } else { "FAIL no result, see $data\Player.log" }
 $result
 if ($result -notlike 'PASS*') { exit 1 }
