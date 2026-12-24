@@ -220,7 +220,7 @@ public static class Steps
     }
 
     // Takes out every step about a person who is gone, so that nothing speaks of them as if they were still here. The rest stays,
-    // for example a gift the player paid for. True if something was taken out.
+    // for example a gift the player paid for. A choice goes if it names them, or if nothing else came of it. True if something was taken out.
     public static bool Strip(JsonArray steps, Pawn gone)
     {
         bool changed = false;
@@ -229,10 +229,24 @@ public static class Steps
             if (((string[])["title", "text", "who", "with"]).Any(key => Names(Json.Str(step, key), gone))) { steps.Remove(step); changed = true; continue; }
             if (Names(Json.Str(step, "if_not"), gone)) (step["if_not"], changed) = (WhyNot, true);
             foreach (string inner in (string[])["steps", "otherwise"]) if (step[inner] is JsonArray list) changed |= Strip(list, gone);
-            foreach (var choice in Json.List(step, "choices")) if (choice["steps"] is JsonArray list) changed |= Strip(list, gone);
+            if (step["choices"] is not JsonArray choices) continue;
+            foreach (var choice in choices.OfType<JsonObject>().ToList())
+            {
+                bool stripped = choice["steps"] is JsonArray list && Strip(list, gone);
+                changed |= stripped;
+                if (!Names(Json.Str(choice, "label"), gone) && !(stripped && DoNothing(Json.List(choice, "steps")))) continue;
+                choices.Remove(choice);
+                changed = true;
+            }
+            // What CheckLetter asks for has to hold for the rest too, or the player could be stuck with it.
+            if (choices.Count < 2 || Costs((JsonObject)choices[^1]).Any()) steps.Remove(step);
         }
         return changed;
     }
+
+    // Only a price, waiting, or chances of nothing.
+    public static bool DoNothing(IEnumerable<JsonObject> steps) =>
+        steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step)))));
 
     // With the same capitals, so that "the sun rose" is not about Rose.
     public static bool Names(string text, Pawn pawn) => Text.Mentions(text, "#" + pawn.thingIDNumber) || Text.Mentions(text, Text.Clean(pawn.LabelShort, 30));
@@ -718,15 +732,17 @@ public class ChoiceLetter_Story : ChoiceLetter
     // True if the letter was about this person and is now gone.
     public bool Forget(Pawn gone)
     {
-        if (Steps.Names(title, gone) || Steps.Names(Text.Resolve(), gone))
+        // As the step it came from, so an open letter follows the same rules as a planned one.
+        var step = new JsonObject { ["do"] = "letter", ["title"] = title, ["text"] = Text.Resolve(), ["choices"] = Json.Array(choices) };
+        JsonArray left = [step];
+        Steps.Strip(left, gone);
+        if (left.Count == 0)
         {
             answered = true;
             Find.LetterStack.RemoveLetter(this);
             return true;
         }
-        var list = Json.Array(choices);
-        foreach (var choice in list.OfType<JsonObject>()) if (choice["steps"] is JsonArray steps) Steps.Strip(steps, gone);
-        choices = list.ToJsonString();
+        choices = step["choices"].ToJsonString();
         return false;
     }
 

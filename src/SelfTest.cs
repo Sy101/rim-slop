@@ -584,6 +584,17 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         foreach (int _ in Ticks(120)) yield return 0;
         Check(Letter("A drawing") != null && Master.Decisions.Any(line => line.text == "Drawing: Rose needs a hobby."), $"the reason is shown once it happened: {Master.Problem}");
+        string about = $$"""{"do":"inspiration","who":"{{Id(1)}}","name":"Frenzy_Work"}""";
+        const string Price = """{"do":"take_items","name":"Steel","amount":5}""", Gift = """{"do":"items","name":"Steel","amount":5}""";
+        string Option(string label, string steps = "") => $$"""{"label":"{{label}}","steps":[{{steps}}]}""";
+        string Ask(string title, params string[] options) => $$"""{"do":"letter","title":"{{title}}","text":"What now?","choices":[{{string.Join(",", options)}}]}""";
+        string few = Ask("Too few", Option("Train Rose"), Option("No"));
+        foreach (string letter in (string[])[few, Ask("Not free", Option("Buy", Price + "," + Gift), Option("Sell", Price + "," + Gift), Option("Ask Rose")),
+            Ask("Four ways", Option("Train Rose", Gift), Option("Pay a teacher", $$"""{{Price}},{"do":"delay","hours":1},{"do":"chance","percent":50,"steps":[{{about}}]}"""), Option("Pay for a feast", $"{Price},{about},{Gift}"), Option("Watch as the sun rose"))])
+            Steps.RunList([JsonNode.Parse(letter)], new Scene(Master, Map, new Planned { title = "Choices" }));
+        int far = Find.TickManager.TicksGame + GenDate.TicksPerDay;
+        foreach (var (title, steps) in ((string, string)[])[("Only a question", few), ("Gift and question", Gift + "," + few), ("Question in a question", Ask("Outer", Option("Pay", Price + "," + few), Option("Wait", Gift), Option("No")))])
+            ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = title, tick = far, giveUpTick = far, steps = $"[{steps}]" });
         fresh[1].Kill(null);
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";
         Check(Letter("A drawing") == null && !Master.Plans.Any(item => item.title == "Only Rose"), "stories about the dead are withdrawn");
@@ -591,9 +602,21 @@ public class SelfTest(Game game) : GameComponent
         Check(Steps.Strip(trade, fresh[1]) && trade.Count == 1 && !trade.ToJsonString().Contains("Rose"), "a reason that names the dead is replaced, and the event still comes");
         Check(rest.Contains("Steel") && rest.Contains("sun rose") && !rest.Contains("Rose"), "but the gift still comes: " + rest);
 
+        // And the choices about her.
+        string Left(IEnumerable<JsonObject> choices) => string.Join("; ", choices.Select(choice => $"{Json.Str(choice, "label")}: {string.Join(", ", Json.List(choice, "steps").Select(step => Json.Str(step, "do")))}"));
+        var ways = Letter("Four ways") as ChoiceLetter_Story;
+        string open = Left(Json.Array(ways?.choices).OfType<JsonObject>());
+        Check(open == "Pay for a feast: take_items, items; Watch as the sun rose: ", "a choice that names the dead or did nothing else goes, one with another effect stays: " + open);
+        Check(Letter("Too few") == null && Letter("Not free") == null && Master.Decisions.Count(line => line.text.Contains("Too few\" was withdrawn") || line.text.Contains("Not free\" was withdrawn")) == 2, "a letter without two choices or a free last one is withdrawn");
+        JsonArray Coming(string title) => Json.Array(Master.Plans.FirstOrDefault(item => item.title == title)?.steps);
+        string outer = Left(Coming("Question in a question").OfType<JsonObject>().SelectMany(step => Json.List(step, "choices")));
+        Check(!Master.Plans.Any(item => item.title == "Only a question") && Coming("Gift and question") is [JsonObject only] && Json.Str(only, "do") == "items" && outer == "Wait: items; No: ", "the same goes for planned letters, and for letters inside choices: " + outer);
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.id == -8);
+        if (ways != null) Find.LetterStack.RemoveLetter(ways);
+
         // The same while Claude is still thinking about a report in which she lived.
         fresh[0].Name = new NameTriple("Lily", "Lily", "Smith");
-        Say(Answer("""[{"title":"Too late","in_hours":30,"steps":[{"do":"letter","title":"Lily","text":"Lily looks at the graves."}]},{"title":"Still fine","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]}]"""));
+        Say(Answer("""[{"title":"Too late","in_hours":30,"steps":[{"do":"letter","title":"Lily","text":"Lily looks at the graves."}]},{"title":"Still fine","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]},{"title":"Farewell","in_hours":0,"steps":[{"do":"letter","title":"A grave for Rose","text":"Rose is dead.","choices":[{"label":"Bury Rose","steps":[]},{"label":"Say nothing","steps":[]}]}]}]"""));
         Master.PlanNow();
         var talk = AccessTools.Field(typeof(GameMaster), "talk");
         for (int i = 0; i < 6000 && talk.GetValue(Master) == null; i++) Find.TickManager.DoSingleTick();
@@ -601,6 +624,10 @@ public class SelfTest(Game game) : GameComponent
         while (Master.Thinking) yield return 0;
         Check(Master.Problem == "" && !Master.Plans.Any(item => item.title == "Too late") && Master.Plans.Any(item => item.title == "Still fine"), "a plan made before a death says nothing about the dead: " + Master.Problem);
         Check(Master.NextPlanTick <= Find.TickManager.TicksGame + GenDate.TicksPerDay / 4, "and the next plan comes soon");
+        foreach (int _ in Ticks(120)) yield return 0;
+        var grave = Letter("A grave for Rose") as ChoiceLetter_Story;
+        Check(grave != null && Left(Json.Array(grave.choices).OfType<JsonObject>()) == "Bury Rose: ; Say nothing: ", "a letter about a death, planned after it, comes with its choices");
+        if (grave != null) Find.LetterStack.RemoveLetter(grave);
 
         // The correction fails, but the first answer had a good part.
         Say(Answer("""[{"title":"Good part","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));

@@ -309,7 +309,7 @@ public class GameMaster : GameComponent
             var steps = Json.Array(item.steps);
             if (!Steps.Strip(steps, gone)) continue;
             item.steps = steps.ToJsonString();
-            if (steps.OfType<JsonObject>().Any(step => Json.Str(step, "do") != "delay")) continue;
+            if (!Steps.DoNothing(steps.OfType<JsonObject>())) continue;
             plans.Remove(item);
             if (item.rollKey == "") Note($"\"{item.title}\" was cancelled, because it was about {Colony.Tag(gone)}.");
         }
