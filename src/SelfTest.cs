@@ -1021,7 +1021,7 @@ public partial class SelfTest(Game game) : GameComponent
             action(person);
             int kept = ((List<Planned>)Master.Plans).RemoveAll(item => item.id == -9);
             bool told = Master.Log.Any(line => line.text.StartsWith(Colony.Tag(person) + " was "));
-            Check(kept == (leaves ? 0 : 1) && told == leaves, $"{way}: what was planned about them {(leaves ? "is withdrawn, and the AI is told" : "stays")}");
+            Check(kept == (leaves ? 0 : 1) && told == leaves && Colony.People().Contains(person) != leaves, $"{way}: what was planned about them {(leaves ? "is withdrawn, and the AI is told" : "stays")}");
             if (!person.Destroyed) person.Destroy();
         }
 
