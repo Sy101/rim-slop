@@ -954,6 +954,7 @@ public partial class SelfTest(Game game) : GameComponent
         string rose = Id(1);
         string shown = Colony.ForPlayer($"Rose {rose}'s bed, Rose Smith {rose}, Rose ({rose}). Ask {rose}! {rose} in room #5, #99999999");
         Check(shown == "Rose's bed, Rose Smith, Rose. Ask Rose! Rose in room #5, #99999999", "people's numbers are not shown, other numbers stay: " + shown);
+        Check(Colony.ForPlayer($"They chose a primrose {rose}") == "They chose a primrose Rose", "a word that only ends like a name is not the name");
         var body = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
         body.Kill(null);
         Check(body.Corpse?.Spawned == true && Colony.ForPlayer($"{Colony.Tag(body)} was buried") == $"{Text.Clean(body.LabelShort, 30)} was buried", "nor are those of the dead who are not in the chronicle");
@@ -1265,9 +1266,9 @@ public partial class SelfTest(Game game) : GameComponent
         string plain = "public class Event : StoryEvent { public override void Start() { var who = Colonists[0]; string name = who.LabelShort + \" #\" + who.thingIDNumber; Letter(\"Told \" + name, name); Ask(\"Asked \" + name, name, \"Thank \" + name, \"No\"); } public override void Answered(string option) { Memory[\"said\"] = option; } }";
         EventBuilder.Approve(plain);
         var talked = Workshop.Start(EventBuilder.Fingerprint(plain), "Numbers", Map);
-        var asked = Letter("Asked ") as ChoiceLetter_Custom;
-        string words = string.Join(" / ", new[] { Letter("Told "), asked }.OfType<ChoiceLetter>().Select(letter => $"{letter.Label.Resolve()} / {letter.title} / {letter.Text.Resolve()}")) + " / " + AccessTools.Field(typeof(DiaOption), "text").GetValue(asked?.Choices.First());
-        asked?.Choices.First().action();
+        var thanks = Letter("Asked ") as ChoiceLetter_Custom;
+        string words = string.Join(" / ", new[] { Letter("Told "), thanks }.OfType<ChoiceLetter>().Select(letter => $"{letter.Label.Resolve()} / {letter.title} / {letter.Text.Resolve()}")) + " / " + AccessTools.Field(typeof(DiaOption), "text").GetValue(thanks?.Choices.First());
+        thanks?.Choices.First().action();
         Check(words.Contains("Told ") && words.Contains("Thank ") && !words.Contains('#') && talked.memory["said"].Contains('#'), "people's numbers are not shown, but the event still gets the option as it wrote it: " + words);
 
         // What can still go wrong at the real moment.

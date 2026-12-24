@@ -49,7 +49,7 @@ public static class Colony
         var pawn = people.Concat(PawnsFinder.All_AliveOrDead).Concat(bodies).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
         string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
         // Those in a grave are not in the game's lists, but the chronicle has them.
-        if (pawn != null ? before.EndsWith(name, StringComparison.OrdinalIgnoreCase) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
+        if (pawn != null ? Regex.IsMatch(before, $@"(?<!\w){Regex.Escape(name)}\z", RegexOptions.IgnoreCase) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
             : word != "" && GameMaster.Current?.Chronicle.Any(line => line.lasting && Text.Mentions(line.text, word + " " + tag)) == true) return "";
         // Only our own people, because somebody far away may have a low number, such as the one of "room #5".
         return !people.Contains(pawn) ? match.Value : match.Value[0] == ' ' ? " " + name : name;
