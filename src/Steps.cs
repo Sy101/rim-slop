@@ -143,7 +143,7 @@ public static partial class Steps
         check.At = at;
     }
 
-    // Runs steps until the end, a delay, or a step that has to wait. One bad step never stops the others.
+    // Runs steps until the end, a delay, or a step that has to wait. One bad step never stops the others, nor does one that waited in vain.
     public static void RunList(JsonArray steps, Scene scene)
     {
         var left = new List<JsonObject>(steps.OfType<JsonObject>());
@@ -161,6 +161,7 @@ public static partial class Steps
             {
                 var branch = step[Rand.Chance((Json.Num(step, "percent") ?? 50) / 100f) ? "steps" : "otherwise"] as JsonArray;
                 if (branch != null) left.InsertRange(0, branch.OfType<JsonObject>().Select(inner => (JsonObject)inner.DeepClone()));
+                Excuse(scene.Item.title, Json.Str(step, "if_not"), left);
                 continue;
             }
             Outcome outcome;
@@ -173,17 +174,32 @@ public static partial class Steps
                 Log.Warning($"[Rim Slop] The step \"{kind} {Json.Str(step, "name")}\" failed and was skipped. {e}");
                 outcome = scene.Fail($"{kind} {Json.Str(step, "name")} broke and was skipped ({Text.Clean(e.GetBaseException().Message, 100)})");
             }
-            if (outcome == Outcome.Failed) TellWhyNot(scene.Item.title, [step]);
-            if (outcome != Outcome.Later)
+            if (outcome == Outcome.Later)
             {
-                // The reason is for the choice as a whole. Once something came of it, or the player was told, it would be wrong or a repeat.
-                if (Json.Str(step, "if_not") != "") ForgetWhyNot(left);
-                continue;
+                if (Find.TickManager.TicksGame + Hours(1) <= scene.Item.giveUpTick)
+                {
+                    left.Insert(0, step);
+                    scene.Master.PlanRest(scene.Item, left, Hours(1), retry: true);
+                    return;
+                }
+                string what = $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim();
+                outcome = scene.Fail($"the right moment for {what} never came, so it was skipped");
+                scene.Item.giveUpTick = Find.TickManager.TicksGame + GenDate.TicksPerDay / 2; // The steps after it may wait for their own moment.
+                if (left.Count == 0) scene.Item.why = ""; // It never happened.
             }
-            left.Insert(0, step);
-            scene.Master.PlanRest(scene.Item, left, Hours(1), retry: true);
-            return;
+            string whyNot = Json.Str(step, "if_not");
+            if (outcome == Outcome.Failed) Excuse(scene.Item.title, whyNot, left);
+            else if (whyNot != "") ForgetWhyNot(left);
         }
+    }
+
+    // The reason is for the choice as a whole, so it would be wrong next to something that did come of it. As long as a later step
+    // can still bring something, that step keeps it ready. Otherwise the player hears it now.
+    private static void Excuse(string title, string whyNot, List<JsonObject> left)
+    {
+        if (whyNot == "") return;
+        if (left.Find(step => !DoNothing([step], orTalk: true)) is { } next) next["if_not"] = whyNot;
+        else SendLetter(title, whyNot, LetterDefOf.NegativeEvent);
     }
 
     private const string WhyNot = "What was agreed never came. Something must have happened on the way, and nobody out there can say what.";
@@ -263,9 +279,10 @@ public static partial class Steps
         return changed;
     }
 
-    // Only a price, waiting, or chances of nothing.
-    public static bool DoNothing(IEnumerable<JsonObject> steps) =>
-        steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step)))));
+    // Only a price, waiting, or chances of nothing. With orTalk also letters that ask nothing.
+    public static bool DoNothing(IEnumerable<JsonObject> steps, bool orTalk = false) =>
+        steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step), orTalk))
+            || (orTalk && kind == "letter" && step["choices"] is not JsonArray)));
 
     // With the same capitals, so that "the sun rose" is not about Rose.
     public static bool Names(string text, Pawn pawn) => Text.Mentions(text, "#" + pawn.thingIDNumber) || Text.Mentions(text, Text.Clean(pawn.LabelShort, 30));
@@ -416,7 +433,7 @@ public static partial class Steps
         parms.points = Points(parms.points, step);
         parms.questScriptDef = Def<QuestScriptDef>(step);
         var giver = IncidentDefOf.GiveQuest_Random;
-        if (!giver.Worker.CanFireNow(parms)) return Outcome.Later;
+        if (!CanFire(giver.Worker, parms)) return Outcome.Later;
         using (Recorder.Watch("AI"))
             return Find.Storyteller.TryFire(new FiringIncident(giver, null, parms)) ? Outcome.Done : scene.Fail("the quest could not be offered");
     }
@@ -554,18 +571,27 @@ public static partial class Steps
 
     private static bool CanFallIll(Pawn pawn) => pawn.IsColonist || pawn.IsPrisonerOfColony;
 
+    // Medicine, genes, an illness they already have and the setting for healthy babies can protect them, as from the game's own diseases.
+    private static bool CanCatch(Pawn pawn, HediffDef illness) => pawn.health.immunity.DiseaseContractChanceFactor(illness) > 0
+        && !(pawn.ageTracker.CurLifeStage == LifeStageDefOf.HumanlikeBaby && Find.Storyteller.difficulty.babiesAreHealthy);
+
     private static void CheckIllness(JsonObject step, Check check)
     {
-        Name(step, check, Catalog.Illnesses.Keys, "an illness");
-        CheckPerson(step, check, CanFallIll, "someone in the colony");
+        var illness = Name(step, check, Catalog.Illnesses.Keys, "an illness");
+        CheckPerson(step, check, pawn => CanFallIll(pawn) && (illness == null || !check.Soon || CanCatch(pawn, illness)), "someone in the colony who can get that illness");
     }
+
+    // What the game gives at random has its own rules on top, for example for guests and genes.
+    private static bool MakeIll(Pawn pawn, HediffDef illness) => CanCatch(pawn, illness)
+        && (Catalog.IllnessGivers.TryGetValue(illness, out var giver) ? giver.TryApply(pawn) : HediffGiverUtility.TryApply(pawn, illness, Catalog.Illnesses.TryGetValue(illness)));
 
     private static Outcome RunIllness(JsonObject step, Scene scene)
     {
         var illness = Def<HediffDef>(step);
-        var pawn = Someone(step, CanFallIll);
+        bool random = Json.Str(step, "who") == "random";
+        var pawn = random ? Colony.People().Where(pawn => pawn.Spawned && CanFallIll(pawn)).InRandomOrder().FirstOrDefault(pawn => MakeIll(pawn, illness)) : Someone(step, CanFallIll);
         if (pawn == null) return scene.Fail($"nobody could get {illness.label}");
-        if (!HediffGiverUtility.TryApply(pawn, illness, Catalog.Illnesses.TryGetValue(illness))) return scene.Fail($"{pawn.LabelShort} could not get {illness.label}");
+        if (!random && !MakeIll(pawn, illness)) return scene.Fail($"{pawn.LabelShort} could not get {illness.label}");
         // The game's own words for this, as when it rolls an illness itself.
         Find.LetterStack.ReceiveLetter("LetterHediffFromRandomHediffGiverLabel".Translate(pawn.LabelShortCap, illness.LabelCap, pawn.Named("PAWN")).CapitalizeFirst(),
             "LetterHediffFromRandomHediffGiver".Translate(pawn.LabelShortCap, illness.LabelCap, pawn.Named("PAWN")).CapitalizeFirst(), LetterDefOf.NegativeEvent, pawn);
@@ -674,8 +700,13 @@ public static partial class Steps
             ? Outcome.Done : scene.Fail($"nobody could get the inspiration \"{def.label}\"");
     }
 
-    private static Outcome RunParty(JsonObject step, Scene scene) =>
-        scene.Map.lordsStarter.TryStartRandomGathering() ? Outcome.Done : Outcome.Later;
+    private static Outcome RunParty(JsonObject step, Scene scene)
+    {
+        // A held roll belongs to the colony where it came up.
+        var map = scene.Item.rollKey == "" ? scene.Map : Find.Maps.Find(map => scene.Item.rollKey == "party:map" + map.uniqueID);
+        if (map == null) return scene.Fail("the place for it is gone");
+        return map.lordsStarter.TryStartRandomGathering() ? Outcome.Done : Outcome.Later;
+    }
 
     private static Outcome RunPrisonBreak(JsonObject step, Scene scene)
     {
@@ -712,9 +743,9 @@ public static partial class Steps
 
     private static Outcome RunBreakdown(JsonObject step, Scene scene)
     {
-        // "name" is only filled in by a held roll, which is about one machine.
+        // "name" is only filled in by a held roll, which is about one machine, in whichever colony.
         string wanted = Json.Str(step, "name");
-        var machine = scene.Map.listerBuildings.allBuildingsColonist.Select(building => building.GetComp<CompBreakdownable>())
+        var machine = (wanted == "" ? [scene.Map] : Find.Maps).SelectMany(map => map.listerBuildings.allBuildingsColonist).Select(building => building.GetComp<CompBreakdownable>())
             .Where(comp => comp is { BrokenDown: false } && (wanted == "" || comp.parent.ThingID == wanted)).RandomElementWithFallback();
         if (machine == null) return scene.Fail("no machine was able to break down");
         machine.DoBreakdown();
