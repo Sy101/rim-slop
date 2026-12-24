@@ -3,13 +3,14 @@
 #   ./test.ps1          uses a fake Claude with fixed answers
 #   ./test.ps1 -Live    plays a few days with the real Claude Code (uses your plan)
 #   ./test.ps1 -Custom  custom events only: writing, rehearsal in a second hidden copy of the game, and the event itself (a few minutes)
+#   ./test.ps1 -Bench   measures how long each part of the mod keeps the game waiting, with a fake Claude
 #   ./test.ps1 -Live -Idea "..." -Model opus    the real Claude Code writes one custom event from this idea
 param(
     [string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld',
     [int]$TimeoutSeconds = 420,
     [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
     [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6,
-    [switch]$Custom, [string]$Idea = ''
+    [switch]$Custom, [string]$Idea = '', [switch]$Bench
 )
 $ErrorActionPreference = 'Stop'
 if (($Custom -or $Idea) -and -not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 3000 }
@@ -63,13 +64,13 @@ $version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
 </ModsConfigData>
 "@ | Set-Content "$data\Config\ModsConfig.xml" -Encoding utf8
 
-function Build($project, $configuration) {
-    dotnet build "$PSScriptRoot\$project" -c $configuration "-p:RimWorldDir=$RimWorldDir" -nologo -v quiet
+function Build($project, $configuration, $optimize = $configuration -eq 'Release') {
+    dotnet build "$PSScriptRoot\$project" -c $configuration "-p:RimWorldDir=$RimWorldDir" "-p:Optimize=$optimize" -nologo -v quiet
     if ($LASTEXITCODE) { throw "$project $configuration build failed" }
 }
 
 Build compiler Release
-Build src Debug
+Build src Debug $Bench # Measured as players run it.
 Build tests Debug
 $env:RIMSLOP_FAKE = $fake
 $env:RIMSLOP_PROGRAM = "$PSScriptRoot\tests\bin\Debug\net10.0\FakeClaude.exe"
@@ -95,7 +96,7 @@ try {
     foreach ($mod in $workshop) { New-Item -ItemType Junction -Path $mod.Link -Target $mod.Folder | Out-Null }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $game = Start-Process "$RimWorldDir\RimWorld.exe" -PassThru -WorkingDirectory $RimWorldDir -ArgumentList `
-        '-quicktest', $(if ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
+        '-quicktest', $(if ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
     if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
     "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds."
     Copy-Item "$env:USERPROFILE\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs\Player.log" "$data\Player.log" -ErrorAction SilentlyContinue

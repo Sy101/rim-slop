@@ -15,7 +15,7 @@ using Verse.AI;
 namespace RimSlop;
 
 // Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude) or -rimsloplive (the real one) and reads selftest.txt.
-public class SelfTest(Game game) : GameComponent
+public partial class SelfTest(Game game) : GameComponent
 {
     private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
     private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
@@ -33,7 +33,7 @@ public class SelfTest(Game game) : GameComponent
 
     public override void StartedNewGame()
     {
-        if (!Enabled && !Live) return;
+        if (!Enabled && !Live && !Bench) return;
         game.storyteller.def = Catalog.Ours;
         game.storyteller.Notify_DefChanged();
         Prefs.PauseOnLoad = false;
@@ -42,9 +42,9 @@ public class SelfTest(Game game) : GameComponent
 
     public override void GameComponentUpdate()
     {
-        if ((!Enabled && !Live) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
+        if ((!Enabled && !Live && !Bench) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
+        script ??= (Bench ? Benchmark() : Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
