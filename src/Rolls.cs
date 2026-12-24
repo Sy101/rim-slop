@@ -77,33 +77,37 @@ public static class Rolls
 
     private static readonly FieldInfo Duration = AccessTools.Field(typeof(WeatherDecider), "curWeatherDuration");
 
+    public static int WeatherHoursLeft(Map map) => Math.Max(0, (int)Duration.GetValue(map.weatherDecider) - map.weatherManager.curWeatherAge) / GenDate.TicksPerHour;
+
     // Turns the sky now. A flashstorm or similar still wins.
     public static bool StartWeather(Map map, WeatherDef def, int ticks)
     {
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
-        map.weatherManager.TransitionTo(def);
-        Duration.SetValue(map.weatherDecider, ticks);
+        var sky = map.weatherManager;
+        // What is already there goes on. A transition would end what came with it, such as the flood of a torrential rain, and draw it twice.
+        if (sky.curWeather != def) sky.TransitionTo(def);
+        Duration.SetValue(map.weatherDecider, sky.curWeatherAge + ticks);
         return true;
+    }
+
+    // Turns the sky to the next weather the AI planned. False if there is none, or if it is not the AI's turn.
+    public static bool StartPlannedWeather(Map map)
+    {
+        try
+        {
+            return Taking("weather") && map.weatherDecider.ForcedWeather == null && GameMaster.Current.NextWeather(map) is { def: not null } next && StartWeather(map, next.def, next.ticks);
+        }
+        catch (Exception e)
+        {
+            Broke(e);
+            return false;
+        }
     }
 
     [HarmonyPatch(typeof(WeatherDecider), nameof(WeatherDecider.StartNextWeather))]
     private static class WeatherHook
     {
-        private static bool Prefix(WeatherDecider __instance, Map ___map)
-        {
-            try
-            {
-                if (!Taking("weather") || __instance.ForcedWeather != null) return true;
-                var next = GameMaster.Current.NextWeather(___map);
-                if (next.def == null) return true;
-                return !StartWeather(___map, next.def, next.ticks);
-            }
-            catch (Exception e)
-            {
-                Broke(e);
-                return true;
-            }
-        }
+        private static bool Prefix(Map ___map) => !StartPlannedWeather(___map);
     }
 
     // ---- Mental breaks ----

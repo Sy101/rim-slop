@@ -146,7 +146,7 @@ public partial class SelfTest(Game game) : GameComponent
                 {"label":"Pay with gold","steps":[{"do":"take_items","name":"gold","amount":4999}]},
                 {"label":"Send him away","steps":[]}]}]},
              {"title":"Broken mod event","in_hours":1,"steps":[{"do":"event","name":"RimSlopTest_Throws"},{"do":"letter","title":"After the crash","text":"The story goes on."}]}]
-            """, ""","weather":[{"name":"SKY","hours":5},{"name":"clear","hours":9}],"chronicle_add":"They landed." """.Replace("SKY", sky)));
+            """, ""","weather":[{"name":"SKY","hours":5},{"name":"clear","hours":9},{"name":"SKY","hours":7}],"chronicle_add":"They landed." """.Replace("SKY", sky)));
         foreach (int _ in PlanRound()) yield return 0;
 
         var reports = Directory.GetFiles(Fake, "prompt-*.txt").Order().Select(File.ReadAllText).ToList();
@@ -159,10 +159,31 @@ public partial class SelfTest(Game game) : GameComponent
         Check(reports[2].Contains("RaidEnmy") && reports[2].Contains("gifts in this event are worth 40") && reports[2].Contains("only allowed inside a choice"), "mistakes are sent back with reasons");
         IncidentWorker_Broken.CheckBreaks = false;
         Check(!reports[0].Contains("RimSlopTest_BadCheck") && reports[0].Contains("RimSlopTest_Throws"), "an event that breaks while checked is left out");
-        Check(Master.Plans.Count == 3 && Master.Sky.Count == 2, $"three events and two weathers are planned: {Master.Plans.Count}, {Master.Sky.Count}");
-
+        Check(Master.Plans.Count == 3 && Master.Sky.Count == 2, $"three events and two more weathers are planned: {Master.Plans.Count}, {Master.Sky.Count}");
+        string Sky() => Map.weatherManager.curWeather.defName;
+        Check(Sky() == sky, "the first weather starts with the plan: " + Sky());
+        Set.leftToGame.Add("weather");
+        bool started = Rolls.StartPlannedWeather(Map);
+        Set.leftToGame.Remove("weather");
+        var storm = GameConditionMaker.MakeCondition(DefDatabase<GameConditionDef>.AllDefs.First(def => def.conditionClass == typeof(GameCondition_ForceWeather)), 1000);
+        ((GameCondition_ForceWeather)storm).weather = WeatherDefOf.Clear;
+        Map.gameConditionManager.RegisterCondition(storm);
+        started |= Rolls.StartPlannedWeather(Map);
+        Map.gameConditionManager.ActiveConditions.Remove(storm);
+        Check(!started && Sky() == sky && Master.Sky.Count == 2, "but not while weather is left to the game or something forces it");
         Map.weatherDecider.StartNextWeather();
-        Check(Map.weatherManager.curWeather.defName == sky, "the AI's weather replaces the game's roll: " + Map.weatherManager.curWeather.defName);
+        Check(Sky() == "Clear", "the AI's weather replaces the game's roll: " + Sky());
+        // A torrential rain that goes on keeps its flood.
+        var flood = DefDatabase<ThingDef>.GetNamed("TorrentialRainFlood");
+        var rain = DefDatabase<WeatherDef>.GetNamed("TorrentialRain");
+        Map.weatherManager.TransitionTo(rain);
+        Map.weatherManager.curWeatherAge = 5000;
+        int floods = Map.listerThings.ThingsOfDef(flood).Count; // None on a map without open water.
+        bool goesOn = Rolls.StartWeather(Map, rain, 5 * GenDate.TicksPerHour) && Map.listerThings.ThingsOfDef(flood).Count == floods;
+        int lasts = (int)AccessTools.Field(typeof(WeatherDecider), "curWeatherDuration").GetValue(Map.weatherDecider);
+        Check(goesOn && Map.weatherManager.curWeatherAge == 5000 && Map.weatherManager.lastWeather != rain && lasts == 5000 + 5 * GenDate.TicksPerHour && Rolls.WeatherHoursLeft(Map) == 5, $"weather that is already there goes on for the planned time: {lasts}, floods {floods}");
+        Rolls.StartWeather(Map, WeatherDefOf.Clear, 9 * GenDate.TicksPerHour);
+        Check(Sky() == "Clear" && Map.listerThings.ThingsOfDef(flood).Count == 0, "and ends with everything that came with it");
         var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
         bar.stackCount = 60;
         GenPlace.TryPlaceThing(bar, one.Position, Map, ThingPlaceMode.Near);
@@ -280,6 +301,35 @@ public partial class SelfTest(Game game) : GameComponent
         Mood(three, three.mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
         Steps.RunList([new JsonObject { ["do"] = "mental_break", ["who"] = "#" + three.thingIDNumber, ["name"] = "Berserk" }], new Scene(Master, Map, new Planned { title = "Too much" }));
         Check(three.InMentalState && three.MentalStateDef.defName != "Berserk", $"a break that no longer fits becomes a similar one: {three.MentalStateDef?.defName}");
+
+        // Memory: notes as long as they may be, and a full chronicle that is shortened while days wait to be condensed.
+        var chronicle = (List<LogLine>)Master.Chronicle;
+        chronicle.Add(new LogLine { tick = Find.TickManager.TicksGame, text = new string('x', 3100) });
+        var full = Answer("[]", ""","chronicle_rewrite":"In short, they landed.","chronicle_add":"Then it snowed." """);
+        full["notes"] = new string('n', 1200);
+        Say(full);
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(!chronicle.Any(line => line.text.Contains("xxx")) && chronicle.TakeLast(2).Select(line => line.text).SequenceEqual(["In short, they landed.", "Then it snowed."]), "a shorter chronicle and the condensed days are both kept: " + string.Join(" / ", chronicle.Select(line => line.text)));
+
+        // Asking a third time is no plan, a quiet day is one.
+        string notes = Master.Notes;
+        for (int i = 0; i < 3; i++) Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"weather":[{"name":"clear","hours":5}],"notes":"","chronicle_add":"Asking.","reason":"I need more."}"""));
+        int asks = Asked;
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(notes.Length == 1000 && LastReport.Contains(notes), "long notes are in the next report");
+        Check(System.Text.RegularExpressions.Regex.IsMatch(LastReport, @"WEATHER \(now: \w+, for \d+ more hours\)"), "the report says how long the weather lasts, because the AI may have promised it to the player");
+        Check(Asked == asks + 3 && Master.Problem.Contains("kept asking") && Master.Notes == notes, "a third question is a failed try and keeps the notes: " + Master.Problem);
+        Say(JsonNode.Parse("{}"));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Problem.Contains("empty") && Master.Notes == notes, "so is an empty answer: " + Master.Problem);
+        Say(JsonNode.Parse("""{"weather":[{"name":"nonsense"}]}"""));
+        Say(null, "crash");
+        asks = Asked;
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asks + 2 && Master.Problem != "" && Master.Notes == notes, "and one with nothing right in it, when the correction never comes: " + Master.Problem);
+        Say(JsonNode.Parse("""{"lookups":[],"events":[],"rolls":[],"notes":"","reason":"A quiet day."}"""));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Problem == "" && Master.AiInCharge, "a quiet day is a plan: " + Master.Problem);
 
         // 5. Bad answers and failures.
         int errorsBefore = Log.Messages.Count(message => message.type == LogMessageType.Error);
@@ -553,6 +603,11 @@ public partial class SelfTest(Game game) : GameComponent
         string crowded = Briefing.Write(Master, scan, Map, out int until);
         log.RemoveRange(0, news.Count);
         Check(until > covered + 1 && until <= covered + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - covered - 1} of {news.Count} shown");
+        var many = Enumerable.Range(1, 60).Select(i => new HediffDef { defName = "RimSlopTest_Illness" + i }).ToList();
+        foreach (var illness in many) Catalog.Illnesses.Add(illness, []);
+        string sick = Briefing.Write(Master, scan, Map, out _).Split("\n--- ILLNESSES")[1];
+        foreach (var illness in many) Catalog.Illnesses.Remove(illness);
+        Check(sick.Contains("Flu") && sick.Contains("RimSlopTest_Illness60"), "the illnesses of many mods fit in the report");
         (Set.peopleListed, Set.recentDays) = (peopleBefore, daysBefore);
         Set.Write();
 
@@ -693,6 +748,12 @@ public partial class SelfTest(Game game) : GameComponent
         }
         Refused(Change("destroy", "Lonely Hill"), "last one", "the last settlement of a faction is safe");
         Refused(Change("destroy", "East Wach Hill"), "Did you mean: Eastwatch", "an unknown settlement gives suggestions");
+        var longer = Build("Eastwatch Hill");
+        Check(Colony.Settlement("eastwatch", Map, out string unclear) == east, "a settlement is found although another name contains its name: " + unclear);
+        longer.Destroy();
+        north.Name = "Greater Southern League"; // Comes first in the list.
+        Check(Colony.Faction("southern league") == south, "and so is a faction");
+        north.Name = "Northern Pact";
         Refused(Change("take", "Eastwatch", "Northern Pact"), "already belongs", "a settlement can't be taken by its owner");
         Refused(Relate("Red Knives", "Northern Pact", "ally"), "nothing can change", "a permanent enemy stays one");
         Refused(Relate("Northern Pact", Faction.OfPlayer.Name), "goodwill", "relations are not about the player");
@@ -744,6 +805,10 @@ public partial class SelfTest(Game game) : GameComponent
         void RunWorld(string step) => Steps.RunList(Json.Array($"[{step}]"), new Scene(Master, Map, new Planned { title = "World" }));
         RunWorld(Change("destroy", "Lonely Hill"));
         Check(!last.Destroyed && Letter("Far away") == null && Master.Decisions[^1].text.Contains("last one") && Master.lastSettlementTick < Find.TickManager.TicksGame, "the same is asked again when it happens, and then there is no letter: " + Master.Decisions[^1].text);
+        var similar = Build("Stonefield 2");
+        RunWorld(Change("destroy", "Stonefield"));
+        Check(!similar.Destroyed && Letter("Far away") == null && Master.Decisions[^1].text.Contains("no longer there"), "and one that is gone by then is not replaced by one with a similar name: " + Master.Decisions[^1].text);
+        similar.Destroy();
         bool Links(string title, WorldObject place) => place != null && Letter(title) is { } letter && letter.lookTargets.PrimaryTarget.WorldObject == place;
         float Tiles(WorldObject place) => Find.WorldGrid.ApproxDistanceInTiles(Map.Tile, place.Tile);
         string Titled(string step, string title) => step.Replace("Far away", title);
@@ -905,8 +970,31 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!sad.InMentalState && Master.Decisions.Any(line => line.text == "\"Random break\": nobody could have a breakdown"), "with nobody unhappy the player can read that it did not happen");
         foreach (var (pawn, level) in moods) Mood(pawn, level);
 
-        // Someone dies while there are stories about them.
         fresh[1].Name = new NameTriple("Rose", "Rose", "Smith");
+        // The AI's #numbers of people are for us, not for the player.
+        string rose = Id(1);
+        string shown = Colony.ForPlayer($"Rose {rose}'s bed, Rose Smith {rose}, Rose ({rose}). Ask {rose}! {rose} in room #5, #99999999");
+        Check(shown == "Rose's bed, Rose Smith, Rose. Ask Rose! Rose in room #5, #99999999", "people's numbers are not shown, other numbers stay: " + shown);
+        Check(Colony.ForPlayer($"They chose a primrose {rose}") == "They chose a primrose Rose", "a word that only ends like a name is not the name");
+        var body = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
+        body.Kill(null);
+        Check(body.Corpse?.Spawned == true && Colony.ForPlayer($"{Colony.Tag(body)} was buried") == $"{Text.Clean(body.LabelShort, 30)} was buried", "nor are those of the dead who are not in the chronicle");
+        body.Corpse?.Destroy();
+        var buried = new LogLine { text = "Greta #987654321 died", lasting = true }; // In a grave, only the chronicle knows her.
+        ((List<LogLine>)Master.Chronicle).Add(buried);
+        Check(Colony.ForPlayer("For Greta #987654321, room #987654321") == "For Greta, room #987654321", "nor of those in a grave");
+        ((List<LogLine>)Master.Chronicle).Remove(buried);
+        var stranger = Find.WorldPawns.AllPawnsAlive.First(pawn => pawn.RaceProps.Humanlike && pawn.Name != null);
+        Check(Colony.ForPlayer($"{Colony.Tag(stranger)} left room #{stranger.thingIDNumber}") == $"{Text.Clean(stranger.LabelShort, 30)} left room #{stranger.thingIDNumber}", "nor are those of people who left, but only after their name");
+        Steps.RunList([JsonNode.Parse($$"""{"do":"letter","title":"Old Smith {{rose}} asks","text":"Smith {{rose}} waits.","choices":[{"label":"Hug Rose {{rose}}","steps":[]},{"label":"Leave","steps":[]}]}""")], new Scene(Master, Map, new Planned { title = "Numbers" }));
+        Steps.RunList(Json.Array($$"""[{"do":"mood","who":"{{rose}}","amount":1,"hours":5,"text":"misses Rose {{rose}}"},{"do":"event","name":"FarmAnimalsWanderIn","target":"home","title":"Herd for Rose {{rose}}","text":"Rose {{rose}} smiles."},{"do":"letter","title":"Plain for Rose {{rose}}","text":"Rose {{rose}} nods."}]"""), new Scene(Master, Map, new Planned { title = "Numbers" }));
+        var asksRose = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().FirstOrDefault(letter => letter.about.Contains("Smith"));
+        var seen = new[] { Letter("Herd for"), Letter("Plain for"), asksRose }.OfType<ChoiceLetter>().SelectMany(letter => new[] { letter.Label.Resolve(), letter.title ?? "", letter.Text.Resolve() }.Concat(letter.Choices.Select(option => (string)AccessTools.Field(typeof(DiaOption), "text").GetValue(option))))
+            .Concat(fresh[1].needs.mood.thoughts.memories.Memories.OfType<Thought_Story>().Select(thought => thought.LabelCap)).ToList();
+        Check(seen.Count > 12 && seen.Contains("Hug Rose") && seen.Contains("Misses Rose") && seen.All(text => !text.Contains(rose)), "nor in letters, choices and moods: " + string.Join(" / ", seen));
+        if (asksRose != null) asksRose.choices = """[{"label":"Yes","steps":[]},{"label":"No","steps":[]}]""";
+
+        // Someone dies while there are stories about them.
         Say(Answer($$"""
             [{"title":"Drawing","in_hours":0,"why":"Rose needs a hobby.","steps":[{"do":"letter","title":"A drawing","text":"Rose drew something.","choices":[{"label":"Look","steps":[]},{"label":"No","steps":[]}]}]},
              {"title":"Only Rose","in_hours":30,"steps":[{"do":"delay","hours":1},{"do":"inspiration","who":"{{Id(1)}}","name":"Frenzy_Work"}]},
@@ -927,6 +1015,8 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (var (title, steps) in ((string, string)[])[("Only a question", few), ("Gift and question", Gift + "," + few), ("Question in a question", Ask("Outer", Option("Pay", Price + "," + few), Option("Wait", Gift), Option("No")))])
             ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = title, tick = far, giveUpTick = far, steps = $"[{steps}]" });
         fresh[1].Kill(null);
+        Check(asksRose != null && !Find.LetterStack.LettersListForReading.Contains(asksRose), "a letter that only names the dead by number is withdrawn");
+        Check(Colony.ForPlayer($"Rose {rose} is gone. Remember {rose}.") == $"Rose is gone. Remember {rose}.", "the numbers of the dead are not shown either");
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";
         Check(Letter("A drawing") == null && !Master.Plans.Any(item => item.title == "Only Rose"), "stories about the dead are withdrawn");
         var trade = Json.Array("""[{"do":"event","name":"TraderCaravanArrival","if_not":"Rose scared them off."}]""");
@@ -1200,6 +1290,14 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("custom-attack");
         foreach (int _ in Frames(20)) yield return 0;
+
+        string plain = "public class Event : StoryEvent { public override void Start() { var who = Colonists[0]; string name = who.LabelShort + \" #\" + who.thingIDNumber; Letter(\"Told \" + name, name); Ask(\"Asked \" + name, name, \"Thank \" + name, \"No\"); } public override void Answered(string option) { Memory[\"said\"] = option; } }";
+        EventBuilder.Approve(plain);
+        var talked = Workshop.Start(EventBuilder.Fingerprint(plain), "Numbers", Map);
+        var thanks = Letter("Asked ") as ChoiceLetter_Custom;
+        string words = string.Join(" / ", new[] { Letter("Told "), thanks }.OfType<ChoiceLetter>().Select(letter => $"{letter.Label.Resolve()} / {letter.title} / {letter.Text.Resolve()}")) + " / " + AccessTools.Field(typeof(DiaOption), "text").GetValue(thanks?.Choices.First());
+        thanks?.Choices.First().action();
+        Check(words.Contains("Told ") && words.Contains("Thank ") && !words.Contains('#') && talked.memory["said"].Contains('#'), "people's numbers are not shown, but the event still gets the option as it wrote it: " + words);
 
         // What can still go wrong at the real moment.
         Steps.RunList([new JsonObject { ["do"] = "custom", ["name"] = new string('A', 64) }], new Scene(Master, Map, new Planned { title = "Not from here" }));

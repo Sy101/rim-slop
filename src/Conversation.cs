@@ -26,6 +26,9 @@ public sealed class Plan
     public HashSet<int> Cancel = [];
     public string Reason = "", Notes = "", ChronicleAdd = "", ChronicleRewrite = "";
     public int CondensedUntil;
+
+    // A quiet day is fine, but the AI says so in the reason. Taken as a plan, this would only wipe its notes.
+    public bool Empty => Custom == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
 }
 
 // One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
@@ -81,10 +84,10 @@ public sealed class Conversation
             Log.Warning("[Rim Slop] Could not use the AI's answer. " + e);
             Problem = "The AI's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
-        if (Problem != null && firstAnswer != null)
+        if (Problem != null && firstAnswer != null && Read(firstAnswer, [], replaceBroken: true) is { Empty: false } rest)
         {
             Log.Message("[Rim Slop] No correction, so only the good parts of the plan are used: " + Problem);
-            (Problem, HitLimit, Result) = (null, false, Read(firstAnswer, [], replaceBroken: true));
+            (Problem, HitLimit, Result) = (null, false, rest);
         }
         return Problem != null || Result != null;
     }
@@ -105,14 +108,13 @@ public sealed class Conversation
         var lookups = Json.List(answer, "lookups").Take(4).ToList();
         if (lookups.Count > 0 && !Json.List(answer, "events").Any())
         {
-            if (lookupRounds++ < MaxLookupRounds)
-            {
-                message.Append("\n\n=== YOU ASKED, HERE ARE THE RESULTS ===");
-                foreach (var lookup in lookups) message.Append('\n').Append(Briefing.Lookup(lookup, master, scan));
-                message.Append(lookupRounds == MaxLookupRounds ? "\n\nNo more lookups now. Answer with a plan." : "\n\nAnswer with a plan, or look up more.");
-                Send();
-                return;
-            }
+            // Never a plan, whatever else is in it: it would leave the day without events, and maybe wipe the notes.
+            if (lookupRounds++ == MaxLookupRounds) { Problem = "The AI kept asking for details instead of making a plan."; return; }
+            message.Append("\n\n=== YOU ASKED, HERE ARE THE RESULTS ===");
+            foreach (var lookup in lookups) message.Append('\n').Append(Briefing.Lookup(lookup, master, scan));
+            message.Append(lookupRounds == MaxLookupRounds ? "\n\nNo more lookups now. Answer with a plan." : "\n\nAnswer with a plan, or look up more.");
+            Send();
+            return;
         }
 
         var errors = new List<string>();
@@ -127,7 +129,8 @@ public sealed class Conversation
             return;
         }
         foreach (string error in errors) Log.Message("[Rim Slop] Left out of the plan: " + error);
-        Result = plan;
+        if (plan.Empty) Problem = "The AI's plan was empty.";
+        else Result = plan;
     }
 
     // Takes over what is right and lists what is wrong. Never trusts a type, a name or a number. Checks for now, so the plan has to be accepted at once.

@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
@@ -37,6 +39,21 @@ public static class Colony
         pawn != null && pawn.Spawned && !pawn.Dead && pawn.RaceProps.Humanlike && (pawn.IsColonist || pawn.IsPrisonerOfColony);
 
     public static string Tag(Pawn pawn) => $"{Text.Clean(pawn.LabelShort, 30)} #{pawn.thingIDNumber}";
+
+    // The AI tells people apart by #number, which means nothing to the player: their name stays, or takes its place. Any other number with a # is left alone.
+    public static string ForPlayer(string text) => Regex.Replace(text, @" ?(?:\(#(?<id>\d+)\)|#(?<id>\d+)\b)", match =>
+    {
+        string tag = "#" + match.Groups["id"].Value, before = text[..match.Index], word = Regex.Match(before, @"\w+$").Value;
+        var people = People();
+        var bodies = Find.Maps.SelectMany(map => map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse)).OfType<Corpse>().Select(corpse => corpse.InnerPawn);
+        var pawn = people.Concat(PawnsFinder.All_AliveOrDead).Concat(bodies).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
+        string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
+        // Those in a grave are not in the game's lists, but the chronicle has them.
+        if (pawn != null ? Regex.IsMatch(before, $@"(?<!\w){Regex.Escape(name)}\z", RegexOptions.IgnoreCase) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
+            : word != "" && GameMaster.Current?.Chronicle.Any(line => line.lasting && Text.Mentions(line.text, word + " " + tag)) == true) return "";
+        // Only our own people, because somebody far away may have a low number, such as the one of "room #5".
+        return !people.Contains(pawn) ? match.Value : match.Value[0] == ' ' ? " " + name : name;
+    });
 
     // Accepts "#123", "Name #123" or a name that only one person has.
     public static Pawn Person(string who)

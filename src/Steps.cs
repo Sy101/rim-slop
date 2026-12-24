@@ -459,8 +459,9 @@ public static partial class Steps
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
         if (step["choices"] is JsonArray choices)
         {
-            var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(title, text, DefDatabase<LetterDef>.GetNamed("RimSlop_Choice"));
-            letter.title = title;
+            var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(Colony.ForPlayer(title), Colony.ForPlayer(text), DefDatabase<LetterDef>.GetNamed("RimSlop_Choice"));
+            letter.title = Colony.ForPlayer(title);
+            letter.about = title + "\n" + text;
             letter.choices = choices.ToJsonString();
             letter.StartTimeout(Hours(Json.Num(step, "hours") ?? 24));
             Find.LetterStack.ReceiveLetter(letter);
@@ -475,7 +476,7 @@ public static partial class Steps
     };
 
     private static void SendLetter(string title, string text, LetterDef def, LookTargets where = null, Faction about = null) =>
-        Find.LetterStack.ReceiveLetter(title, text, def, where, about);
+        Find.LetterStack.ReceiveLetter(Colony.ForPlayer(title), Colony.ForPlayer(text), def, where, about);
 
     private static void CheckChance(JsonObject step, Check check)
     {
@@ -627,7 +628,7 @@ public static partial class Steps
         foreach (var pawn in pawns.Where(pawn => pawn?.needs?.mood != null))
         {
             var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
-            thought.reason = Json.Str(step, "text");
+            thought.reason = Colony.ForPlayer(Json.Str(step, "text"));
             thought.offset = Json.Num(step, "amount") ?? 0;
             thought.durationTicksOverride = Hours(Json.Num(step, "hours") ?? 24);
             pawn.needs.mood.thoughts.memories.TryGainMemory(thought);
@@ -755,6 +756,7 @@ public static partial class Steps
 public class ChoiceLetter_Story : ChoiceLetter
 {
     public string choices = "[]"; // Kept as text, so a save never depends on our classes for the steps.
+    public string about = ""; // Title and text as the AI wrote them, with the #numbers of the people they are about.
     private bool answered;
 
     public override bool CanDismissWithRightClick => false;
@@ -769,7 +771,8 @@ public class ChoiceLetter_Story : ChoiceLetter
             {
                 string label = Json.Str(choice, "label");
                 var (cost, canPay) = Steps.Price(choice, Colony.Home);
-                var option = new DiaOption(cost == "" ? label : $"{label} (costs {cost})") { resolveTree = true, action = () => Pick(label, choice) };
+                string shown = Colony.ForPlayer(label);
+                var option = new DiaOption(cost == "" ? shown : $"{shown} (costs {cost})") { resolveTree = true, action = () => Pick(label, choice) };
                 if (!canPay) option.Disable("not enough");
                 options.Add(option);
             }
@@ -793,7 +796,7 @@ public class ChoiceLetter_Story : ChoiceLetter
     public bool Forget(Pawn gone)
     {
         // As the step it came from, so an open letter follows the same rules as a planned one.
-        var step = new JsonObject { ["do"] = "letter", ["title"] = title, ["text"] = Text.Resolve(), ["choices"] = Json.Array(choices) };
+        var step = new JsonObject { ["do"] = "letter", ["title"] = title, ["text"] = about + "\n" + Text.Resolve(), ["choices"] = Json.Array(choices) };
         JsonArray left = [step];
         Steps.Strip(left, gone);
         if (left.Count == 0)
@@ -817,6 +820,7 @@ public class ChoiceLetter_Story : ChoiceLetter
     {
         base.ExposeData();
         Scribe_Values.Look(ref choices, "choices", "[]");
+        Scribe_Values.Look(ref about, "about", "");
         Scribe_Values.Look(ref answered, "answered");
     }
 }

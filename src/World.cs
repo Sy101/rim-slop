@@ -126,6 +126,8 @@ public static partial class Steps
     private static Outcome RunSettlement(JsonObject step, Scene scene)
     {
         if (FindSettlement(step, true, scene.Map, out var place, out var owner, out var tile) is { } problem) return scene.Fail(problem);
+        // The check has put its exact name in the step. If it is gone by now, one with a similar name must not take its place.
+        if (place != null && place.Name != Json.Str(step, "name")) return scene.Fail($"{Text.Clean(Json.Str(step, "name"), 40)} is no longer there");
         scene.Master.lastSettlementTick = Find.TickManager.TicksGame;
         place?.Destroy();
         if (owner == null)

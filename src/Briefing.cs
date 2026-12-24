@@ -39,7 +39,7 @@ public static class Briefing
             if (shown < old.Count) condensedUntil = Math.Max(from + 1, old[shown].tick);
         }
         Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).ToList(), line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}", Math.Max(4500, 640 * settings.recentDays), newest: true);
-        Part(text, "YOUR NOTES", [master.Notes], 1000);
+        Part(text, "YOUR NOTES", [master.Notes], 1100); // More than notes can be long, because a line that does not fit is left out as a whole.
         Part(text, "ALREADY PLANNED (id: hours from now, title)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}{(item.promised ? " (the player chose this, so it can't be cancelled)" : "")}"), 1200);
         if (Settings.Current.customEvents)
             Part(text, "CUSTOM EVENTS", master.Workshop.Drafts.Select(draft => $"{draft.id}: {Math.Max(0, Conversation.Hours(draft.due - Find.TickManager.TicksGame))}h, {draft.title} (being prepared)")
@@ -50,8 +50,8 @@ public static class Briefing
         var places = scan.Events.Select(option => option.place).Distinct().ToList();
         Part(text, "CAN HAPPEN NOW", EventList(scan, places.Count > 1), Math.Max(9000, 60 * settings.eventsListed), count: settings.eventsListed);
         Part(text, "QUESTS", InFairOrder(scan.Quests).Select(Catalog.Describe), Math.Max(3000, 50 * settings.questsListed), count: settings.questsListed);
-        Part(text, "WEATHER (now: " + map.weatherManager.curWeather.defName + ")", [string.Join(", ", Rolls.PossibleWeather(map).Select(def => def.defName))], 600);
-        Part(text, "ILLNESSES", [string.Join(", ", Catalog.Illnesses.Keys.Select(def => def.defName))], 600);
+        Part(text, $"WEATHER (now: {map.weatherManager.curWeather.defName}, for {Rolls.WeatherHoursLeft(map)} more hours)", Rolls.PossibleWeather(map).Select(def => def.defName), 1000);
+        Part(text, "ILLNESSES", Catalog.Illnesses.Keys.Select(def => def.defName), 3000);
 
         int bigThreat = master.AllowedTick(map, Rare.BigThreat) - Find.TickManager.TicksGame, settlement = master.AllowedTick(map, Rare.Settlement) - Find.TickManager.TicksGame;
         text.Append($"\n=== YOUR TURN ===\nPlan the next {settings.planDays * 24:0} hours; in_hours may be at most {Conversation.Horizon:0}. Tone the player chose: {settings.harshness.ToString().ToLowerInvariant()}. ")

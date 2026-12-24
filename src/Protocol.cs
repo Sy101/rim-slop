@@ -25,7 +25,7 @@ Answer in one of two ways:
 
 The plan:
 - events: usually 0 to 3. Each has a title, in_hours (hours from now), why (one short sentence the player can read after it happened) and steps, which run in order. A normal event is one "event" step. For something later than in_hours allows, start with a delay step. At most 6 events may be waiting, those under ALREADY PLANNED included. You may invent your own event out of several steps.
-- weather: optional, what the sky does over the coming day, in order. Leave it empty to let nature decide.
+- weather: optional, what the sky does over the coming day, in order. It starts at once and ends the current weather, also one the player paid for or was told about. Leave it empty to let that go on, and nature decide after it.
 - rolls: things the game rolled by chance and is holding for you, listed under HELD. Decide each one: release (now), delay (with hours), change (with another name in "to"; for mental breaks only) or drop, with a short why. A mental break can be held for two days at most in total.
 - cancel: ids of planned events that no longer fit.
 - notes: your own open plot threads for next time. They replace your old notes, so repeat what still matters. Keep it under 800 characters.

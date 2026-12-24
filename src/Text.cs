@@ -66,7 +66,8 @@ public static class Text
         Span<char> room = most <= 256 ? stackalloc char[256] : new char[most];
         var one = Plain(a, room);
         var two = Plain(b, room[one.Length..]);
-        if (one.Length < 2 || two.Length < 2) return one.SequenceEqual(two) ? 1 : 0;
+        if (one.SequenceEqual(two)) return 1;
+        if (one.Length < 2 || two.Length < 2) return 0;
         if (one.IndexOf(two) >= 0 || two.IndexOf(one) >= 0) return 0.9f;
         int shared = 0; // Different pairs of letters that are in both.
         for (int i = 0; i < two.Length - 1; i++)
