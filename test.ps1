@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 # Taken before anything is prepared, because all tests share the link to the mod and the data folder.
 $turn = New-Object System.Threading.Mutex($false, 'Global\RimSlopTest')
 try { [void]$turn.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+try { # Whatever goes wrong, the turn is given back at the end. Not indented, because the texts below may not be.
 
 $link = Join-Path $RimWorldDir 'Mods\RimSlop'
 $modFolder = Join-Path $PSScriptRoot 'mod'
@@ -96,9 +97,10 @@ try {
 }
 finally {
     Remove-TestLinks
-    $turn.ReleaseMutex()
     Build src Release
 }
+}
+finally { $turn.ReleaseMutex() }
 
 $result
 if ($result -notlike 'PASS*') { exit 1 }
