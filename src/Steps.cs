@@ -29,11 +29,10 @@ public sealed class Check(Scan scan, Map map)
     public int StartTick = Find.TickManager.TicksGame;
     public int Tick = Find.TickManager.TicksGame; // When the step being checked would run.
     public List<(Rare what, int tick)> Rares = []; // The last one of each kind, the planned ones, and those of this plan.
-
-    public bool Near => Tick < StartTick + GenDate.TicksPerDay;
+    public bool WorldMoves; // An earlier or a waiting step changes the world map, so who owns what and who is at war may differ by then.
 
     // Later steps and consequences of a choice meet a changed colony, so only what comes soon has to be possible now.
-    public bool Soon => !InChoice && Near;
+    public bool Soon => !InChoice && Tick < StartTick + GenDate.TicksPerDay;
 
     public void Fail(string problem) => Errors.Add($"{At}: {problem}");
 }

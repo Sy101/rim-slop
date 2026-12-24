@@ -140,6 +140,7 @@ public sealed class Conversation
         float horizon = Horizon;
         var rares = master.RareTicks(map, plan.Cancel);
         int waiting = master.Plans.Count(item => item.rollKey == "" && !plan.Cancel.Contains(item.id));
+        bool worldMoves = master.Plans.Any(item => !plan.Cancel.Contains(item.id) && Steps.MovesWorld(item.steps));
         int number = 0;
         foreach (var item in Json.List(answer, "events").Take(4))
         {
@@ -147,12 +148,13 @@ public sealed class Conversation
             if (title == "") title = "Event";
             var check = new Check(scan, map) { At = $"event {++number} \"{title}\"" };
             float hours = Json.Num(item, "in_hours") ?? 0;
-            (check.StartTick, check.Tick, check.Rares) = (StartTick, StartTick + Steps.Hours(hours), [.. rares]);
+            (check.StartTick, check.Tick, check.Rares, check.WorldMoves) = (StartTick, StartTick + Steps.Hours(hours), [.. rares], worldMoves);
             if (waiting + plan.Events.Count >= MaxWaiting) check.Fail($"too many events are already waiting, at most {MaxWaiting}. Cancel some or leave this out");
             if (hours < 0 || hours > horizon) check.Fail($"in_hours must be from 0 to {horizon:0}");
             var steps = (item["steps"] as JsonArray)?.DeepClone() as JsonArray;
             if (steps is not { Count: > 0 }) check.Fail("has no steps");
             else Steps.CheckList(steps, check);
+            worldMoves = check.WorldMoves;
             if (check.Errors.Count == 0)
             {
                 plan.Events.Add(new PlannedEvent(title, hours, steps, Text.Clean(Json.Str(item, "why"), 200)));

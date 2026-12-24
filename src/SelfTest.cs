@@ -560,6 +560,9 @@ public class SelfTest(Game game) : GameComponent
         deal.expiration = Find.TickManager.TicksGame + 1000;
         Refused(Change("destroy", "Eastwatch"), "waiting for goods", "a settlement that waits for goods stays");
         deal.Disable();
+        var travellers = CaravanMaker.MakeCaravan([PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer)], Faction.OfPlayer, Find.WorldGrid.Surface.GetClosestTile_NewTemp(Map.Tile), true);
+        if (travellers.pather.StartPath(east.Tile, null)) Refused(Change("destroy", "Eastwatch"), "caravan is on its way", "one the player's caravan walks to stays too");
+        travellers.Destroy();
         var wanted = Quest.MakeRaw();
         wanted.AddPart(new QuestPart_SpawnWorldObject { worldObject = east });
         Find.QuestManager.Add(wanted);
@@ -581,6 +584,10 @@ public class SelfTest(Game game) : GameComponent
         var planned = Steps.RareTicks(Json.Array(chosen), ref start);
         Check(Problems(chosen) == "" && planned.SequenceEqual([(Rare.Settlement, GenDate.TicksPerHour)]), $"what the player chooses is exempt, and only what comes anyway counts as planned: {string.Join(", ", planned)} {Problems(chosen)}");
         Check(Problems($$"""[{{Relate("Northern Pact", "Southern League")}},{"do":"delay","hours":60},{{Relate("Northern Pact", "Southern League", "neutral")}}]""") == "", "a war and a later peace fit in one event");
+        Check(Problems($$"""[{{Relate("Northern Pact", "Southern League")}},{"do":"letter","title":"Peace?","text":"Well?","choices":[{"label":"Yes","steps":[{{Relate("Northern Pact", "Southern League", "neutral")}}]},{"label":"No","steps":[]}]}]""") == ""
+            && Problems($$"""[{{Change("take", "Eastwatch", "Southern League")}},{"do":"letter","title":"Help?","text":"Well?","choices":[{"label":"Yes","steps":[{{Change("take", "Eastwatch", "Northern Pact")}}]},{"label":"No","steps":[]}]}]""") == "", "the player may end a war or win a settlement back in the same event");
+        Refused(Change("found", "Eastwatch", "Southern League"), "already is a settlement called", "a new settlement needs a name of its own");
+        Refused(Camp("Red Knives", "work site"), "only: ", "a camp a faction can't have tells what it can have");
         var campDeal = JsonNode.Parse($$"""{"do":"letter","title":"Tip","text":"Pay?","choices":[{"label":"Yes","steps":[{{Pay}},{{Camp("Red Knives", "bandit camp")}}]},{"label":"No","steps":[]}]}""").AsObject();
         Check(Excuse(Checked(campDeal)) != "", "a paid tip about a camp has a reason ready too");
         void RunWorld(string step) => Steps.RunList(Json.Array($"[{step}]"), new Scene(Master, Map, new Planned { title = "World" }));
@@ -618,7 +625,7 @@ public class SelfTest(Game game) : GameComponent
             (Titled(Relate("Southern League", "Northern Pact", "ally"), "Block alliance"), () => north.RelationKindWith(south) == FactionRelationKind.Ally && south.RelationKindWith(north) == FactionRelationKind.Ally && Letter("Block alliance") != null),
             (Titled(Change("destroy", "Eastwatch"), "Block ruins"), () => east.Destroyed && Find.WorldObjects.DestroyedSettlementAt(east.Tile) is { } ruins && ruins.Faction == north && Links("Block ruins", ruins)),
             (Titled(Change("take", "Oldbridge", "Southern League"), "Block taken"), () => Find.WorldObjects.SettlementAt(old.Tile) is { Name: "Oldbridge" } taken && taken != old && taken.Faction == south && !Find.WorldObjects.AnyDestroyedSettlementAt(old.Tile) && Links("Block taken", taken)),
-            (Titled(Change("found", "", "Southern League"), "Block founded"), () => Founded() is { } built && built.Faction == south && Tiles(built) is >= 7 and <= 28 && Links("Block founded", built)),
+            (Titled(Change("found", "New Haven", "Southern League"), "Block founded"), () => Founded() is { Name: "New Haven" } built && built.Faction == south && Tiles(built) is >= 7 and <= 28 && Links("Block founded", built)),
             (Titled(Camp("Red Knives", "bandit camp"), "Block bandits"), () => Stays(CampOf(pirates)) && CampOf(pirates).ActualThreatPoints > 0 && Links("Block bandits", CampOf(pirates))),
             (Titled(Camp("Northern Pact", "work site"), "Block work site"), () => Stays(CampOf(north)) && Links("Block work site", CampOf(north))),
             // The weakest raid there is must still bring someone.
@@ -651,7 +658,7 @@ public class SelfTest(Game game) : GameComponent
         Set.settlementsListed = 1;
         world = Briefing.Write(Master, scan, Map, out _);
         Set.settlementsListed = 10;
-        Check(PartOf("SETTLEMENTS NEARBY").Contains(" more, use a lookup)") && PartOf("SETTLEMENTS NEARBY").Trim().Split('\n').Length == 3, "and lists as many settlements as the player wants");
+        Check(PartOf("SETTLEMENTS NEARBY").Contains(" more not listed)") && PartOf("SETTLEMENTS NEARBY").Trim().Split('\n').Length == 3, "and lists as many settlements as the player wants");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
 

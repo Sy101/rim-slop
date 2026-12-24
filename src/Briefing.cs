@@ -35,7 +35,7 @@ public static class Briefing
         condensedUntil = old.Count > 0 ? recentFrom : from;
         if (old.Count > 0)
         {
-            int shown = Part(text, "TO CONDENSE into chronicle_add", old.Select(line => $"{Day(line.tick)}: {Text.Clean(line.text, 110)}"), 2500);
+            int shown = Part(text, "TO CONDENSE into chronicle_add", old.Select(line => $"{Day(line.tick)}: {Text.Clean(line.text, 110)}"), (int)(2500 * Math.Max(1, settings.planDays)));
             // With fewer recent days, many lines become old at once. What does not fit comes next time. At least one tick on, so it can't get stuck.
             if (shown < old.Count) condensedUntil = Math.Max(from + 1, old[shown].tick);
         }
@@ -72,7 +72,7 @@ public static class Briefing
         }
         if (newest) kept.Reverse();
         text.Append("\n--- ").Append(title).Append(" ---\n").Append(kept.Count > 0 ? string.Join("\n", kept) : "nothing");
-        if (kept.Count < all.Count) text.Append($"\n(and {all.Count - kept.Count} {(newest ? "older" : "more")}, use a lookup)");
+        if (kept.Count < all.Count) text.Append($"\n(and {all.Count - kept.Count} {(newest ? "older" : "more")} not listed)");
         text.Append('\n');
         return kept.Count;
     }
