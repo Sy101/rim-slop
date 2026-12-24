@@ -70,6 +70,7 @@ All C#, inside the mod, with no helper program:
 - **Model:** a list of names Claude Code accepts, plus a free text field for others. All ten in the list were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Request limit:** a number per real hour, day or week, counted back from now.
 - **Reasoning level (advanced):** `--effort`. Each level has its own time limit. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
+- **Report size (advanced):** the most people, factions, active quests, days of recent events, events and new quests the report lists. The size limit of each part grows with its setting. With everything at the maximum the report stays under about 100,000 characters.
 
 ### Who controls what
 Decided: the AI controls everything that can happen, unless a mod or quest forces an event at that moment.
@@ -101,10 +102,10 @@ Claude Code is used only as "text in, JSON out", with its own tools switched off
 Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none. Codex was not tested.
 
 ### Memory
-Each part has a fixed size limit, so the briefing doesn't grow with the colony's age:
+Each part has a size limit, so the briefing doesn't grow with the colony's age. What is left out is counted:
 
 - **Chronicle:** the whole game in brief. The mod itself records deaths, births and marriages.
-- **Recent days:** detailed events from about the last 5 to 10 days. The AI condenses older ones into the chronicle during its normal planning call.
+- **Recent days:** detailed events from the last 7 days (a setting). The AI condenses older ones into the chronicle during its normal planning call. What doesn't fit waits for the next one.
 - **Colony now:** people, mood, food, wealth and threats.
 - **Story notes:** the AI's open plot threads.
 

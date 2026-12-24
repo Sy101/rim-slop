@@ -417,6 +417,33 @@ public class SelfTest(Game game) : GameComponent
         Mood(fresh[2], fresh[2].mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
         string gloom = Steps.BreaksFor(fresh[2]).OrderByDescending(name => name.StartsWith("Wander")).First();
 
+        // The player decides how much the report tells.
+        var (peopleBefore, daysBefore) = (Set.peopleListed, Set.recentDays);
+        var everyone = Colony.People();
+        string PeoplePart(int most)
+        {
+            Set.peopleListed = most;
+            return Briefing.Write(Master, scan, Map, out _).Split("\n--- PEOPLE")[1].Split("\n--- ")[0];
+        }
+        int Listed(string part) => everyone.Count(pawn => part.Contains($"#{pawn.thingIDNumber}:"));
+        string some = PeoplePart(2), full100 = PeoplePart(100);
+        Check(Listed(some) == 2 && some.Contains($"(and {everyone.Count - 2} more") && Listed(full100) == everyone.Count && !full100.Contains("(and "), $"the report lists as many people as the player wants, and counts the rest: {Listed(some)} and {Listed(full100)} of {everyone.Count}");
+        (Set.peopleListed, Set.recentDays) = (9999, 12);
+        Set.Write();
+        var saved = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        Check((saved.peopleListed, saved.recentDays) == (100, 12), $"these settings are saved, and a number that is too high is lowered: {saved.peopleListed}, {saved.recentDays}");
+        // Fewer recent days make many lines old at once.
+        Set.recentDays = 3;
+        var log = (List<LogLine>)AccessTools.Field(typeof(GameMaster), "log").GetValue(Master);
+        int from = Master.CondensedUntil;
+        var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = from + i, text = $"Old news {i}. {new string('x', 80)}" }).ToList();
+        log.InsertRange(0, news);
+        string crowded = Briefing.Write(Master, scan, Map, out int until);
+        log.RemoveRange(0, news.Count);
+        Check(until > from + 1 && until <= from + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - from - 1} of {news.Count} shown");
+        (Set.peopleListed, Set.recentDays) = (peopleBefore, daysBefore);
+        Set.Write();
+
         // Rules for whole events.
         string Problems(string steps)
         {
