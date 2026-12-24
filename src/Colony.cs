@@ -45,10 +45,11 @@ public static class Colony
     {
         string tag = "#" + match.Groups["id"].Value, before = text[..match.Index], word = Regex.Match(before, @"\w+$").Value;
         var people = People();
-        var pawn = people.Concat(PawnsFinder.All_AliveOrDead).FirstOrDefault(pawn => "#" + pawn.thingIDNumber == tag);
+        var bodies = Find.Maps.SelectMany(map => map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse)).OfType<Corpse>().Select(corpse => corpse.InnerPawn);
+        var pawn = people.Concat(PawnsFinder.All_AliveOrDead).Concat(bodies).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
         string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
         // Those in a grave are not in the game's lists, but the chronicle has them.
-        if (pawn != null ? before.EndsWith(name, StringComparison.Ordinal) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
+        if (pawn != null ? before.EndsWith(name, StringComparison.OrdinalIgnoreCase) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
             : word != "" && GameMaster.Current?.Chronicle.Any(line => line.lasting && Text.Mentions(line.text, word + " " + tag)) == true) return "";
         // Only our own people, because somebody far away may have a low number, such as the one of "room #5".
         return !people.Contains(pawn) ? match.Value : match.Value[0] == ' ' ? " " + name : name;

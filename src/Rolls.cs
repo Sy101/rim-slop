@@ -82,10 +82,9 @@ public static class Rolls
     {
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
         var sky = map.weatherManager;
-        // A transition to what is already there would end what came with it, such as the flood of a torrential rain. So only its time starts again.
-        if (sky.curWeather == def) (sky.lastWeather, sky.curWeatherAge) = (def, 0);
-        else sky.TransitionTo(def);
-        Duration.SetValue(map.weatherDecider, ticks);
+        // What is already there only lasts longer. A transition would end what came with it, such as the flood of a torrential rain, and draw it twice.
+        if (sky.curWeather != def) sky.TransitionTo(def);
+        Duration.SetValue(map.weatherDecider, sky.curWeatherAge + ticks);
         return true;
     }
 

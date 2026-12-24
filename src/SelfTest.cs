@@ -178,8 +178,10 @@ public partial class SelfTest(Game game) : GameComponent
         var rain = DefDatabase<WeatherDef>.GetNamed("TorrentialRain");
         Map.weatherManager.TransitionTo(rain);
         Map.weatherManager.curWeatherAge = 5000;
-        bool goesOn = Rolls.StartWeather(Map, rain, 5 * GenDate.TicksPerHour) && Map.listerThings.ThingsOfDef(flood).Count == 1;
-        Check(goesOn && Map.weatherManager.curWeatherAge == 0 && Map.weatherManager.lastWeather == rain, "weather that is already there goes on for the planned time");
+        int floods = Map.listerThings.ThingsOfDef(flood).Count; // None on a map without open water.
+        bool goesOn = Rolls.StartWeather(Map, rain, 5 * GenDate.TicksPerHour) && Map.listerThings.ThingsOfDef(flood).Count == floods;
+        int lasts = (int)AccessTools.Field(typeof(WeatherDecider), "curWeatherDuration").GetValue(Map.weatherDecider);
+        Check(goesOn && Map.weatherManager.curWeatherAge == 5000 && Map.weatherManager.lastWeather != rain && lasts == 5000 + 5 * GenDate.TicksPerHour, $"weather that is already there goes on for the planned time: {lasts}, floods {floods}");
         Rolls.StartWeather(Map, WeatherDefOf.Clear, 9 * GenDate.TicksPerHour);
         Check(Sky() == "Clear" && Map.listerThings.ThingsOfDef(flood).Count == 0, "and ends with everything that came with it");
         var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
@@ -760,6 +762,10 @@ public partial class SelfTest(Game game) : GameComponent
         void RunWorld(string step) => Steps.RunList(Json.Array($"[{step}]"), new Scene(Master, Map, new Planned { title = "World" }));
         RunWorld(Change("destroy", "Lonely Hill"));
         Check(!last.Destroyed && Letter("Far away") == null && Master.Decisions[^1].text.Contains("last one") && Master.lastSettlementTick < Find.TickManager.TicksGame, "the same is asked again when it happens, and then there is no letter: " + Master.Decisions[^1].text);
+        var similar = Build("Stonefield 2");
+        RunWorld(Change("destroy", "Stonefield"));
+        Check(!similar.Destroyed && Letter("Far away") == null && Master.Decisions[^1].text.Contains("no longer there"), "and one that is gone by then is not replaced by one with a similar name: " + Master.Decisions[^1].text);
+        similar.Destroy();
         bool Links(string title, WorldObject place) => place != null && Letter(title) is { } letter && letter.lookTargets.PrimaryTarget.WorldObject == place;
         float Tiles(WorldObject place) => Find.WorldGrid.ApproxDistanceInTiles(Map.Tile, place.Tile);
         string Titled(string step, string title) => step.Replace("Far away", title);
@@ -875,6 +881,14 @@ public partial class SelfTest(Game game) : GameComponent
         string rose = Id(1);
         string shown = Colony.ForPlayer($"Rose {rose}'s bed, Rose Smith {rose}, Rose ({rose}). Ask {rose}! {rose} in room #5, #99999999");
         Check(shown == "Rose's bed, Rose Smith, Rose. Ask Rose! Rose in room #5, #99999999", "people's numbers are not shown, other numbers stay: " + shown);
+        var body = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
+        body.Kill(null);
+        Check(body.Corpse?.Spawned == true && Colony.ForPlayer($"{Colony.Tag(body)} was buried") == $"{Text.Clean(body.LabelShort, 30)} was buried", "nor are those of the dead who are not in the chronicle");
+        body.Corpse?.Destroy();
+        var buried = new LogLine { text = "Greta #987654321 died", lasting = true }; // In a grave, only the chronicle knows her.
+        ((List<LogLine>)Master.Chronicle).Add(buried);
+        Check(Colony.ForPlayer("For Greta #987654321, room #987654321") == "For Greta, room #987654321", "nor of those in a grave");
+        ((List<LogLine>)Master.Chronicle).Remove(buried);
         var stranger = Find.WorldPawns.AllPawnsAlive.First(pawn => pawn.RaceProps.Humanlike && pawn.Name != null);
         Check(Colony.ForPlayer($"{Colony.Tag(stranger)} left room #{stranger.thingIDNumber}") == $"{Text.Clean(stranger.LabelShort, 30)} left room #{stranger.thingIDNumber}", "nor are those of people who left, but only after their name");
         Steps.RunList([JsonNode.Parse($$"""{"do":"letter","title":"Old Smith {{rose}} asks","text":"Smith {{rose}} waits.","choices":[{"label":"Hug Rose {{rose}}","steps":[]},{"label":"Leave","steps":[]}]}""")], new Scene(Master, Map, new Planned { title = "Numbers" }));
