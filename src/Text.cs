@@ -47,20 +47,43 @@ public static class Text
     // Whether this word is in there, not just as part of a longer one.
     public static bool Mentions(string text, string word) => word != "" && Regex.IsMatch(text, $@"(?<!\w){Regex.Escape(word)}(?!\w)");
 
-    public static string Plain(string text) =>
-        new((text ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+    // Only letters and digits, in lower case.
+    public static string Plain(string text) => Plain(text, new char[text?.Length ?? 0]).ToString();
 
-    // 0 = nothing in common, 1 = same letters. Used for "did you mean".
+    // The same as comparing Plain(text) with this, but without a copy, because it runs for every def there is.
+    public static bool IsPlain(string text, string plain)
+    {
+        int at = 0;
+        foreach (char c in text ?? "")
+            if (char.IsLetterOrDigit(c) && (at == plain.Length || char.ToLowerInvariant(c) != plain[at++])) return false;
+        return at == plain.Length;
+    }
+
+    // 0 = nothing in common, 1 = same letters. Used for "did you mean". Makes no garbage, because it runs for every def there is.
     public static float Likeness(string a, string b)
     {
-        a = Plain(a);
-        b = Plain(b);
-        if (a == b) return 1;
-        if (a.Length < 2 || b.Length < 2) return 0;
-        if (a.Contains(b) || b.Contains(a)) return 0.9f;
-        var pairs = Enumerable.Range(0, a.Length - 1).Select(i => a.Substring(i, 2)).ToHashSet();
-        int shared = Enumerable.Range(0, b.Length - 1).Select(i => b.Substring(i, 2)).Distinct().Count(pairs.Contains);
-        return 2f * shared / (a.Length + b.Length - 2);
+        int most = (a?.Length ?? 0) + (b?.Length ?? 0);
+        Span<char> room = most <= 256 ? stackalloc char[256] : new char[most];
+        var one = Plain(a, room);
+        var two = Plain(b, room[one.Length..]);
+        if (one.SequenceEqual(two)) return 1;
+        if (one.Length < 2 || two.Length < 2) return 0;
+        if (one.IndexOf(two) >= 0 || two.IndexOf(one) >= 0) return 0.9f;
+        int shared = 0; // Different pairs of letters that are in both.
+        for (int i = 0; i < two.Length - 1; i++)
+        {
+            var pair = two.Slice(i, 2);
+            if (one.IndexOf(pair) >= 0 && two.IndexOf(pair) == i) shared++;
+        }
+        return 2f * shared / (one.Length + two.Length - 2);
+    }
+
+    private static ReadOnlySpan<char> Plain(string text, Span<char> room)
+    {
+        int length = 0;
+        foreach (char c in text ?? "")
+            if (char.IsLetterOrDigit(c)) room[length++] = char.ToLowerInvariant(c);
+        return room[..length];
     }
 }
 

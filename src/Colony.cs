@@ -43,12 +43,15 @@ public static class Colony
     // The AI tells people apart by #number, which means nothing to the player: their name stays, or takes its place. Any other number with a # is left alone.
     public static string ForPlayer(string text) => Regex.Replace(text, @" ?(?:\(#(?<id>\d+)\)|#(?<id>\d+)\b)", match =>
     {
-        string tag = "#" + match.Groups["id"].Value, before = text[..match.Index];
-        // Those who died or were taken are no longer among the people, but the chronicle has them.
-        if (People().Find(pawn => "#" + pawn.thingIDNumber == tag) is not { } pawn) return GameMaster.Current?.Chronicle.Any(line => line.lasting && Text.Mentions(line.text, tag)) == true ? "" : match.Value;
-        string name = Text.Clean(pawn.LabelShort, 30);
-        if (before.EndsWith(name, StringComparison.Ordinal) || Text.Mentions(pawn.Name?.ToStringFull ?? "", Regex.Match(before, @"\w+$").Value)) return "";
-        return match.Value[0] == ' ' ? " " + name : name;
+        string tag = "#" + match.Groups["id"].Value, before = text[..match.Index], word = Regex.Match(before, @"\w+$").Value;
+        var people = People();
+        var pawn = people.Concat(PawnsFinder.All_AliveOrDead).FirstOrDefault(pawn => "#" + pawn.thingIDNumber == tag);
+        string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
+        // Those in a grave are not in the game's lists, but the chronicle has them.
+        if (pawn != null ? before.EndsWith(name, StringComparison.Ordinal) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
+            : word != "" && GameMaster.Current?.Chronicle.Any(line => line.lasting && Text.Mentions(line.text, word + " " + tag)) == true) return "";
+        // Only our own people, because somebody far away may have a low number, such as the one of "room #5".
+        return !people.Contains(pawn) ? match.Value : match.Value[0] == ' ' ? " " + name : name;
     });
 
     // Accepts "#123", "Name #123" or a name that only one person has.
@@ -134,7 +137,7 @@ public static class Colony
         hint = "";
         var all = pool.ToList();
         string plain = Text.Plain(name);
-        var found = plain == "" ? null : all.Find(def => Text.Plain(def.defName) == plain) ?? all.Find(def => Text.Plain(def.label) == plain);
+        var found = plain == "" ? null : all.Find(def => Text.IsPlain(def.defName, plain)) ?? all.Find(def => Text.IsPlain(def.label, plain));
         if (found != null) return found;
         var near = all.Select(def => (def, like: System.Math.Max(Text.Likeness(def.defName, name), Text.Likeness(def.label, name))))
             .Where(pair => pair.like > 0.3f).OrderByDescending(pair => pair.like).Take(5).Select(pair => pair.def.defName).ToList();

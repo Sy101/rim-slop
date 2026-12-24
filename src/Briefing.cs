@@ -34,11 +34,11 @@ public static class Briefing
         condensedUntil = old.Count > 0 ? recentFrom : from;
         if (old.Count > 0)
         {
-            int shown = Part(text, "TO CONDENSE into chronicle_add", old.Select(line => $"{Day(line.tick)}: {Text.Clean(line.text, 110)}"), (int)(2500 * Math.Max(1, settings.planDays)));
+            int shown = Part(text, "TO CONDENSE into chronicle_add", old, line => $"{Day(line.tick)}: {Text.Clean(line.text, 110)}", (int)(2500 * Math.Max(1, settings.planDays)));
             // With fewer recent days, many lines become old at once. What does not fit comes next time. At least one tick on, so it can't get stuck.
             if (shown < old.Count) condensedUntil = Math.Max(from + 1, old[shown].tick);
         }
-        Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).Select(line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}"), Math.Max(4500, 640 * settings.recentDays), newest: true);
+        Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).ToList(), line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}", Math.Max(4500, 640 * settings.recentDays), newest: true);
         Part(text, "YOUR NOTES", [master.Notes], 1100); // More than notes can be long, because a line that does not fit is left out as a whole.
         Part(text, "ALREADY PLANNED (id: hours from now, title)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}{(item.promised ? " (the player chose this, so it can't be cancelled)" : "")}"), 1200);
         if (Settings.Current.customEvents)
@@ -76,14 +76,18 @@ public static class Briefing
         .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}");
 
     // Returns how many lines are in the report.
-    private static int Part(StringBuilder text, string title, IEnumerable<string> lines, int max, bool newest = false, int count = int.MaxValue)
+    private static int Part(StringBuilder text, string title, IEnumerable<string> lines, int max, bool newest = false, int count = int.MaxValue) =>
+        Part(text, title, lines.Where(line => !line.NullOrEmpty()).ToList(), line => line, max, newest, count);
+
+    // Writes only the lines that fit. The log of an old colony has thousands, and writing them all would hold up the game.
+    private static int Part<T>(StringBuilder text, string title, List<T> all, Func<T, string> write, int max, bool newest = false, int count = int.MaxValue)
     {
-        var all = lines.Where(line => !line.NullOrEmpty()).ToList();
         var kept = new List<string>();
         int size = 0;
-        foreach (string line in newest ? Enumerable.Reverse(all) : all)
+        for (int i = 0; i < all.Count && kept.Count < count; i++)
         {
-            if (kept.Count == count || (size += line.Length + 1) > max) break;
+            string line = write(newest ? all[^(i + 1)] : all[i]);
+            if ((size += line.Length + 1) > max) break;
             kept.Add(line);
         }
         if (newest) kept.Reverse();

@@ -78,6 +78,9 @@ static async Task<int> Checks()
     Check(Text.Clean("a\n\n\n\nb  c", 50, lines: true) == "a\n\nb c" && Text.Clean("abcdef", 3) == "abc" && Text.Clean(null, 5) == "", "line breaks, length and null");
     Check(Text.Likeness("MedicineHerbal", "herbal medicine") > Text.Likeness("MedicineHerbal", "steel"), "likeness");
     Check(Text.Likeness("Tranca", "tranca!") == 1 && Text.Likeness("Green Tranca", "Tranca") == 0.9f && Text.Likeness("a", "b") == 0, "the same name is more alike than one it is a part of");
+    Check(Text.Likeness("abab-x", "ABA c") == 2f * 2 / 7 && Text.Likeness("Steel!", "st eel") == 1 && Text.Likeness(null, "?") == 1 && Text.Likeness("a", "ab") == 0 && Text.Likeness(new string('a', 300) + "b", "abc") == 2f * 1 / 302,
+        "a repeated pair of letters counts once, but its length counts in full");
+    Check(Text.IsPlain("Herbal-Medicine", "herbalmedicine") && Text.IsPlain(null, "") && !Text.IsPlain("herbal", "herbalmedicine") && !Text.IsPlain("herbal medicines", "herbalmedicine"), "names are compared by their letters and digits only");
     Check(Text.Mentions("For Rose.", "Rose") && Text.Mentions("x #12, y", "#12") && !Text.Mentions("the sun rose, Rosemary, #123", "Rose") && !Text.Mentions("#123", "#12") && !Text.Mentions("a", ""), "names are found as whole words");
     var odd = JsonNode.Parse("""{"a":"x","b":3,"c":[1,{"d":true}]}""").AsObject();
     Check(Json.Str(odd, "b") == "" && Json.Num(odd, "a") == null && Json.Num(odd, "b") == 3 && Json.List(odd, "c").Count() == 1 && !Json.List(odd, "a").Any(), "wrong JSON types never throw");

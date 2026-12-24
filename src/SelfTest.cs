@@ -15,7 +15,7 @@ using Verse.AI;
 namespace RimSlop;
 
 // Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude) or -rimsloplive (the real one) and reads selftest.txt.
-public class SelfTest(Game game) : GameComponent
+public partial class SelfTest(Game game) : GameComponent
 {
     private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
     private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
@@ -33,7 +33,7 @@ public class SelfTest(Game game) : GameComponent
 
     public override void StartedNewGame()
     {
-        if (!Enabled && !Live) return;
+        if (!Enabled && !Live && !Bench) return;
         game.storyteller.def = Catalog.Ours;
         game.storyteller.Notify_DefChanged();
         Prefs.PauseOnLoad = false;
@@ -42,9 +42,9 @@ public class SelfTest(Game game) : GameComponent
 
     public override void GameComponentUpdate()
     {
-        if ((!Enabled && !Live) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
+        if ((!Enabled && !Live && !Bench) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
+        script ??= (Bench ? Benchmark() : Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
@@ -173,9 +173,15 @@ public class SelfTest(Game game) : GameComponent
         Check(!started && Sky() == sky && Master.Sky.Count == 2, "but not while weather is left to the game or something forces it");
         Map.weatherDecider.StartNextWeather();
         Check(Sky() == "Clear", "the AI's weather replaces the game's roll: " + Sky());
-        Map.weatherManager.curWeatherAge = 500;
+        // A torrential rain that goes on keeps its flood.
+        var flood = DefDatabase<ThingDef>.GetNamed("TorrentialRainFlood");
+        var rain = DefDatabase<WeatherDef>.GetNamed("TorrentialRain");
+        Map.weatherManager.TransitionTo(rain);
+        Map.weatherManager.curWeatherAge = 5000;
+        bool goesOn = Rolls.StartWeather(Map, rain, 5 * GenDate.TicksPerHour) && Map.listerThings.ThingsOfDef(flood).Count == 1;
+        Check(goesOn && Map.weatherManager.curWeatherAge == 0 && Map.weatherManager.lastWeather == rain, "weather that is already there goes on for the planned time");
         Rolls.StartWeather(Map, WeatherDefOf.Clear, 9 * GenDate.TicksPerHour);
-        Check(Map.weatherManager.curWeatherAge == 500, "weather that is already there just goes on");
+        Check(Sky() == "Clear" && Map.listerThings.ThingsOfDef(flood).Count == 0, "and ends with everything that came with it");
         var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
         bar.stackCount = 60;
         GenPlace.TryPlaceThing(bar, one.Position, Map, ThingPlaceMode.Near);
@@ -285,7 +291,7 @@ public class SelfTest(Game game) : GameComponent
 
         // Asking a third time is no plan, a quiet day is one.
         string notes = Master.Notes;
-        foreach (string reason in (string[])["", "", "I need more."]) Say(JsonNode.Parse($$"""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"notes":"","reason":"{{reason}}"}"""));
+        for (int i = 0; i < 3; i++) Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"weather":[{"name":"clear","hours":5}],"notes":"","chronicle_add":"Asking.","reason":"I need more."}"""));
         int asks = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(notes.Length == 1000 && LastReport.Contains(notes), "long notes are in the next report");
@@ -293,6 +299,11 @@ public class SelfTest(Game game) : GameComponent
         Say(JsonNode.Parse("{}"));
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.Problem.Contains("empty") && Master.Notes == notes, "so is an empty answer: " + Master.Problem);
+        Say(JsonNode.Parse("""{"weather":[{"name":"nonsense"}]}"""));
+        Say(null, "crash");
+        asks = Asked;
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asks + 2 && Master.Problem != "" && Master.Notes == notes, "and one with nothing right in it, when the correction never comes: " + Master.Problem);
         Say(JsonNode.Parse("""{"lookups":[],"events":[],"rolls":[],"notes":"","reason":"A quiet day."}"""));
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.Problem == "" && Master.AiInCharge, "a quiet day is a plan: " + Master.Problem);
@@ -353,10 +364,10 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.Decisions.Count == lines, "the limit is written down once, not every hour");
         (Set.callLimit, Set.callPeriod) = (1000, Period.Hour);
-        var times = (List<string>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set);
+        var times = (List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set);
         int hour = Set.CallsUsed;
-        times.Add(DateTime.UtcNow.AddHours(-2).Ticks.ToString());
-        times.Add(DateTime.UtcNow.AddDays(-2).Ticks.ToString());
+        times.Add(DateTime.UtcNow.AddHours(-2).Ticks);
+        times.Add(DateTime.UtcNow.AddDays(-2).Ticks);
         int Used(Period period) { Set.callPeriod = period; return Set.CallsUsed - hour; }
         Check((Used(Period.Week), Used(Period.Day), Used(Period.Hour)) == (2, 1, 0), "requests are counted per hour, day or week");
         Check(new[] { "sonnet", "claude-opus-5-6", "us.anthropic.x-v1:0", "opus[1m]" }.All(Settings.ModelName.IsMatch) && !new[] { "", "--tools", "a b" }.Any(Settings.ModelName.IsMatch), "a model name can't be an option");
@@ -419,6 +430,19 @@ public class SelfTest(Game game) : GameComponent
         RimSlopMod.Instance.page = RimSlopMod.Page.AI;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
+        // A program that is installed while the settings are open.
+        string typed = Set.program;
+        Set.program = Path.Combine(Path.GetTempPath(), "RimSlop-late.exe");
+        File.Delete(Set.program);
+        bool early = RimSlopMod.ShownPath(Set) != null;
+        File.WriteAllText(Set.program, "");
+        bool planning = Set.Missing == null;
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 1.2;) yield return 0;
+        Check(!early && planning && RimSlopMod.ShownPath(Set) == Set.program, "planning finds a new program at once, the settings within a second");
+        File.Delete(Set.program);
+        Set.program = typed;
+        Check(RimSlopMod.ShownPath(Set) == typed, "and a typed location counts at once");
+
         foreach (int _ in EveryBlock()) yield return 0;
 
         foreach (int _ in WebService()) yield return 0;
@@ -459,7 +483,7 @@ public class SelfTest(Game game) : GameComponent
         Set.Write();
         // What the game does when it starts.
         var loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
-        Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program, "service, model, key and a typed path are still there after a restart");
+        Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program && loaded.CallsUsed == Set.CallsUsed && Set.CallsUsed > 0, "service, model, key, a typed path and the requests used are still there after a restart");
 
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
@@ -851,6 +875,8 @@ public class SelfTest(Game game) : GameComponent
         string rose = Id(1);
         string shown = Colony.ForPlayer($"Rose {rose}'s bed, Rose Smith {rose}, Rose ({rose}). Ask {rose}! {rose} in room #5, #99999999");
         Check(shown == "Rose's bed, Rose Smith, Rose. Ask Rose! Rose in room #5, #99999999", "people's numbers are not shown, other numbers stay: " + shown);
+        var stranger = Find.WorldPawns.AllPawnsAlive.First(pawn => pawn.RaceProps.Humanlike && pawn.Name != null);
+        Check(Colony.ForPlayer($"{Colony.Tag(stranger)} left room #{stranger.thingIDNumber}") == $"{Text.Clean(stranger.LabelShort, 30)} left room #{stranger.thingIDNumber}", "nor are those of people who left, but only after their name");
         Steps.RunList([JsonNode.Parse($$"""{"do":"letter","title":"Old Smith {{rose}} asks","text":"Smith {{rose}} waits.","choices":[{"label":"Hug Rose {{rose}}","steps":[]},{"label":"Leave","steps":[]}]}""")], new Scene(Master, Map, new Planned { title = "Numbers" }));
         Steps.RunList(Json.Array($$"""[{"do":"mood","who":"{{rose}}","amount":1,"hours":5,"text":"misses Rose {{rose}}"},{"do":"event","name":"FarmAnimalsWanderIn","target":"home","title":"Herd for Rose {{rose}}","text":"Rose {{rose}} smiles."},{"do":"letter","title":"Plain for Rose {{rose}}","text":"Rose {{rose}} nods."}]"""), new Scene(Master, Map, new Planned { title = "Numbers" }));
         var asksRose = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().FirstOrDefault(letter => letter.about.Contains("Smith"));
@@ -881,7 +907,7 @@ public class SelfTest(Game game) : GameComponent
             ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = title, tick = far, giveUpTick = far, steps = $"[{steps}]" });
         fresh[1].Kill(null);
         Check(asksRose != null && !Find.LetterStack.LettersListForReading.Contains(asksRose), "a letter that only names the dead by number is withdrawn");
-        Check(Colony.ForPlayer($"Rose {rose} is gone.") == "Rose is gone.", "the numbers of the dead are not shown either");
+        Check(Colony.ForPlayer($"Rose {rose} is gone. Remember {rose}.") == $"Rose is gone. Remember {rose}.", "the numbers of the dead are not shown either");
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";
         Check(Letter("A drawing") == null && !Master.Plans.Any(item => item.title == "Only Rose"), "stories about the dead are withdrawn");
         var trade = Json.Array("""[{"do":"event","name":"TraderCaravanArrival","if_not":"Rose scared them off."}]""");

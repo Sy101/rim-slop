@@ -81,9 +81,11 @@ public static class Rolls
     public static bool StartWeather(Map map, WeatherDef def, int ticks)
     {
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
-        // Starting again what is already there would end what came with it, such as the flood of a torrential rain.
-        if (map.weatherManager.curWeather != def) map.weatherManager.TransitionTo(def);
-        Duration.SetValue(map.weatherDecider, map.weatherManager.curWeatherAge + ticks);
+        var sky = map.weatherManager;
+        // A transition to what is already there would end what came with it, such as the flood of a torrential rain. So only its time starts again.
+        if (sky.curWeather == def) (sky.lastWeather, sky.curWeatherAge) = (def, 0);
+        else sky.TransitionTo(def);
+        Duration.SetValue(map.weatherDecider, ticks);
         return true;
     }
 
