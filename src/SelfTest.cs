@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -312,6 +313,31 @@ public class SelfTest(Game game) : GameComponent
         int Used(Period period) { Set.callPeriod = period; return Set.CallsUsed - hour; }
         Check((Used(Period.Week), Used(Period.Day), Used(Period.Hour)) == (2, 1, 0), "requests are counted per hour, day or week");
         Check(new[] { "sonnet", "claude-opus-5-6", "us.anthropic.x-v1:0", "opus[1m]" }.All(Settings.ModelName.IsMatch) && !new[] { "", "--tools", "a b" }.Any(Settings.ModelName.IsMatch), "a model name can't be an option");
+
+        // Switched off in the middle of a plan. No Say here: a cancelled talk may or may not take its answer, and a leftover would reach the next check.
+        var paid = new Planned { id = -6, title = "Paid for", tick = Find.TickManager.TicksGame + GenDate.TicksPerDay, giveUpTick = Find.TickManager.TicksGame + 2 * GenDate.TicksPerDay, steps = """[{"do":"letter","title":"Paid for","text":"As agreed."}]""" };
+        ((List<Planned>)AccessTools.Field(typeof(GameMaster), "plans").GetValue(Master)).Add(paid);
+        var talk = AccessTools.Field(typeof(GameMaster), "talk");
+        Master.PlanNow();
+        for (int i = 0; i < 6000 && talk.GetValue(Master) == null; i++) Find.TickManager.DoSingleTick();
+        var asking = (Task)AccessTools.Field(typeof(Conversation), "waiting").GetValue(talk.GetValue(Master));
+        string State() => $"{AccessTools.Field(typeof(GameMaster), "failures").GetValue(Master)} failures, {Master.Decisions.Count} decisions, {Master.Problem}";
+        string state = State();
+        Set.aiOn = false;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(!Master.Thinking && State() == state && Master.Plans.Contains(paid), $"switching the AI off stops a plan at once, also while paused, and keeps what was planned: {state} / {State()}");
+        while (!asking.IsCompleted) yield return 0; // Until then the old fake Claude could still take the next answer.
+        paid.tick = Find.TickManager.TicksGame;
+        foreach (int _ in Ticks(120)) yield return 0;
+        Check(Letter("Paid for") != null, "what was planned still happens while the AI is off");
+        Set.aiOn = true;
+        for (int i = 0; i < 600 && !Master.Thinking; i++) Find.TickManager.DoSingleTick();
+        bool again = Master.Thinking;
+        Set.aiOn = false;
+        for (int i = 0; i < 6000 && Master.Thinking; i++) Find.TickManager.DoSingleTick(); // All in one frame, so the report is finished and not just dropped.
+        Check(again && !Master.Thinking, "switched on again it plans soon, and a report finished after switching off is not sent");
+        Set.aiOn = true;
+
         Say(Answer("""[{"title":"Rain of gifts","in_hours":3,"steps":[{"do":"event","name":"ResourcePodCrash"}]}]""", ""","weather":[{"name":"Clear","hours":20}]"""));
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.AiInCharge && Master.Problem == "", "one good answer puts the AI back in charge");
