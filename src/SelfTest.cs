@@ -142,7 +142,7 @@ public partial class SelfTest(Game game) : GameComponent
         Say(Answer($$"""
             [{"title":"Pods","in_hours":1,"steps":[{"do":"event","name":"resource pod crash","title":"A <i>gift</i> {0}","text":"Someone up {there} likes you."}]},
              {"title":"Stranger","in_hours":2,"steps":[{"do":"letter","title":"A stranger asks","text":"He wants steel.","tone":"neutral","hours":10,"choices":[
-                {"label":"Pay him","steps":[{"do":"take_items","name":"steel","amount":30},{"do":"delay","hours":1},{"do":"items","name":"herbal medicine","amount":7},{"do":"mood","who":"all","amount":4,"hours":24,"text":"helped a stranger"},{"do":"chance","percent":99,"steps":[{"do":"letter","title":"He was grateful","text":"He waves.","tone":"good"}],"otherwise":[{"do":"letter","title":"He was grateful","text":"He nods."}]}]},
+                {"label":"Pay him","steps":[{"do":"take_items","name":"steel","amount":30},{"do":"delay","hours":1},{"do":"items","name":"herbal medicine","amount":7},{"do":"mood","who":"all","amount":4,"hours":24,"text":"helped a stranger"},{"do":"chance","percent":99,"steps":[{"do":"letter","title":"He was grateful","text":"He waves.\nThen he leaves.","tone":"good"}],"otherwise":[{"do":"letter","title":"He was grateful","text":"He nods."}]}]},
                 {"label":"Pay with gold","steps":[{"do":"take_items","name":"gold","amount":4999}]},
                 {"label":"Send him away","steps":[]}]}]},
              {"title":"Broken mod event","in_hours":1,"steps":[{"do":"event","name":"RimSlopTest_Throws"},{"do":"letter","title":"After the crash","text":"The story goes on."}]}]
@@ -189,11 +189,14 @@ public partial class SelfTest(Game game) : GameComponent
             + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick;
         Master.lastSettlementTick = 123;
         string before = Snapshot();
-        GameDataSaveLoader.SaveGame("rimslop");
-        GameDataSaveLoader.LoadGame("rimslop");
-        yield return 0;
-        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-        foreach (int _ in Frames(5)) yield return 0;
+        for (int round = 0; round < 2; round++) // Twice, because a line break in a saved text changes again the second time.
+        {
+            GameDataSaveLoader.SaveGame("rimslop");
+            GameDataSaveLoader.LoadGame("rimslop");
+            yield return 0;
+            while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+            foreach (int _ in Frames(5)) yield return 0;
+        }
         Check(before == Snapshot(), "plans, held rolls, weather and memory survive saving and loading" + (before == Snapshot() ? "" : $"\n  {before}\n  {Snapshot()}"));
         Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
         people = Map.mapPawns.FreeColonistsSpawned.ToList();
@@ -206,6 +209,23 @@ public partial class SelfTest(Game game) : GameComponent
         int steelLeft = Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount);
         string feeling = string.Join(", ", one.needs.mood.thoughts.memories.Memories.OfType<Thought_Story>().Select(thought => $"{thought.LabelCap} {thought.MoodOffset()}"));
         Check(steelLeft == steel - 30 && Letter("He was grateful") != null && feeling == "Helped a stranger 4", $"the consequences inside the choice happen after loading: steel {steel} to {steelLeft}, mood {feeling}");
+
+        // A question that lost its choices, at the moment the game opens it by itself.
+        foreach (string kind in (string[])["RimSlop_Choice", "RimSlop_CustomChoice"])
+        {
+            var empty = (ChoiceLetter)LetterMaker.MakeLetter("Nothing to choose", "x", DefDatabase<LetterDef>.GetNamed(kind));
+            empty.StartTimeout(1);
+            Find.LetterStack.ReceiveLetter(empty);
+            if (empty is ChoiceLetter_Custom blank)
+            {
+                blank.options = [" "];
+                Check(blank.Choices.Count(option => !option.disabled) == 2, "a question with only a blank choice has a way out that can be seen");
+                blank.options = [];
+            }
+            empty.Choices.FirstOrDefault(option => !option.disabled)?.action();
+            Check(Letter("Nothing to choose") == null, "a question without choices can be closed: " + kind);
+            if (Letter("Nothing to choose") != null) Find.LetterStack.RemoveLetter(empty);
+        }
 
         // 3. The AI decides held rolls. First every kind of roll is caught.
         WakeAll();
@@ -1099,9 +1119,16 @@ public partial class SelfTest(Game game) : GameComponent
         Set.callLimit = Set.CallsUsed + 1;
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.Status.StartsWith("waiting: half") && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "half of the requests are left for planning: " + Workshop.Status);
+        for (int i = 0; i < 3; i++)
+        {
+            Workshop.Stop(); // As when a save is loaded.
+            foreach (int _ in Frames(2)) yield return 0;
+        }
+        Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 0, "waiting does not count as a try, however often the game is loaded");
         Set.callLimit = 1000;
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
         foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 1, "a request that is sent does");
         var clock = Stopwatch.StartNew();
         bool shown = false;
         while (Workshop.Drafts.Count > 0 && clock.Elapsed.TotalMinutes < 12 && !Workshop.Status.StartsWith("waiting:"))
@@ -1177,7 +1204,7 @@ public partial class SelfTest(Game game) : GameComponent
         // What can still go wrong at the real moment.
         Steps.RunList([new JsonObject { ["do"] = "custom", ["name"] = new string('A', 64) }], new Scene(Master, Map, new Planned { title = "Not from here" }));
         Check(Workshop.Running.All(one => one.title != "Not from here") && Master.Decisions.Last().text.Contains("has not tested it"), "code this computer never tested is not started");
-        foreach (string bad in (string[])["while (true) { }", "Again();", "Letter(Kept<Pawn>(\"x\").LabelShort, \"\");"])
+        foreach (string bad in (string[])["while (true) { }", "Again();", "Letter(Kept<Pawn>(\"x\").LabelShort, \"\");", "Ask(\"x\", \"y\", \" \", null);"])
         {
             string source = "public class Event : StoryEvent { public override void Start() { " + bad + " } void Again() { Again(); } }";
             EventBuilder.Approve(source);
@@ -1185,6 +1212,14 @@ public partial class SelfTest(Game game) : GameComponent
             Workshop.Start(EventBuilder.Fingerprint(source), "Broken", Map);
             Check(Workshop.Running.All(one => one.title != "Broken") && clock.Elapsed.TotalSeconds < 8 && Master.Decisions.Last().text.Contains("was stopped"), $"stopped without harm in {clock.Elapsed.TotalSeconds:0.0} s: {bad}");
         }
+        const string Endless = "public class Event : StoryEvent { public override void Start() => Ask(\"Still there?\", \"y\", \"Yes\"); }";
+        EventBuilder.Approve(Endless);
+        var endless = Workshop.Start(EventBuilder.Fingerprint(Endless), "Endless", Map);
+        foreach (int _ in Ticks(120)) yield return 0;
+        bool asked = Letter("Still there?") != null;
+        endless.startTick -= RunningEvent.MaxDays * GenDate.TicksPerDay;
+        foreach (int _ in Ticks(120)) yield return 0;
+        Check(asked && !Workshop.Running.Contains(endless) && Letter("Still there?") == null && Master.Decisions.Any(line => line.text.Contains("\"Still there?\" was withdrawn")), "an event that ends at its time limit takes its question with it");
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         AccessTools.Field(typeof(MainTabWindow_Story), "page").SetValue(null, Enum.ToObject(AccessTools.Field(typeof(MainTabWindow_Story), "page").FieldType, 0));
         foreach (int _ in Frames(40)) yield return 0;

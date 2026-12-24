@@ -774,6 +774,8 @@ public class ChoiceLetter_Story : ChoiceLetter
                 options.Add(option);
             }
             options.Add(Option_Postpone);
+            // When its time runs out, the game opens it and can't postpone it any more. Without this the player would be stuck.
+            if (options.SkipLast(1).All(option => option.disabled)) options.Add(Option_Close);
             return options;
         }
     }
