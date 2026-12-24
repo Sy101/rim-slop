@@ -170,7 +170,7 @@ public class ChoiceLetter_Custom : ChoiceLetter
             if (ArchivedOnly) { yield return Option_Close; yield break; }
             foreach (string option in options) yield return new DiaOption(RimSlop.Text.Clean(option, 120)) { resolveTree = true, action = () => Pick(option) };
             yield return Option_Postpone;
-            if (options.Count == 0) yield return Option_Close; // Or the player would be stuck with it when its time runs out.
+            if (options.All(option => RimSlop.Text.Clean(option, 120) == "")) yield return Option_Close; // Or the player would be stuck with it when its time runs out.
         }
     }
 

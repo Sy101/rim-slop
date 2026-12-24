@@ -216,6 +216,12 @@ public class SelfTest(Game game) : GameComponent
             var empty = (ChoiceLetter)LetterMaker.MakeLetter("Nothing to choose", "x", DefDatabase<LetterDef>.GetNamed(kind));
             empty.StartTimeout(1);
             Find.LetterStack.ReceiveLetter(empty);
+            if (empty is ChoiceLetter_Custom blank)
+            {
+                blank.options = [" "];
+                Check(blank.Choices.Count(option => !option.disabled) == 2, "a question with only a blank choice has a way out that can be seen");
+                blank.options = [];
+            }
             empty.Choices.FirstOrDefault(option => !option.disabled)?.action();
             Check(Letter("Nothing to choose") == null, "a question without choices can be closed: " + kind);
             if (Letter("Nothing to choose") != null) Find.LetterStack.RemoveLetter(empty);
