@@ -378,8 +378,7 @@ public static partial class Steps
         var incident = Def<IncidentDef>(step);
         var target = Colony.Place(Json.Str(step, "target"));
         if (target == null) return scene.Fail($"{incident.LabelCap} no longer has a place to happen");
-        // Never pile a big threat on top of a fight that is still going on.
-        if (Catalog.IsBigThreat(incident) && target is Map { dangerWatcher.DangerRating: StoryDanger.High }) return Outcome.Later;
+        if (Catalog.IsBigThreat(incident) && Catalog.NoBigThreatNow(target)) return Outcome.Later;
 
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
         float normal = parms.points;

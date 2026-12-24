@@ -616,6 +616,21 @@ public class SelfTest(Game game) : GameComponent
         Check(IncidentWorker_Picky.Fired.SequenceEqual([full, low]), $"a weak event that has to wait for another reason stays weak: {waiting}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
         Find.Storyteller.difficulty.threatScale = scale;
 
+        // While the ship starts up, the game's own raids are enough.
+        var category = picky.category;
+        picky.category = IncidentCategoryDefOf.ThreatBig;
+        IncidentWorker_Picky.Fired.Clear();
+        var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), Map.Center, Map, WipeMode.Vanish);
+        reactor.SetFaction(Faction.OfPlayer);
+        reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
+        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""");
+        int during = IncidentWorker_Picky.Fired.Count, away = Master.AllowedTick(Map, Rare.BigThreat) - Find.TickManager.TicksGame;
+        reactor.Destroy();
+        RunPicky(Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]");
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky");
+        Check(during == 0 && away >= GameMaster.Gap(Rare.BigThreat) && IncidentWorker_Picky.Fired.Count == 1, $"no big threat is added while the ship starts up: {during}, the next one is {away} ticks away. Afterwards it comes: {IncidentWorker_Picky.Fired.Count}");
+        picky.category = category;
+
         // The player paid for something that then can't happen: they hear why.
         JsonObject Offer(string price, string more = "") => JsonNode.Parse($$"""{"do":"letter","title":"Offer","text":"Pay?","choices":[{"label":"Yes","steps":[{{price}}{"do":"event","name":"RimSlopTest_Picky"}]{{more}}},{"label":"No","steps":[]}]}""").AsObject();
         JsonArray Checked(JsonObject offer)

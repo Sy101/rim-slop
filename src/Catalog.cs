@@ -74,6 +74,12 @@ public static class Catalog
 
     public static bool IsBigThreat(IncidentDef def) => def.category == IncidentCategoryDefOf.ThreatBig;
 
+    // While the ship starts up, the game sends raids of its own, and no storyteller adds other big threats to them.
+    public static bool ShipSiege(Map map) => map.IncidentTargetTags().Contains(IncidentTargetTagDefOf.Map_RaidBeacon);
+
+    // Never pile a big threat on top of a fight that is still going on, or on that siege.
+    public static bool NoBigThreatNow(IIncidentTarget target) => target is Map map && (map.dangerWatcher.DangerRating == StoryDanger.High || ShipSiege(map));
+
     public static string Describe(Def def)
     {
         string line = def.defName;
