@@ -358,6 +358,10 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Ticks(GenDate.TicksPerHour + 300)) yield return 0;
         Check(Master.NextPlanTick < due && Master.NextPlanTick >= due - GenDate.TicksPerDay + 20_000, $"a roll that waits an hour brings the next plan forward: {due - Master.NextPlanTick} ticks");
         held.Clear();
+        held.Add(new HeldRoll { id = -5, kind = "illness", key = "test", step = """{"do":"letter","title":"Nobody decided","text":"It happens anyway."}""", what = "A test roll", since = Find.TickManager.TicksGame - GameMaster.MaxHoldTicks });
+        foreach (int _ in Ticks(400)) yield return 0;
+        Check(!held.Any(roll => roll.id == -5) && Letter("Nobody decided") != null, $"a roll that nobody decided for two days happens after all: letter {Letter("Nobody decided") != null}, held {string.Join(", ", held.Select(roll => roll.kind))}");
+        held.Clear();
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story");
         foreach (int _ in Frames(20)) yield return 0;
@@ -620,6 +624,24 @@ public partial class SelfTest(Game game) : GameComponent
         Steps.RunList(Json.Array($$"""[{{Comes}},{"do":"chance","percent":99,"steps":[{{Breaks}}],"otherwise":[{{Breaks}}]}]"""), new Scene(Master, Map, new Planned { title = "Half a deal" }));
         Steps.RunList(Json.Array($"[{Breaks},{Breaks}]"), new Scene(Master, Map, new Planned { title = "No deal" }));
         Check((Told("Half a deal"), Told("No deal")) == (0, 1), $"no excuse once something came of the choice, and never the same one twice: {Told("Half a deal")}, {Told("No deal")}");
+        // The same when a step waited in vain. What comes after it still happens.
+        IncidentWorker_Picky.Needs = float.MaxValue;
+        const string Bye = """{"do":"letter","title":"Goodbye","text":"They wave."}""";
+        void InVain(string title, string steps) => Steps.RunList(Json.Array($"[{steps}]"), new Scene(Master, Map, new Planned { title = title, giveUpTick = Find.TickManager.TicksGame }));
+        int Steel() => Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount) + Map.listerThings.ThingsInGroup(ThingRequestGroup.ActiveTransporter).OfType<IThingHolder>().Sum(pod => ThingOwnerUtility.GetAllThingsRecursively(pod).Where(thing => thing.def == ThingDefOf.Steel).Sum(thing => thing.stackCount));
+        int steelBefore = Steel();
+        InVain("Late but fine", Comes + """,{"do":"items","name":"Steel","amount":5}""");
+        Check(Steel() == steelBefore + 5 && Told("Late but fine") == 1, $"a step that waited in vain doesn't cancel the gift after it, and the player hears what is missing: steel {steelBefore} to {Steel()}, told {Told("Late but fine")}");
+        InVain("Only words", Comes + $$""",{{Bye}},{"do":"goodwill","name":"{{friend.Name}}","amount":1}""");
+        Check(Letter("Goodbye") != null && Told("Only words") == 1, $"nor a letter after it, and some goodwill doesn't replace what was promised: told {Told("Only words")}");
+        InVain("Bad luck", Comes + $$""",{"do":"chance","percent":0,"steps":[{{Breaks}}],"otherwise":[{{Bye}}]}""");
+        InVain("Lucky", Comes + $$""",{"do":"chance","percent":99,"steps":[{{Breaks}}],"otherwise":[{{Breaks}}]}""");
+        Check((Told("Bad luck"), Told("Lucky")) == (1, 1), $"the excuse is told once, also after a chance: {Told("Bad luck")}, {Told("Lucky")}");
+        InVain("Two waits", $"{Comes},{Comes}");
+        var patient = Master.Plans.FirstOrDefault(item => item.title == "Two waits");
+        Check(patient != null && Json.Array(patient.steps).Count == 1 && patient.giveUpTick > Find.TickManager.TicksGame + GenDate.TicksPerHour && Told("Two waits") == 0, "the step after it gets its own time to wait: " + patient?.steps);
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Two waits");
+        IncidentWorker_Picky.Needs = 0;
 
         // The world map. Two factions of our own, because every test world is different. South keeps the one settlement it starts with.
         Faction Fresh(string def)
@@ -740,6 +762,29 @@ public partial class SelfTest(Game game) : GameComponent
             // The weakest raid there is must still bring someone.
             ("""{"do":"event","name":"RaidEnemy","strength":0.3,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
         ];
+        // Who is protected in the game stays well here too.
+        string Sick(string name) => $$"""{"do":"illness","who":"{{Id(1)}}","name":"{{name}}"}""";
+        void Infect(string name)
+        {
+            Rolls.Releasing = true;
+            Steps.RunList(Json.Array($"[{Sick(name)}]"), new Scene(Master, Map, new Planned { title = "Protected" }));
+            Rolls.Releasing = false;
+        }
+        Check(Problems($"[{Sick("Malaria")}]") == "", "an illness for someone healthy is fine: " + Problems($"[{Sick("Malaria")}]"));
+        var pill = fresh[1].health.AddHediff(HediffDef.Named("PenoxycylineHigh"));
+        Refused(Sick("Malaria"), "not someone in the colony who can get that illness", "medicine protects from an illness");
+        Infect("Malaria");
+        Check(!Has(1, "Malaria"), "also when it was planned before the medicine");
+        fresh[1].health.RemoveHediff(pill);
+        if (ModsConfig.BiotechActive)
+        {
+            var gene = fresh[1].genes.AddGene(DefDatabase<GeneDef>.GetNamed("DiseaseFree"), true);
+            Refused(Sick("HeartAttack"), "not someone in the colony who can get that illness", "genes protect too");
+            Infect("HeartAttack");
+            Check(!Has(1, "HeartAttack"), "and genes protect from a heart attack");
+            fresh[1].genes.RemoveGene(gene);
+        }
+
         var run = AccessTools.Method(typeof(GameMaster), "Run");
         foreach (var (step, worked) in blocks)
         {
@@ -748,6 +793,12 @@ public partial class SelfTest(Game game) : GameComponent
             var check = new Check(scan, Map) { At = "test", InChoice = true };
             Steps.CheckList(steps, check);
             string kind = (string)steps[0]["do"], title = "Block test " + kind;
+            if (kind == "quest")
+            {
+                // As if another quest had just been impossible, in the same tick.
+                AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick").SetValue(IncidentDefOf.GiveQuest_Random.Worker, Find.TickManager.TicksGame);
+                AccessTools.Field(typeof(IncidentWorker), "lastCanRunResult").SetValue(IncidentDefOf.GiveQuest_Random.Worker, false);
+            }
             run.Invoke(Master, [new Planned { title = title, steps = steps.ToJsonString(), giveUpTick = Find.TickManager.TicksGame + 60_000 }]);
             bool waits = Master.Plans.Any(item => item.title == title);
             string trouble = string.Join("; ", check.Errors.Concat(Master.Decisions.Where(line => line.text.Contains(title)).Select(line => line.text)));
@@ -770,6 +821,28 @@ public partial class SelfTest(Game game) : GameComponent
         Check(PartOf("SETTLEMENTS NEARBY").Contains(" more not listed)") && PartOf("SETTLEMENTS NEARBY").Trim().Split('\n').Length == 3, "and lists as many settlements as the player wants");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
+
+        // A second colony has its own machines, parties and raids.
+        TileFinder.TryFindNewSiteTile(out var elsewhere, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
+        var colony = SettleUtility.AddNewHome(elsewhere, Faction.OfPlayer);
+        var home = Map;
+        var away = GetOrGenerateMapUtility.GetOrGenerateMap(elsewhere, new IntVec3(100, 1, 100), null);
+        yield return 0;
+        var distant = (Building)GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.AllDefs.First(def => def.HasComp(typeof(CompBreakdownable)) && def.size.Area == 1 && !def.MadeFromStuff)), away.Center, away);
+        distant.SetFaction(Faction.OfPlayer);
+        Steps.RunList([new JsonObject { ["do"] = "breakdown", ["name"] = distant.ThingID }], new Scene(Master, home, new Planned { title = "Far machine", rollKey = "breakdown:" + distant.ThingID }));
+        Check(Colony.Home == home && distant.GetComp<CompBreakdownable>().BrokenDown, "a held breakdown happens in the colony it is about: " + Master.Decisions[^1].text);
+        Steps.RunList([new JsonObject { ["do"] = "party" }], new Scene(Master, home, new Planned { title = "Far party", rollKey = "party:map-1", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
+        Check(Master.Decisions[^1].text.Contains("the place for it is gone") && !Master.Plans.Any(item => item.title == "Far party"), "a held party is never moved to another colony: " + Master.Decisions[^1].text);
+        var lastThreat = AccessTools.Field(typeof(StoryState), "lastThreatBigTick");
+        object threatAtHome = lastThreat.GetValue(home.StoryState);
+        lastThreat.SetValue(home.StoryState, -1); // The raid from above would count as well.
+        lastThreat.SetValue(away.StoryState, Find.TickManager.TicksGame);
+        Check(Master.AllowedTick(home, Rare.BigThreat) >= Find.TickManager.TicksGame + GameMaster.Gap(Rare.BigThreat), "a raid on one colony keeps the next one away from the other too");
+        lastThreat.SetValue(home.StoryState, threatAtHome);
+        Current.Game.DeinitAndRemoveMap(away, false);
+        if (!colony.Destroyed) colony.Destroy();
+        Check(Map == home, "the test goes on at home");
 
         // Each reason for a mood counts on its own, however many there are. Only the same one stacks, as in the game.
         var sad = fresh[2];
@@ -966,6 +1039,15 @@ public partial class SelfTest(Game game) : GameComponent
         DebugSettings.alwaysSocialFight = false;
         Check(!fought && !one.InMentalState && !two.InMentalState, "the social fight waits, and the log does not claim one");
         var giver = Catalog.IllnessGivers.First(pair => pair.Key.defName == "HeartAttack");
+        if (ModsConfig.BiotechActive)
+        {
+            var gene = one.genes.AddGene(DefDatabase<GeneDef>.GetNamed("DiseaseFree"), true);
+            Check(!giver.Value.TryApply(one) && !Master.Held.Any(roll => roll.kind == "illness"), "a heart attack that genes prevent is not held");
+            one.genes.RemoveGene(gene);
+        }
+        var bionic = one.health.AddHediff(HediffDef.Named("BionicHeart"), one.RaceProps.body.AllParts.First(part => part.def.defName == "Heart"));
+        Check(!giver.Value.TryApply(one) && !Master.Held.Any(roll => roll.kind == "illness"), "nor one that a bionic heart prevents");
+        one.health.RemoveHediff(bionic);
         Check(!giver.Value.TryApply(one) && !one.health.hediffSet.HasHediff(giver.Key), "the heart attack waits");
         var building = (Building)GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("Battery") is var battery && battery.HasComp(typeof(CompBreakdownable)) ? battery
             : DefDatabase<ThingDef>.AllDefs.First(def => def.HasComp(typeof(CompBreakdownable)) && def.size.Area == 1 && !def.MadeFromStuff)), CellFinder.RandomClosewalkCellNear(one.Position, Map, 8), Map);

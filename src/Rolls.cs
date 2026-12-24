@@ -234,16 +234,28 @@ public static class Rolls
     // ---- Random illness ----
 
     [HarmonyPatch(typeof(HediffGiver), nameof(HediffGiver.TryApply))]
+    private static class IllnessRoll
+    {
+        public static HediffGiver Rolling;
+        private static void Prefix(HediffGiver __instance) => Rolling = __instance;
+        private static void Finalizer() => Rolling = null;
+    }
+
+    // One call further in: by then the game has looked at genes, guests and healthy babies, so only what would really happen is held.
+    [HarmonyPatch(typeof(HediffGiverUtility), nameof(HediffGiverUtility.TryApply))]
     private static class IllnessHook
     {
-        private static bool Prefix(HediffGiver __instance, Pawn pawn, ref bool __result)
+        private static bool Prefix(Pawn pawn, HediffDef hediff, IEnumerable<BodyPartDef> partsToAffect, ref bool __result)
         {
-            if (!Colony.IsOurs(pawn) || !Catalog.IllnessGivers.TryGetValue(__instance.hediff, out var random) || random != __instance) return true;
+            if (IllnessRoll.Rolling is not { } giver || !Colony.IsOurs(pawn) || !Catalog.IllnessGivers.TryGetValue(hediff, out var random) || random != giver) return true;
+            // With a bionic heart, for example, nothing would come of it.
+            var body = pawn.health.hediffSet;
+            if (partsToAffect != null && !body.GetNotMissingParts().Any(part => partsToAffect.Contains(part.def) && !body.HasHediff(hediff, part) && !body.PartOrAnyAncestorHasDirectlyAddedParts(part))) return true;
             if (!HoldPerson("illness", pawn, () =>
             {
                 var step = Who(pawn);
-                step["name"] = __instance.hediff.defName;
-                return (step, $"{Colony.Tag(pawn)} is about to get: {Colony.NameOf(__instance.hediff)}");
+                step["name"] = hediff.defName;
+                return (step, $"{Colony.Tag(pawn)} is about to get: {Colony.NameOf(hediff)}");
             })) return true;
             __result = false;
             return false;
