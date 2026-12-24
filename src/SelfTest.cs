@@ -475,6 +475,8 @@ public class SelfTest(Game game) : GameComponent
         string Excuse(JsonArray steps) => Json.Str((JsonObject)steps[^1], "if_not");
         var promised = Checked(Offer(Pay + ",", ""","if_not":"The <b>bridge</b> was out, Rose says." """));
         Check(Excuse(promised) == "The bridge was out, Rose says." && Excuse(Checked(Offer(Pay + ","))) != "" && Excuse(Checked(Offer(""))) == "", "what the player pays for always has a reason ready, in case it can't come");
+        var inner = Checked(JsonNode.Parse($$"""{"do":"letter","title":"Offer","text":"Pay?","choices":[{"label":"Yes","if_not":"Lost.","steps":[{{Pay}},{{Offer("").ToJsonString()}}]},{"label":"No","steps":[]}]}""").AsObject());
+        Check(!inner.ToJsonString().Contains("\"if_not\":\"Lost.\""), "a question inside a choice does not borrow the reason of the outer one");
         IncidentWorker_Picky.Needs = float.MaxValue;
         var late = new Planned { title = "Caravan", giveUpTick = Find.TickManager.TicksGame };
         Steps.RunList([promised[^1].DeepClone()], new Scene(Master, Map, late));
@@ -570,10 +572,13 @@ public class SelfTest(Game game) : GameComponent
         int day = Find.TickManager.TicksGame + GenDate.TicksPerDay;
         var plans = (List<Planned>)Master.Plans;
         plans.Add(new Planned { id = -7, title = "Own idea", tick = day, giveUpTick = day, steps = """[{"do":"letter","title":"Idea","text":"x"}]""" });
-        plans.Add(new Planned { id = -8, title = "Paid deal", tick = day, giveUpTick = day, steps = """[{"do":"chance","percent":50,"steps":[{"do":"event","name":"TraderCaravanArrival","if_not":"Lost."}]}]""" });
-        Say(Answer("[]", ""","cancel":[-7,-8]"""));
+        Steps.RunList([JsonNode.Parse("""{"do":"letter","title":"Paid deal","text":"Pay?","choices":[{"label":"Yes","steps":[{"do":"delay","hours":30},{"do":"items","name":"Steel","amount":5}]},{"label":"No","steps":[]}]}""")], new Scene(Master, Map, new Planned { title = "Paid deal" }));
+        ((ChoiceLetter_Story)Letter("Paid deal")).Choices.First().action();
+        foreach (int _ in Ticks(120)) yield return 0; // Now only the part after the delay is left.
+        var deal = plans.Find(item => item.title == "Paid deal");
+        Say(Answer("[]", $",\"cancel\":[-7,{deal.id}]"));
         foreach (int _ in PlanRound()) yield return 0;
-        Check(!plans.Any(item => item.id == -7) && plans.RemoveAll(item => item.id == -8) == 1 && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
+        Check(!plans.Any(item => item.id == -7) && deal.tick > Find.TickManager.TicksGame && plans.Remove(deal) && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
 
         // Two letters, and enough for only one of them. No time passes from here on.
         var gold = ThingMaker.MakeThing(ThingDefOf.Gold);

@@ -17,9 +17,7 @@ public class Planned : IExposable
     public string steps = "[]";
     public string rollKey = ""; // Set when this began as one of the game's own dice rolls.
     public string why = ""; // The AI's reason. Told to the player once it has happened.
-
-    // The player picked this, and may have paid for it, so the AI can't cancel it any more.
-    public bool Promised => Steps.WhyNotOf(Json.Array(steps).OfType<JsonObject>()) != null;
+    public bool promised; // The player picked this, and may have paid for it, so the AI can't cancel it any more.
 
     public void ExposeData()
     {
@@ -30,6 +28,7 @@ public class Planned : IExposable
         Scribe_Values.Look(ref steps, "steps", "[]");
         Scribe_Values.Look(ref rollKey, "rollKey", "");
         Scribe_Values.Look(ref why, "why", "");
+        Scribe_Values.Look(ref promised, "promised");
     }
 }
 
@@ -296,7 +295,8 @@ public class GameMaster : GameComponent
             Steps.TellWhyNot(item.title, left.OfType<JsonObject>());
             return;
         }
-        Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey).why = why;
+        var rest = Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey);
+        (rest.why, rest.promised) = (why, item.promised);
     }
 
     // Someone died or was taken. Withdraws what was planned about them.
@@ -321,7 +321,7 @@ public class GameMaster : GameComponent
     public void Answered(string title, string choice, JsonArray steps)
     {
         Record($"The player answered \"{title}\" with: {choice}");
-        if (steps is { Count: > 0 }) Schedule(title, steps, Now);
+        if (steps is { Count: > 0 }) Schedule(title, steps, Now).promised = true;
         PlanSoon();
     }
 

@@ -118,7 +118,7 @@ public static class Steps
                     // What the player brings on themselves may come on top of other threats, but not several at once.
                     var before = (check.InChoice, check.InChance, check.Tick, check.Threats, check.WhyNot);
                     string whyNot = Text.Clean(Json.Str(choice, "if_not"), 400, lines: true);
-                    if (whyNot != "" || Costs(choice).Any()) check.WhyNot = whyNot != "" ? whyNot : WhyNot;
+                    check.WhyNot = whyNot != "" ? whyNot : Costs(choice).Any() ? WhyNot : "";
                     (check.InChoice, check.InChance, check.Threats, check.GiftValue) = (true, false, [], gifts);
                     if (choice["steps"] is JsonArray list) CheckList(list, check, depth + 1);
                     (check.InChoice, check.InChance, check.Tick, check.Threats, check.WhyNot) = before;
@@ -180,8 +180,8 @@ public static class Steps
         if (WhyNotOf(steps) is { } text) SendLetter(title, text, LetterDefOf.NegativeEvent);
     }
 
-    // The reason these steps hold ready, or null. Only what the player picked has one.
-    public static string WhyNotOf(IEnumerable<JsonObject> steps) =>
+    // The reason these steps hold ready, or null.
+    private static string WhyNotOf(IEnumerable<JsonObject> steps) =>
         steps.Select(step => Json.Str(step, "if_not") is var text && text != "" ? text : WhyNotOf(Branches(step))).FirstOrDefault(text => text != null);
 
     private static void ForgetWhyNot(IEnumerable<JsonObject> steps)
