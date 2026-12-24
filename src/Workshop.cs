@@ -100,7 +100,7 @@ public class Workshop : IExposable
         if (writer == null)
         {
             if (Colony.Home == null) return;
-            if (++draft.tries > MaxTries) { GiveUp(draft, "it was interrupted too often"); return; }
+            if (draft.tries >= MaxTries) { GiveUp(draft, "it was interrupted too often"); return; }
             writer = new EventWriter(draft, Colony.Home);
         }
         if (!writer.Poll()) return;
@@ -176,14 +176,12 @@ public class Workshop : IExposable
 
     public void Tick()
     {
-        if (running.Count == 0 || Now % 60 != 29) return;
+        if (Now % 60 != 29) return;
         if (!Settings.Current.customEvents)
         {
             // The player's way to stop an event they don't want.
             foreach (var run in running) Master.Note($"\"{run.title}\" ended early: custom events were switched off.");
             running.Clear();
-            foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().ToList()) Find.LetterStack.RemoveLetter(letter);
-            return;
         }
         foreach (var run in running.ToList())
         {
@@ -193,6 +191,12 @@ public class Workshop : IExposable
                 while (run.nextHour <= Now) run.nextHour += GenDate.TicksPerHour; // Many have passed if another storyteller was in charge for a while.
                 Call(run, story => story.EveryHour());
             }
+        }
+        if (Rehearsal.On) return; // There, a question that outlives its event is a mistake to report.
+        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().Where(letter => running.All(run => run.id != letter.run)).ToList())
+        {
+            letter.Withdraw();
+            Master.Note($"The letter \"{letter.title}\" was withdrawn, because its event is over.");
         }
     }
 

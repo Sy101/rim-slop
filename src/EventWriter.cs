@@ -21,11 +21,13 @@ public sealed class EventWriter
     private readonly CancellationTokenSource cancel = new();
     private readonly Service service = Settings.Current.Service;
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.CustomModel, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
+    private readonly Draft draft;
     private readonly string title;
     private Task<AiReply> asking;
     private Task<Built> building;
     private RehearsalRun rehearsal;
     private int lookups, fixes, failures;
+    private bool counted;
     private Action next; // What to do once waitUntil is reached. Everything written so far is kept meanwhile.
     private int waitUntil;
     private string waitWhy;
@@ -37,6 +39,7 @@ public sealed class EventWriter
 
     public EventWriter(Draft draft, Map map)
     {
+        this.draft = draft;
         title = draft.title;
         message.Append($"=== IDEA ===\n{draft.title}: {draft.idea}\n").Append(Briefing.ForWriter(map)).Append("\n=== YOUR TURN ===\nLook things up or send the code.");
         (next, waitWhy) = (Begin, "about to start");
@@ -128,6 +131,8 @@ public sealed class EventWriter
         if (missing != null) { Problem = missing.TrimEnd('.'); return; }
         // The other half is for planning the days, which can't wait.
         if (Settings.Current.CallsUsed * 2 >= Settings.Current.callLimit || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
+        if (!counted) draft.tries++; // Only now, because waiting costs nothing and may go on over many saves and loads.
+        counted = true;
         string text = message.ToString();
         asking = Task.Run(() => service.Program != null
             ? Programs.Ask(service, program, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token)
