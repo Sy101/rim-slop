@@ -19,6 +19,8 @@ public class SelfTest(Game game) : GameComponent
 {
     private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
     private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
+    private static readonly bool Custom = Environment.GetCommandLineArgs().Contains("-rimslopcustom");
+    private static readonly string Idea = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_IDEA") ?? "";
     private static readonly string Fake = Environment.GetEnvironmentVariable("RIMSLOP_FAKE");
     private static readonly List<string> Results = [];
     private static IEnumerator<int> script;
@@ -42,7 +44,7 @@ public class SelfTest(Game game) : GameComponent
     {
         if ((!Enabled && !Live) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Live ? LiveScript() : Script()).GetEnumerator();
+        script ??= (Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
@@ -968,6 +970,166 @@ public class SelfTest(Game game) : GameComponent
     }
 
     // ---- The test with the real Claude: a few days of real play ----
+
+    // ---- Custom events ----
+
+    private static Workshop Workshop => Master.Workshop;
+
+    // From an idea in a plan to the event itself, with a real rehearsal in a second copy of the game.
+    private static IEnumerable<int> CustomEvents()
+    {
+        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        (Set.callLimit, Set.timeoutSeconds, Set.customModel) = (1000, 5, "claude-haiku-5-5");
+        Set.Key = "sk-not-for-the-copy";
+        void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
+
+        // Switched off, the AI hears nothing of it.
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(!File.ReadAllText(Path.Combine(Fake, "args-01.txt")).Contains("in_days") && !LastReport.Contains("CUSTOM EVENTS"), "switched off, custom events are not offered");
+        Set.customEvents = true;
+
+        Say(Answer("[]", ""","custom":{"missing":"","title":"A raid","in_days":3,"why":"x","idea":"Raiders come."}"""));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Workshop.Drafts.Count == 0, "an idea without a reason why nothing else can do it is not taken");
+
+        Say(Answer("[]", ""","custom":{"missing":"No step can bring in a hurt stranger.","title":"The hunted stranger","in_days":1,"why":"Mercy has a price.","idea":"A hurt stranger asks for shelter.\nThose who hunt them get in touch soon after."}"""));
+        Write("", """["PawnGenerator","ThingDef: steel","Settings"]""");
+        Write("public class Event : StoryEvent { public override void Start() { System.IO.File.Delete(\"x\"); Def<ThingDef>(\"Steeel\"); } }");
+        Write("public class Event : StoryEvent { public override void Start() { Def<ThingDef>(\"Steeel\"); End(); } }");
+        Write("public class Event : StoryEvent { public override void Start() { } public override void EveryHour() { if (HoursPassed > 30) Letter(Kept<Pawn>(\"nobody\").LabelShort, \"x\"); } }");
+        Write("```csharp\nusing System;\n" + Protocol.WriterExample + "\n```");
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].due - Find.TickManager.TicksGame > 2.9f * GenDate.TicksPerDay, "the idea is taken, and never for sooner than three days");
+        Set.callLimit = Set.CallsUsed + 1;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Status.StartsWith("waiting: half") && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "half of the requests are left for planning: " + Workshop.Status);
+        Set.callLimit = 1000;
+        Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
+        foreach (int _ in Frames(5)) yield return 0;
+        var clock = Stopwatch.StartNew();
+        bool shown = false;
+        while (Workshop.Drafts.Count > 0 && clock.Elapsed.TotalMinutes < 12 && !Workshop.Status.StartsWith("waiting:"))
+        {
+            if (!shown && Workshop.Status == "in rehearsal" && !LongEventHandler.AnyEventNowOrWaiting)
+            {
+                shown = true;
+                Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+                AccessTools.Field(typeof(MainTabWindow_Story), "page").SetValue(null, Enum.ToObject(AccessTools.Field(typeof(MainTabWindow_Story), "page").FieldType, 2));
+                AccessTools.Field(typeof(MainTabWindow_Story), "spoilers").SetValue(null, true);
+                foreach (int _ in Frames(40)) yield return 0;
+                ScreenshotTaker.TakeNonSteamShot("custom-rehearsal");
+                foreach (int _ in Frames(20)) yield return 0;
+                Find.MainTabsRoot.EscapeCurrentTab(false);
+                string own = GenFilePaths.ConfigFolderPath, copy = Path.Combine(Path.GetTempPath(), "RimSlop-rehearsal-" + Environment.ProcessId, "Config");
+                bool Has(string folder) => Directory.GetFiles(folder, "Mod_*RimSlop*.xml").Any(file => File.ReadAllText(file).Contains(Set.Key));
+                Check(Has(own) && Directory.GetFiles(copy, "Mod_*RimSlop*.xml").Length == 1 && !Has(copy), "API keys are not copied for the rehearsal");
+            }
+            yield return 0;
+        }
+        var prompts = Directory.GetFiles(Fake, "prompt-*.txt").Order().Skip(1).Select(File.ReadAllText).ToList();
+        Check(prompts[1].Contains("CUSTOM EVENTS") || prompts.Count > 1, "the report has its part");
+        Check(prompts.Count > 3 && prompts[3].Contains("static Pawn GeneratePawn(") && prompts[3].Contains("Steel (steel)") && prompts[3].Contains("not an allowed type"), "lookups show what the game offers, and nothing else");
+        Check(prompts.Count > 4 && prompts[4].Contains("System.IO.File.Delete is not allowed"), "forbidden code is sent back");
+        Check(prompts.Count > 5 && prompts[5].Contains("no ThingDef called") && prompts[5].Contains("Did you mean: Steel"), "a name the game doesn't have is sent back");
+        Check(prompts.Count > 6 && prompts[6].Contains("PROBLEMS IN THE REHEARSAL") && prompts[6].Contains("NullReferenceException"), "a mistake that only shows after hours is found in the rehearsal: " + (prompts.Count > 6 ? prompts[6].Split("PROBLEMS IN THE REHEARSAL").Last().Split('\n').ElementAtOrDefault(1) : ""));
+        var item = Master.Plans.FirstOrDefault(Steps.IsCustom);
+        Check(item != null, $"the good one passes and is planned, after {clock.Elapsed.TotalSeconds:0} s: {item?.steps} {Workshop.Status} {string.Join(" / ", Master.Decisions.TakeLast(2).Select(line => line.text))}");
+        if (item == null) yield break;
+        Check(!Workshop.WantsIdea, "the next idea is a while off");
+        GameDataSaveLoader.SaveGame("rimslop-custom");
+        GameDataSaveLoader.LoadGame("rimslop-custom");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        item = Master.Plans.FirstOrDefault(Steps.IsCustom);
+        Check(item != null, "it is still planned after saving and loading");
+        if (item == null) yield break;
+
+        item.tick = Find.TickManager.TicksGame;
+        foreach (int _ in Ticks(120)) yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Running.Count == 1 && Letter("Someone at the edge") != null, "it begins");
+        Check(!Json.Bool((JsonObject)Json.Array(item.steps)[0], "threat") || Master.RareTicks(Map, []).Any(rare => rare.what == Rare.BigThreat && Math.Abs(rare.tick - Find.TickManager.TicksGame) < 1000), "its enemies count as a big threat, so the next one keeps its distance");
+        Check(File.Exists(GenFilePaths.FilePathForSavedGame("Before a custom event")), "the game was saved just before");
+        GameDataSaveLoader.SaveGame("rimslop-custom");
+        Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("rimslop-custom")).Contains("override void"), "the save holds no code");
+        GameDataSaveLoader.LoadGame("rimslop-custom");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        var run = Workshop.Running.FirstOrDefault();
+        Check(run?.memory.Count == 1, "it goes on after loading");
+        if (run == null) yield break;
+        run.startTick -= GenDate.TicksPerHour;
+        foreach (int _ in Ticks(GenDate.TicksPerHour + 100)) yield return 0;
+        var question = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().FirstOrDefault();
+        Check(question?.Choices.Count() == 3, "its question comes: " + question?.Label.Resolve());
+        question?.OpenLetter();
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-choice");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        question?.Choices.ElementAt(1).action();
+        Check(Letter("They came") != null && Map.mapPawns.AllPawnsSpawned.Any(pawn => pawn.HostileTo(Faction.OfPlayer)), "the answer has its consequence: enemies are here");
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-attack");
+        foreach (int _ in Frames(20)) yield return 0;
+
+        // What can still go wrong at the real moment.
+        Steps.RunList([new JsonObject { ["do"] = "custom", ["name"] = new string('A', 64) }], new Scene(Master, Map, new Planned { title = "Not from here" }));
+        Check(Workshop.Running.All(one => one.title != "Not from here") && Master.Decisions.Last().text.Contains("has not tested it"), "code this computer never tested is not started");
+        foreach (string bad in (string[])["while (true) { }", "Again();", "Letter(Kept<Pawn>(\"x\").LabelShort, \"\");"])
+        {
+            string source = "public class Event : StoryEvent { public override void Start() { " + bad + " } void Again() { Again(); } }";
+            EventBuilder.Approve(source);
+            clock.Restart();
+            Workshop.Start(EventBuilder.Fingerprint(source), "Broken", Map);
+            Check(Workshop.Running.All(one => one.title != "Broken") && clock.Elapsed.TotalSeconds < 8 && Master.Decisions.Last().text.Contains("was stopped"), $"stopped without harm in {clock.Elapsed.TotalSeconds:0.0} s: {bad}");
+        }
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        AccessTools.Field(typeof(MainTabWindow_Story), "page").SetValue(null, Enum.ToObject(AccessTools.Field(typeof(MainTabWindow_Story), "page").FieldType, 0));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-decisions");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        RimSlopMod.Instance.page = RimSlopMod.Page.Story;
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-settings");
+        Check(RimSlopMod.Instance.height <= 528, $"with custom events on, the Story settings still fit: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        Set.customEvents = false;
+        foreach (int _ in Ticks(120)) yield return 0;
+        Check(Workshop.Running.Count == 0, "switching it off ends what is going on");
+    }
+
+    // The real Claude writes one event from the idea in RIMSLOP_LIVE_IDEA. Everything it was told and wrote ends up in live\.
+    private static IEnumerable<int> LiveIdea()
+    {
+        Set.callLimit = 2 * int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_CALLS") ?? "12"); // Custom events get half.
+        Set.customModel = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_MODEL") ?? "opus";
+        Set.customEvents = true;
+        AccessTools.Field(typeof(GameMaster), "nextPlanTick").SetValue(Master, int.MaxValue);
+        Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 12 * GenDate.TicksPerDay);
+        Workshop.Add(new Draft { id = Master.NextId(), title = "Live idea", idea = Idea, due = Find.TickManager.TicksGame + 3 * GenDate.TicksPerDay });
+        var folder = Path.Combine(GenFilePaths.SaveDataFolderPath, "live");
+        Directory.CreateDirectory(folder);
+        var clock = Stopwatch.StartNew();
+        object writer = null;
+        while (Workshop.Drafts.Count > 0 && clock.Elapsed.TotalMinutes < 40)
+        {
+            writer = AccessTools.Field(typeof(Workshop), "writer").GetValue(Workshop) ?? writer;
+            yield return 0;
+        }
+        File.WriteAllText(Path.Combine(folder, "custom.txt"), AccessTools.Field(typeof(EventWriter), "message").GetValue(writer).ToString());
+        File.WriteAllText(Path.Combine(folder, "custom.cs"), ((EventWriter)writer).Source);
+        Check(Master.Plans.Any(Steps.IsCustom), $"{Set.customModel}: {Set.CallsUsed} requests, {clock.Elapsed.TotalMinutes:0.0} minutes. {Master.Decisions.Last().text}");
+    }
 
     private static IEnumerable<int> LiveScript()
     {

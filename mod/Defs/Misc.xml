@@ -9,7 +9,7 @@
     <order>68</order>
   </MainButtonDef>
 
-  <LetterDef>
+  <LetterDef Name="RimSlop_Choice">
     <defName>RimSlop_Choice</defName>
     <letterClass>RimSlop.ChoiceLetter_Story</letterClass>
     <color>(180, 175, 125)</color>
@@ -17,6 +17,11 @@
     <flashColor>(180, 175, 125)</flashColor>
     <arriveSound>LetterArrive</arriveSound>
     <pauseMode>AnyLetter</pauseMode>
+  </LetterDef>
+
+  <LetterDef ParentName="RimSlop_Choice">
+    <defName>RimSlop_CustomChoice</defName>
+    <letterClass>RimSlop.ChoiceLetter_Custom</letterClass>
   </LetterDef>
 
   <ThoughtDef>

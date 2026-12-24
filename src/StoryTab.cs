@@ -83,7 +83,8 @@ public class MainTabWindow_Story : MainTabWindow
             Page.Decisions => "Nothing yet. What the AI decides, and why, appears here.",
             Page.Chronicle => "Nothing yet. The big moments of your colony appear here.",
             _ when spoilers => "Nothing is planned.",
-            _ => master.Plans.Count switch { 0 => "No events are planned.", 1 => "1 event is planned.", var count => $"{count} events are planned." },
+            _ => master.Plans.Count switch { 0 => "No events are planned.", 1 => "1 event is planned.", var count => $"{count} events are planned." }
+                + (master.Workshop.Drafts.Count > 0 ? $" A custom event is {master.Workshop.Status}." : ""),
         });
     }
 
@@ -108,6 +109,7 @@ public class MainTabWindow_Story : MainTabWindow
                 break;
             case Page.Plans when spoilers:
                 foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return ("in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title), false);
+                foreach (var draft in master.Workshop.Drafts) yield return ("custom event", $"{Text.ForPlayer(draft.title)} ({master.Workshop.Status}): {Text.ForPlayer(draft.idea)}", false);
                 foreach (var roll in master.Held) yield return ("undecided", Text.ForPlayer(roll.what), false);
                 foreach (var entry in master.Sky) yield return ("weather", $"{DefDatabase<WeatherDef>.GetNamedSilentFail(entry.weather)?.LabelCap ?? entry.weather} for {entry.ticks.ToStringTicksToPeriod()}", false);
                 if (master.Notes != "") yield return ("AI's notes", Text.ForPlayer(master.Notes), false);

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -134,7 +135,8 @@ public static class Programs
     private static string[] CodexArguments(string model, string effort, string rules)
     {
         // The rules replace Codex's own, which are about programming. It only takes them from a file.
-        string file = Path.Combine(Path.GetTempPath(), "RimSlop-rules.md");
+        // A file for each set of rules, because a plan and a custom event can be written at the same time.
+        string file = Path.Combine(Path.GetTempPath(), $"RimSlop-rules-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rules)))[..12]}.md");
         File.WriteAllText(file, rules);
         // Codex stops at a switch it doesn't know, but keeps knowing old ones. All of these exist in 0.180.
         string[] off = ["shell_tool", "unified_exec", "code_mode_host", "apps", "plugins", "hooks", "view_image", "image_generation", "browser_use", "computer_use", "memories", "goals", "sleep_tool"];
