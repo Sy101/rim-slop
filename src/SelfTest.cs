@@ -266,6 +266,9 @@ public class SelfTest(Game game) : GameComponent
             foreach (int _ in PlanRound()) yield return 0;
             Check(Master.Problem != "" && clock.Elapsed.TotalSeconds < 12, $"{mode}: {Master.Problem}");
         }
+        int next = Master.NextPlanTick;
+        Master.PlanSoon();
+        Check(Master.NextPlanTick == next && next > Find.TickManager.TicksGame + 4 * GenDate.TicksPerHour, $"after failures a big moment doesn't bring the next try forward: {next - Find.TickManager.TicksGame} ticks left");
         Check(Master.AiInCharge, "the last good plan still counts after a failure");
         AccessTools.Field(typeof(GameMaster), "coveredUntil").SetValue(Master, 0);
         Check(!Master.AiInCharge, "when it runs out, the stand-in takes over");
@@ -418,9 +421,9 @@ public class SelfTest(Game game) : GameComponent
         string gloom = Steps.BreaksFor(fresh[2]).OrderByDescending(name => name.StartsWith("Wander")).First();
 
         // Rules for whole events.
-        string Problems(string steps)
+        string Problems(string steps, params int[] others)
         {
-            var check = new Check(scan, Map) { At = "test" };
+            var check = new Check(scan, Map) { At = "test", Threats = [.. others.Select(hours => Find.TickManager.TicksGame + Steps.Hours(hours))] };
             Steps.CheckList(JsonNode.Parse(steps).AsArray(), check);
             return string.Join("; ", check.Errors);
         }
@@ -429,6 +432,18 @@ public class SelfTest(Game game) : GameComponent
         Check(Problems($$"""[{{Raid}},{"do":"delay","hours":100},{{Raid}}]""") == "", "after a long one it is fine: " + Problems($$"""[{{Raid}},{"do":"delay","hours":100},{{Raid}}]"""));
         Check(Problems($$"""[{"do":"chance","percent":50,"steps":[{{Raid}}],"otherwise":[{"do":"delay","hours":2},{{Raid}}]}]""") == "", "either one or the other is one threat");
         Check(Problems($$"""[{"do":"chance","percent":50,"steps":[{{Raid}}]},{"do":"delay","hours":2},{{Raid}}]""").Contains("too close"), "but the steps after them count it");
+        string Maybe(string steps, string otherwise = "") => $$"""{"do":"chance","percent":50,"steps":[{{steps}}],"otherwise":[{{otherwise}}]}""";
+        const string Wait = """{"do":"delay","hours":100}""", NoOtherwise = """{"do":"chance","percent":50,"steps":[{"do":"delay","hours":100}]}""";
+        Check(new[] { Maybe(Wait), Maybe(Wait, Maybe(Wait)), NoOtherwise }.All(chance => Problems($"[{Raid},{chance},{Raid}]").Contains("too close")), "a delay that may not happen doesn't keep big threats apart");
+        Check(Problems($"[{Raid},{Maybe(Wait, Wait)},{Raid}]") == "" && Problems($"[{Maybe(Wait)},{Raid},{Wait},{Raid}]") == "", "one that happens either way does");
+        Check(Problems($"[{Maybe(Wait + "," + Raid)},{Maybe(Wait)},{Raid}]").Contains("too close"), "two chances in a row can bring two big threats together");
+        Check(Problems($"[{NoOtherwise},{Raid}]", 5).Contains("too close") && Problems($"[{NoOtherwise},{Raid}]", 105).Contains("too close") && Problems($"[{NoOtherwise},{Raid}]", 200) == "", "after a chance, other big threats count for the earliest and the latest time");
+        int from = 0, to = 0;
+        Check(Steps.BigThreatTicks(Json.Array($"[{NoOtherwise},{Raid}]"), ref from, ref to).SequenceEqual([0, Steps.Hours(100)]), "and a planned one is kept in mind for both");
+        int tooEarly = GameMaster.FirstBigThreatTick - GenDate.TicksPerHour;
+        var young = new Check(scan, Map) { At = "test", Tick = tooEarly, Latest = tooEarly };
+        Steps.CheckList(Json.Array($"[{NoOtherwise},{Raid}]"), young);
+        Check(string.Join("; ", young.Errors).Contains("the first one may come"), "a delay that may not happen doesn't get past the first days");
         string Deal(string first, string last) => Problems($$"""[{"do":"letter","title":"Deal","text":"Pay?","choices":[{"label":"Yes","steps":[{{first}}]},{"label":"No","steps":[{{last}}]}]}]""");
         const string Pay = """{"do":"take_items","name":"steel","amount":5}""";
         Check(Deal(Pay, "") == "" && Deal("", Pay).Contains("last choice must be free"), "the last choice must be free");
@@ -439,6 +454,7 @@ public class SelfTest(Game game) : GameComponent
         string later = Catalog.Events.First(def => def.TargetAllowed(Map) && !scan.Has(def) && !Catalog.IsBigThreat(def)).defName;
         string Later(string before) => Problems($$"""[{{before}}{"do":"event","name":"{{later}}"}]""");
         Check(Later("").Contains("can happen now") && Later("""{"do":"delay","hours":30},""") == "" && Deal($$"""{"do":"event","name":"{{later}}"}""", "") == "", $"{later} is not possible now, but may be planned for later or in a choice: {Later("")} / {Later("""{"do":"delay","hours":30},""")}");
+        Check(Later(NoOtherwise + ",").Contains("can happen now"), "if it may come at once, it has to be possible now");
 
         var weak = JsonNode.Parse("""{"strength":0.5}""").AsObject();
         Check((Steps.Points(500, weak, 400), Steps.Points(500, weak), Steps.Points(300, weak, 400)) == (400, 250, 300), "a weak event still gets the least it needs, but never more than normal");
@@ -647,6 +663,45 @@ public class SelfTest(Game game) : GameComponent
         Say(Answer("[]", $",\"cancel\":[-7,{deal.id}]"));
         foreach (int _ in PlanRound()) yield return 0;
         Check(!plans.Any(item => item.id == -7) && deal.tick > Find.TickManager.TicksGame && plans.Remove(deal) && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
+
+        // Time goes on while Claude thinks. A plan is checked for the time it is accepted.
+        int gap = (int)(Set.DaysBetweenBigThreats * GenDate.TicksPerDay);
+        var lastBig = AccessTools.Field(typeof(StoryState), "lastThreatBigTick");
+        object realLastBig = lastBig.GetValue(Map.StoryState);
+        void StartTalk()
+        {
+            plans.Clear();
+            Master.PlanNow();
+            for (int i = 0; i < 6000 && talk.GetValue(Master) == null; i++) Find.TickManager.DoSingleTick();
+        }
+        void HalfADay() => Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 12 * GenDate.TicksPerHour);
+
+        Say(Answer($$"""[{"title":"Far enough","in_hours":30,"steps":[{{Raid}}]}]"""));
+        before = Asked;
+        AccessTools.Field(typeof(GameMaster), "failures").SetValue(Master, 1);
+        StartTalk();
+        lastBig.SetValue(Map.StoryState, Find.TickManager.TicksGame + 36 * GenDate.TicksPerHour - gap); // Six hours too close, if the answer came at once.
+        Master.PlanSoon();
+        HalfADay();
+        while (Master.Thinking) yield return 0;
+        Check(Asked == before + 1 && plans.Any(item => item.title == "Far enough" && item.tick == Find.TickManager.TicksGame + 30 * GenDate.TicksPerHour), "a big threat that is far enough away once the answer is here is fine: " + Master.Problem);
+        Check(Master.NextPlanTick <= Find.TickManager.TicksGame + GenDate.TicksPerDay / 4, "a big moment while Claude thinks is remembered, also when the try before failed");
+
+        // Here it was fine when the first answer came, but not any more once the correction has failed.
+        Say(Answer($$"""[{"title":"Second raid","in_hours":30,"steps":[{{Raid}}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));
+        Say(null, "crash");
+        before = Asked;
+        lastBig.SetValue(Map.StoryState, -1);
+        StartTalk();
+        int other = Find.TickManager.TicksGame + 36 * GenDate.TicksPerHour + gap;
+        plans.Add(new Planned { id = -8, title = "Other raid", tick = other, giveUpTick = other, steps = $"[{Raid}]" });
+        var corrected = AccessTools.Field(typeof(Conversation), "corrected");
+        while (talk.GetValue(Master) is { } running && !(bool)corrected.GetValue(running)) yield return 0;
+        HalfADay();
+        while (Master.Thinking) yield return 0;
+        Check(Asked == before + 2 && Master.Problem == "" && LastReport.Contains("unknown step") && !LastReport.Contains("too close to another") && !plans.Any(item => item.title == "Second raid"), "without a correction, the first answer is checked again for the time it is used: " + Master.Problem);
+        plans.Clear();
+        lastBig.SetValue(Map.StoryState, realLastBig);
 
         // Two letters, and enough for only one of them. No time passes from here on.
         var gold = ThingMaker.MakeThing(ThingDefOf.Gold);

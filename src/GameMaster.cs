@@ -199,6 +199,7 @@ public class GameMaster : GameComponent
     public void PlanSoon(int apart = MinTicksBetweenPlans)
     {
         if (talk != null) planAgainSoon = true; // The plan being made knows nothing of this moment.
+        if (failures > 0) return; // After a failure the next try has its own time.
         nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
     }
 
@@ -380,8 +381,8 @@ public class GameMaster : GameComponent
             // A mental break that waited two days goes back to the game's dice. Anything else simply happens, as the game wanted.
             if (!tooLong || roll.kind != "mental_break") Release(roll, Now);
         }
-        // Nothing waits a whole day for its decision. After a failure the next try has its own time.
-        if (inCharge && failures == 0 && !Thinking && held.Any(roll => Now - roll.since >= GenDate.TicksPerHour)) PlanSoon(MinTicksBeforeRollPlan);
+        // Nothing waits a whole day for its decision.
+        if (inCharge && !Thinking && held.Any(roll => Now - roll.since >= GenDate.TicksPerHour)) PlanSoon(MinTicksBeforeRollPlan);
         if (breakHeldSince.Count == 0) return;
         var people = Colony.People().ToDictionary(pawn => pawn.thingIDNumber);
         foreach (int id in breakHeldSince.Keys.ToList())
@@ -450,8 +451,8 @@ public class GameMaster : GameComponent
         if (map.StoryState.LastThreatBigTick >= 0) found.Add(map.StoryState.LastThreatBigTick);
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))
         {
-            int tick = item.tick;
-            found.AddRange(Steps.BigThreatTicks(Json.Array(item.steps), ref tick));
+            int tick = item.tick, latest = tick;
+            found.AddRange(Steps.BigThreatTicks(Json.Array(item.steps), ref tick, ref latest));
         }
         return found;
     }
