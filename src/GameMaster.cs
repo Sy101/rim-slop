@@ -72,12 +72,14 @@ public class LogLine : IExposable
     public int tick;
     public string text = "";
     public bool lasting; // Written by the mod itself: deaths, births, marriages. The AI can't remove these.
+    public bool problem; // Why there was no plan. Shown quieter than the story.
 
     public void ExposeData()
     {
         Scribe_Values.Look(ref tick, "tick");
         Scribe_Values.Look(ref text, "text", "");
         Scribe_Values.Look(ref lasting, "lasting");
+        Scribe_Values.Look(ref problem, "problem");
     }
 }
 
@@ -184,7 +186,7 @@ public class GameMaster : GameComponent
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
-        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing); return; }
+        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings."); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
         scan = new Scan();
@@ -201,7 +203,7 @@ public class GameMaster : GameComponent
         talk = new Conversation(this, done, Colony.Home);
     }
 
-    public static string LimitText => $"The limit is reached: {Settings.Current.CallsUsed} of {Settings.Current.callLimit} requests used in the last {Settings.Current.callPeriod.ToString().ToLowerInvariant()}.";
+    public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
     public void PlanNow() => nextPlanTick = Now;
 
@@ -219,7 +221,7 @@ public class GameMaster : GameComponent
         if (!limit) failures++;
         nextPlanTick = Now + (limit ? GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
         // At a daily or weekly limit this comes back every hour of the game, and would push everything else out of the list.
-        if (!limit || !atLimit) Decide(limit ? why : "No new plan. " + why);
+        if (!limit || !atLimit) Decide(limit ? why : "No new plan. " + why, problem: true);
         atLimit = limit;
     }
 
@@ -369,11 +371,11 @@ public class GameMaster : GameComponent
         if (roll == null) return;
         held.Remove(roll);
         string why = choice.Why == "" ? "" : ". " + choice.Why;
-        if (choice.Action == "drop") { Decide("Did not let this happen: " + roll.what + why); return; }
+        if (choice.Action == "drop") { Decide("Prevented: " + roll.what + why); return; }
         if (choice.Action == "change") roll.step = choice.Step.ToJsonString();
         int latest = roll.since + MaxHoldTicks;
         int when = choice.Action == "delay" ? Math.Min(Now + Steps.Hours(choice.Hours), Math.Max(Now, latest - GenDate.TicksPerHour)) : Now;
-        Decide((choice.Action switch { "delay" => "Later: ", "change" => $"Changed to {NewBreak(choice)}: ", _ => "Let it happen: " }) + roll.what + why);
+        Decide((choice.Action switch { "delay" => "Delayed: ", "change" => $"Changed to {NewBreak(choice)}: ", _ => "Allowed: " }) + roll.what + why);
         Release(roll, when);
     }
 
@@ -431,9 +433,9 @@ public class GameMaster : GameComponent
         chronicle.Add(new LogLine { tick = Now, text = Text.Clean(text, 120), lasting = true });
     }
 
-    public void Decide(string text)
+    public void Decide(string text, bool problem = false)
     {
-        decisions.Add(new LogLine { tick = Now, text = Text.ForPlayer(Text.Clean(text, 400)) });
+        decisions.Add(new LogLine { tick = Now, text = Text.ForPlayer(Text.Clean(text, 400)), problem = problem });
         if (decisions.Count > 200) decisions.RemoveAt(0);
     }
 

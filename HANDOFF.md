@@ -86,6 +86,8 @@ All C#, inside the mod, with no helper program:
 - When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
 ### Settings
+Three pages: **AI** (which one, how often), **Story** (how it feels) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
+
 - **AI service and model:** a list of models for each service, plus a free text field for others. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Request limit:** a number per real hour, day or week, counted back from now.
 - **Reasoning level (advanced):** `--effort`. Each level has its own time limit. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.

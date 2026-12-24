@@ -36,7 +36,7 @@ Open **Options > Mod options > Rim Slop** and pick an AI service:
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in |
 | Google AI plan | [Antigravity](https://antigravity.google), signed in. Run `agy` once in a terminal to do that |
 | Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. Then pick the model under **Model** |
-| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then choose **API key > Change > Paste** |
+| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then click **Paste from the clipboard** next to **API key** |
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
 
@@ -47,20 +47,22 @@ Using a plan starts that company's own program on your computer. Check that your
 1. Pick **Rim Slop** as the storyteller. In a running game, change it on the storyteller screen.
 2. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
 3. Some letters let you choose. The price is on the choice, and the last choice is always free.
-4. Click **Story** at the bottom of the screen to see what the AI decided and why, the story so far, and what is planned (hidden until you ask for spoilers). **Plan now** asks for a new plan.
+4. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
 
 If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
 
 ### Settings worth knowing
 
+The settings have three pages: **AI**, **Story** and **Advanced**.
+
 | Setting | Default | What it does |
 |---|---|---|
 | Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
-| Most requests | 20 per real hour | A plan usually takes one or two |
+| Request limit | 20 per real hour | A plan usually takes one or two |
 | Days between plans | 1 | Shorter reacts faster and costs more |
 | Harshness | Fair | How strong events may be and how often big threats come (below) |
 | Stand-in storyteller | Cassandra | Who takes over when the AI is away |
-| The AI also decides these | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
+| The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
 | Advanced | | Reasoning level, any other model name, and how much the AI is told |
 
@@ -84,11 +86,11 @@ The AI service gets a report on your colony: names, health, moods, factions and 
 
 | You see | Do this |
 |---|---|
-| "... was not found" | Install the program and sign in, or enter its location under advanced settings. It must be the real program, not a `.cmd` or `.ps1` script |
-| "The limit is reached" | Wait, or raise the request limit |
+| "... was not found" | Install the program and sign in, or enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
+| "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
-| Anything else | Read **Story > Decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log`, from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
+| Anything else | Read **Story > AI decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log`, from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
 
 Removing the mod from a running game is not tested. Back up the save and switch it to another storyteller first.
 

@@ -85,7 +85,11 @@ public class SelfTest(Game game) : GameComponent
 
     private static IEnumerable<int> Frames(int count)
     {
-        while (count-- > 0) yield return 0;
+        while (count-- > 0)
+        {
+            Messages.Clear(); // They would cover the screenshots, also the one about the last screenshot.
+            yield return 0;
+        }
     }
 
     // Moves time until the AI starts to think, then waits in real time until it is done.
@@ -357,20 +361,26 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story");
         foreach (int _ in Frames(20)) yield return 0;
+        foreach (bool shown in new[] { false, true })
+        {
+            MainTabWindow_Story.page = MainTabWindow_Story.Page.Plans;
+            MainTabWindow_Story.spoilers = shown;
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot(shown ? "story-spoilers" : "story-coming");
+            foreach (int _ in Frames(20)) yield return 0;
+        }
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         Find.MainTabsRoot.EscapeCurrentTab(false);
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        foreach (int _ in Frames(40)) yield return 0;
-        ScreenshotTaker.TakeNonSteamShot("settings");
-        foreach (int _ in Frames(20)) yield return 0;
-        float Height() => (float)AccessTools.Field(typeof(RimSlopMod), "height").GetValue(RimSlopMod.Instance);
-        float closed = Height();
-        AccessTools.Field(typeof(RimSlopMod), "advanced").SetValue(RimSlopMod.Instance, true);
-        foreach (int _ in Frames(5)) yield return 0;
-        AccessTools.Field(typeof(RimSlopMod), "scroll").SetValue(RimSlopMod.Instance, new UnityEngine.Vector2(0, 2000));
-        foreach (int _ in Frames(40)) yield return 0;
-        ScreenshotTaker.TakeNonSteamShot("settings-advanced");
-        Check(Height() > closed + 80, $"the settings window makes room for the advanced settings: {closed:0} to {Height():0}");
-        foreach (int _ in Frames(20)) yield return 0;
+        foreach (var page in Enum.GetValues<RimSlopMod.Page>())
+        {
+            RimSlopMod.Instance.page = page;
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot("settings-" + page.ToString().ToLowerInvariant());
+            Check(RimSlopMod.Instance.height is > 100 and <= 528, $"the {page} settings fit without scrolling: {RimSlopMod.Instance.height:0}"); // The room a page has in the game's settings window.
+            foreach (int _ in Frames(20)) yield return 0;
+        }
+        RimSlopMod.Instance.page = RimSlopMod.Page.AI;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
         foreach (int _ in EveryBlock()) yield return 0;
@@ -398,6 +408,16 @@ public class SelfTest(Game game) : GameComponent
         (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == asked && Master.Problem.Contains("no API key for OpenAI"), "without a key nothing is asked: " + Master.Problem);
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-no-key");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-no-key");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
         (Set.Key, Set.program) = (Secret, @"D:\npm\node.exe");
         Set.Write();
@@ -406,7 +426,6 @@ public class SelfTest(Game game) : GameComponent
         Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program, "service, model, key and a typed path are still there after a restart");
 
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        AccessTools.Field(typeof(RimSlopMod), "scroll").SetValue(RimSlopMod.Instance, UnityEngine.Vector2.zero);
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-openai");
         foreach (int _ in Frames(20)) yield return 0;
@@ -635,7 +654,9 @@ public class SelfTest(Game game) : GameComponent
         request.Disable();
         var travellers = CaravanMaker.MakeCaravan([PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer)], Faction.OfPlayer, Find.WorldGrid.Surface.GetClosestTile_NewTemp(Map.Tile), true);
         if (travellers.pather.StartPath(east.Tile, null)) Refused(Change("destroy", "Eastwatch"), "caravan is on its way", "one the player's caravan walks to stays too");
+        var traveller = travellers.PawnsListForReading[0];
         travellers.Destroy();
+        Find.WorldPawns.RemoveAndDiscardPawnViaGC(traveller); // Left alive without a caravan, the game sometimes fails on it.
         var wanted = Quest.MakeRaw();
         wanted.AddPart(new QuestPart_SpawnWorldObject { worldObject = east });
         Find.QuestManager.Add(wanted);
@@ -1075,9 +1096,11 @@ public class SelfTest(Game game) : GameComponent
         ScreenshotTaker.TakeNonSteamShot("custom-decisions");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.EscapeCurrentTab(false);
+        RimSlopMod.Instance.page = RimSlopMod.Page.Story;
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("custom-settings");
+        Check(RimSlopMod.Instance.height <= 528, $"with custom events on, the Story settings still fit: {RimSlopMod.Instance.height:0}");
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
         Set.customEvents = false;

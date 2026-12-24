@@ -92,7 +92,7 @@ public sealed class Conversation
     private void Send()
     {
         if (clock.Elapsed > 2.5 * timeout) { Problem = "Planning took too long."; return; }
-        if (missing != null) { Problem = missing; return; }
+        if (missing != null) { Problem = missing + " See the settings."; return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
         waiting = Task.Run(() => service.Program != null

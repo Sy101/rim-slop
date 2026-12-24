@@ -67,12 +67,13 @@ public class Settings : ModSettings
 
     // Why the chosen service can't be asked yet, or null.
     public string Missing =>
-        Service.Program != null ? ProgramPath == null ? $"{Service.Name} was not found. See the settings." : null
-        : !Service.Local ? Key == "" ? $"There is no API key for {Service.Name} yet. See the settings." : null
-        : !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ? "The local model has no valid address yet. See the settings."
-        : Model == "" ? "No local model is chosen yet. See the settings." : null;
+        Service.Program != null ? ProgramPath == null ? $"{Service.Name} was not found on this computer." : null
+        : !Service.Local ? Key == "" ? $"There is no API key for {Service.Name} yet." : null
+        : !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ? "The local model has no valid address yet."
+        : Model == "" ? "No local model is chosen yet." : null;
 
     public bool AtLimit => CallsUsed >= callLimit;
+    public string Usage => $"{CallsUsed} of {callLimit} requests used in the last {callPeriod.ToString().ToLowerInvariant()}.";
 
     // Calls in the last hour, day or week, counted back from now.
     public int CallsUsed
@@ -147,15 +148,20 @@ public class Settings : ModSettings
 public class RimSlopMod : Mod
 {
     public static RimSlopMod Instance { get; private set; }
+    internal enum Page { AI, Story, Advanced }
+
+    internal Page page;
+    internal float height; // Of the page's content.
+    private readonly List<TabRecord> tabs = [];
     private Vector2 scroll;
-    private float height = 760;
-    private bool advanced;
     private string limitText;
     private Task<List<string>> installed; // Being asked from the local server.
 
     public RimSlopMod(ModContentPack content) : base(content)
     {
         Instance = this;
+        foreach (var each in Enum.GetValues<Page>())
+            tabs.Add(new TabRecord(each.ToString(), () => { page = each; scroll = Vector2.zero; }, () => page == each));
         Settings.Current = GetSettings<Settings>();
         Rolls.PatchAll("Sy101.RimSlop");
         if (Rehearsal.On) Rehearsal.Watchdog();
@@ -166,13 +172,31 @@ public class RimSlopMod : Mod
 
     public override void DoSettingsWindowContents(Rect inRect)
     {
-        var settings = Settings.Current;
+        inRect.yMin += TabDrawer.TabHeight;
+        Widgets.DrawMenuSection(inRect);
+        TabDrawer.DrawTabs(inRect, tabs);
+        inRect = inRect.ContractedBy(12);
         var view = new Rect(0, 0, inRect.width - 20, height);
         Widgets.BeginScrollView(inRect, ref scroll, view);
         var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Otherwise it starts a second column, out of sight, whenever the content grows.
         list.Begin(view);
+        switch (page)
+        {
+            case Page.AI: AiPage(list, Settings.Current); break;
+            case Page.Story: StoryPage(list, Settings.Current); break;
+            case Page.Advanced: AdvancedPage(list, Settings.Current); break;
+        }
+        height = list.CurHeight;
+        list.End();
+        Widgets.EndScrollView();
+    }
 
+    // Which AI, and how often it may be asked.
+    private void AiPage(Listing_Standard list, Settings settings)
+    {
         list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, the stand-in storyteller runs the game and no AI is asked. What is already planned still happens.");
+        list.GapLine();
+
         Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
             {
                 if (each == settings.Service) return;
@@ -181,124 +205,145 @@ public class RimSlopMod : Mod
             },
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
         var service = settings.Service;
-        if (service.Program != null)
-        {
-            string program = settings.ProgramPath;
-            list.Label(program != null ? $"{service.Name} found: {program}" : $"{service.Name} was not found on this computer. Install it and sign in, or enter where it is under \"Show advanced settings\".");
-        }
-        else
-        {
-            if (service.Local)
-            {
-                settings.address = list.TextEntryLabeled("Address", settings.address).Trim();
-                list.Label("Ollama uses http://localhost:11434/v1, LM Studio http://localhost:1234/v1. Set the context length there to 32,000 tokens or more. Bigger models tell better stories, small ones make more mistakes.");
-            }
-            ApiKey(list, settings);
-        }
-        list.GapLine();
+        if (settings.Missing is { } missing) Warn(list, service.Program == null ? missing : $"{missing} Install it and sign in, or enter where it is under Advanced.");
+        else if (service.Program != null) Hint(list, $"{service.Name} was found on this computer.", settings.ProgramPath);
 
         if (service.Local)
         {
-            if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.model == "" ? "Choose" : settings.model, 0.6f, TextAnchor.MiddleLeft)) installed ??= WebAi.Models(settings.Address, settings.Key);
+            settings.address = Field(list, "Address", settings.address).Trim();
+            Hint(list, "Ollama: http://localhost:11434/v1    LM Studio: http://localhost:1234/v1\nSet the context length there to 32,000 tokens or more, or the AI misses part of the report.");
+            if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.model == "" ? "Choose" : settings.model, 0.6f, TextAnchor.MiddleLeft, null, "Bigger models tell better stories, small ones make more mistakes.")) installed ??= WebAi.Models(settings.Address, settings.Key);
             if (installed is { IsCompleted: true })
             {
                 var names = installed.Result.Where(name => Settings.ModelName.IsMatch(name)).ToList();
                 installed = null;
                 if (names.Count > 0) Find.WindowStack.Add(new FloatMenu(names.Select(name => new FloatMenuOption(name, () => settings.model = name)).ToList()));
-                else Messages.Message("No models were found at this address. Start Ollama or LM Studio and download a model there first.", MessageTypeDefOf.RejectInput, historical: false);
+                else Messages.Message("No models were found at this address. Start Ollama or LM Studio and download a model there first. If it needs an API key, enter that under Advanced.", MessageTypeDefOf.RejectInput, historical: false);
             }
         }
-        else Choose(list, "Model", ModelLabel(settings.model), service.Models.Select(each => each.id), ModelLabel, value => settings.model = value,
-            service.Id == "claude" ? "Haiku is fastest and uses the least of your plan, then Sonnet, then Opus. Fable is the most capable and uses the most. \"Newest\" moves on by itself when a new version comes out."
-            : "From small to large. Small models are faster and use less, large ones tell better stories. You can enter any other model under \"Show advanced settings\".");
-        CallLimit(list.GetRect(30), settings);
-        list.Gap(list.verticalSpacing);
-        settings.planDays = Mathf.Round(list.SliderLabeled($"In-game days between plans: {settings.planDays:0.#}", settings.planDays, 0.5f, 3, 0.6f, "Shorter means a story that reacts faster, and more calls.") * 2) / 2;
-        list.GapLine();
-
-        Choose(list, "How harsh the story may be", settings.harshness.ToString(), Enum.GetValues<Harshness>(), value => value.ToString(), value => settings.harshness = value,
-            "Limits how strong events may be and how often big threats may come. Your difficulty setting still counts too.");
-        list.Label($"Now: events up to {settings.MaxStrength:P0} of normal strength, big threats from day {settings.FirstBigThreatDay:0} and at least {settings.DaysBetweenBigThreats:0.#} days apart.");
-        Choose(list, "Stand-in storyteller", settings.StandIn.LabelCap, DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder),
-            def => def.LabelCap, def => settings.standIn = def.defName, "Takes over whenever the AI is not available.");
-        list.GapLine();
-
-        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
-        if (settings.customEvents)
+        else
         {
-            if (!service.Local) Choose(list, "Model that writes them", ModelLabel(settings.CustomModel), service.Models.Select(each => each.id), ModelLabel, value => settings.customModel = value,
-                "Writing code is harder than planning, so a stronger model gets there with fewer tries.");
-            list.Label("Each one takes several requests. During a rehearsal a second copy of the game runs in the background without a window: it needs memory, and your game may be a bit slower for a few minutes. Your game stops for a moment before each one, as when it saves. They are only written while less than half of the request limit is used.\n"
-                + "Just before such an event starts, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again. Switching this off also ends one that is going on.");
+            if (service.Program == null) ApiKey(list, settings);
+            Choose(list, "Model", ModelLabel(settings.model), service.Models.Select(each => each.id), ModelLabel, value => settings.model = value,
+                service.Id == "claude" ? "Haiku is fastest and uses the least of your plan, then Sonnet, then Opus. Fable is the most capable and uses the most. \"Newest\" moves on by itself when a new version comes out."
+                : "From small to large. Small models are faster and use less, large ones tell better stories. You can enter any other model under Advanced.");
         }
         list.GapLine();
 
-        list.Label("The AI also decides these. Unticked ones are left to the game's own dice.");
-        foreach (var (kind, label) in Rolls.Kinds)
+        var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, the stand-in storyteller takes over until requests are free again.");
+        Widgets.TextFieldNumeric(limit.LeftPart(0.35f), ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
+        if (Widgets.ButtonText(limit.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
+            Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
+        Hint(list, settings.Usage);
+    }
+
+    // How the story feels.
+    private static void StoryPage(Listing_Standard list, Settings settings)
+    {
+        Choose(list, "How harsh the story may be", settings.harshness.ToString(), Enum.GetValues<Harshness>(), value => value.ToString(), value => settings.harshness = value,
+            "Limits how strong events may be and how often big threats may come. Your difficulty setting still counts too.");
+        Hint(list, $"Events up to {settings.MaxStrength:P0} of normal strength. Big threats from day {settings.FirstBigThreatDay:0}, at least {settings.DaysBetweenBigThreats:0.#} days apart.");
+        settings.planDays = Mathf.Round(list.SliderLabeled($"In-game days between plans: {settings.planDays:0.#}", settings.planDays, 0.5f, 3, 0.6f, "Shorter means a story that reacts faster, and more requests.") * 2) / 2;
+        Choose(list, "Stand-in storyteller", settings.StandIn.LabelCap, DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder),
+            def => def.LabelCap, def => settings.standIn = def.defName, "Takes over whenever the AI is off or not available.");
+        list.GapLine();
+
+        list.Label("The AI also decides");
+        Hint(list, "What you untick is left to the game's own dice. A mental break can be held back for two days at most.");
+        const int Columns = 3;
+        Rect row = default;
+        for (int i = 0; i < Rolls.Kinds.Length; i++)
         {
-            bool on = !settings.leftToGame.Contains(kind);
-            bool before = on;
-            list.CheckboxLabeled(label, ref on, 12);
+            if (i % Columns == 0) row = list.GetRect(28);
+            var (kind, label) = Rolls.Kinds[i];
+            bool on = !settings.leftToGame.Contains(kind), before = on;
+            float width = row.width / Columns;
+            Widgets.CheckboxLabeled(new Rect(row.x + i % Columns * width, row.y, width - 24, row.height), label, ref on);
             if (on == before) continue;
             if (on) settings.leftToGame.Remove(kind);
             else settings.leftToGame.Add(kind);
         }
         list.GapLine();
 
-        list.CheckboxLabeled("Show advanced settings", ref advanced);
-        if (advanced)
-        {
-            Choose(list, "Reasoning level", Settings.Efforts.First(each => each.id == settings.effort).label, Settings.Efforts, each => each.label,
-                each => (settings.effort, settings.timeoutSeconds) = (each.id, each.seconds),
-                "How long the AI thinks before it answers. Higher can give better thought-out stories, but every plan takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
-            list.Label($"Now: an answer may take up to {settings.Timeout.TotalSeconds:0} seconds.");
-            settings.model = list.TextEntryLabeled("Exact model name, for one that is not in the list above", settings.model).Trim();
-            if (!service.Local && !Settings.ModelName.IsMatch(settings.model)) list.Label($"That can't be a model name, so {ModelLabel(service.DefaultModel)} is used.");
-            if (service.Program != null) settings.program = list.TextEntryLabeled($"{service.Name} location (empty = find it for me)", settings.program);
-            list.Gap();
-            list.Label("The most the AI is told about your colony. More detail gives it a better picture, but every plan costs more, and a local model needs a longer context length.");
-            settings.peopleListed = Slide(list, "People", settings.peopleListed, 5, 100, tooltip: "Colonists come first, then prisoners. The AI can still look up someone who is left out.");
-            settings.factionsListed = Slide(list, "Factions", settings.factionsListed, 5, 60);
-            settings.settlementsListed = Slide(list, "Settlements nearby", settings.settlementsListed, 3, 40, tooltip: "The nearest ones of other factions come first.");
-            settings.activeQuestsListed = Slide(list, "Active quests", settings.activeQuestsListed, 3, 40);
-            settings.recentDays = Slide(list, "Days of recent events", settings.recentDays, 3, 20, tooltip: "The AI keeps only a short summary of what is older.");
-            settings.eventsListed = Slide(list, "Events to choose from", settings.eventsListed, 50, 400, 10, "Mostly matters with many event mods. When not all fit, every plan gets a different mix.");
-            settings.questsListed = Slide(list, "New quests to choose from", settings.questsListed, 10, 200, 10);
-        }
-        height = list.CurHeight + 10;
-        list.End();
-        Widgets.EndScrollView();
+        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
+        if (!settings.customEvents) return;
+        var service = settings.Service;
+        if (!service.Local) Choose(list, "Model that writes them", ModelLabel(settings.CustomModel), service.Models.Select(each => each.id), ModelLabel, value => settings.customModel = value,
+            "Writing code is harder than planning, so a stronger model gets there with fewer tries.");
+        Hint(list, "Each one takes several requests, and is only written while less than half of the limit is used. A second copy of the game tests it in the background. That needs memory and may slow your game for a few minutes. Your game stops for a moment before each test, as when it saves.\n"
+            + "Just before the event, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again. Switching this off also ends one that is going on.");
+    }
+
+    // Only for players who want to tune it.
+    private static void AdvancedPage(Listing_Standard list, Settings settings)
+    {
+        var service = settings.Service;
+        Choose(list, "Reasoning level", Settings.Efforts.First(each => each.id == settings.effort).label, Settings.Efforts, each => each.label,
+            each => (settings.effort, settings.timeoutSeconds) = (each.id, each.seconds),
+            "How long the AI thinks before it answers. Higher can give better thought-out stories, but every plan takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
+        Hint(list, $"An answer may take up to {settings.Timeout.TotalSeconds:0} seconds.");
+        settings.model = Field(list, "Exact model name", settings.model, "For a model that is not in the list on the AI page.").Trim();
+        if (!service.Local && !Settings.ModelName.IsMatch(settings.model)) Warn(list, $"That can't be a model name, so {ModelLabel(service.DefaultModel)} is used.");
+        if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
+        if (service.Program != null && settings.Missing is { } missing) Warn(list, missing);
+        if (service.Local) ApiKey(list, settings);
+        list.GapLine();
+
+        list.Label("The most the AI is told about your colony");
+        Hint(list, "More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : "."));
+        settings.peopleListed = Slide(list, "People", settings.peopleListed, 5, 100, tooltip: "Colonists come first, then prisoners. The AI can still look up someone who is left out.");
+        settings.factionsListed = Slide(list, "Factions", settings.factionsListed, 5, 60);
+        settings.settlementsListed = Slide(list, "Settlements nearby", settings.settlementsListed, 3, 40, tooltip: "The nearest ones of other factions come first.");
+        settings.activeQuestsListed = Slide(list, "Active quests", settings.activeQuestsListed, 3, 40);
+        settings.recentDays = Slide(list, "Days of recent events", settings.recentDays, 3, 20, tooltip: "The AI keeps only a short summary of what is older.");
+        settings.eventsListed = Slide(list, "Events to choose from", settings.eventsListed, 50, 400, 10, "Mostly matters with many event mods. When not all fit, every plan gets a different mix.");
+        settings.questsListed = Slide(list, "New quests to choose from", settings.questsListed, 10, 200, 10);
     }
 
     // Pasted instead of typed, so the key is never on screen, for example in a stream.
     private static void ApiKey(Listing_Standard list, Settings settings)
     {
         string key = settings.Key;
-        string now = key == "" ? settings.Service.Local ? "none (usually not needed)" : "none yet" : key.Length > 12 ? "saved, ends in " + key[^4..] : "saved";
-        if (!list.ButtonTextLabeledPct($"API key: {now}", "Change", 0.6f, TextAnchor.MiddleLeft, null, "Kept as plain text in this mod's settings file on your computer, and only sent to this service. Don't share that file.")) return;
-        Find.WindowStack.Add(new FloatMenu(
-        [
-            new FloatMenuOption("Paste from the clipboard", () =>
-            {
-                string pasted = (GUIUtility.systemCopyBuffer ?? "").Trim();
-                if (pasted.Length is > 0 and <= 500 && pasted.All(c => c is > ' ' and <= '~')) settings.Key = pasted;
-                else Messages.Message("There is no API key on the clipboard. Copy it first.", MessageTypeDefOf.RejectInput, historical: false);
-            }),
-            new FloatMenuOption("Remove", () => settings.Key = ""),
-        ]));
+        string label = key == "" ? settings.Service.Local ? "API key (usually not needed)" : "API key" : key.Length > 12 ? $"API key: saved, ends in {key[^4..]}" : "API key: saved";
+        if (!list.ButtonTextLabeledPct(label, key == "" ? "Paste from the clipboard" : "Change", 0.6f, TextAnchor.MiddleLeft, null, "Kept as plain text in this mod's settings file on your computer, and only sent to this service. Don't share that file.")) return;
+        if (key == "") { Paste(); return; }
+        Find.WindowStack.Add(new FloatMenu([new FloatMenuOption("Paste from the clipboard", Paste), new FloatMenuOption("Remove", () => settings.Key = "")]));
+
+        void Paste()
+        {
+            string pasted = (GUIUtility.systemCopyBuffer ?? "").Trim();
+            if (pasted.Length is > 0 and <= 500 && pasted.All(c => c is > ' ' and <= '~')) settings.Key = pasted;
+            else Messages.Message("There is no API key on the clipboard. Copy it first.", MessageTypeDefOf.RejectInput, historical: false);
+        }
     }
 
-    private void CallLimit(Rect row, Settings settings)
+    // A quiet line that belongs to the setting above it.
+    private static void Hint(Listing_Standard list, string text, string tooltip = null) => Line(list, text, ColoredText.SubtleGrayColor, tooltip);
+
+    // Something the player has to do first.
+    private static void Warn(Listing_Standard list, string text) => Line(list, text, ColorLibrary.Yellow, null);
+
+    private static void Line(Listing_Standard list, string text, Color color, string tooltip)
     {
-        TooltipHandler.TipRegion(row, "A plan usually takes one or two requests. When the limit is reached, the stand-in storyteller takes over until requests are free again.");
-        Verse.Text.Anchor = TextAnchor.MiddleLeft;
-        Widgets.Label(row.LeftPart(0.6f), $"Most requests to the AI (used in the last {settings.callPeriod.ToString().ToLowerInvariant()}: {settings.CallsUsed})");
-        Verse.Text.Anchor = TextAnchor.UpperLeft;
-        var right = row.RightPart(0.4f);
-        Widgets.TextFieldNumeric(right.LeftPart(0.35f), ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
-        if (Widgets.ButtonText(right.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
-            Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
+        GUI.color = color;
+        list.Label(text, -1, tooltip == null ? (TipSignal?)null : tooltip); // Not as a TaggedString: the game would colour the times in it.
+        GUI.color = Color.white;
+        list.Gap(4);
     }
+
+    // A label with room for something on the right, in line with the buttons of the other settings.
+    private static Rect Row(Listing_Standard list, string label, string tooltip)
+    {
+        var row = list.GetRect(30);
+        list.Gap(list.verticalSpacing);
+        if (tooltip != null) TooltipHandler.TipRegion(row, tooltip);
+        Verse.Text.Anchor = TextAnchor.MiddleLeft;
+        Widgets.Label(row.LeftPart(0.6f), label);
+        Verse.Text.Anchor = TextAnchor.UpperLeft;
+        return row.RightPart(0.4f);
+    }
+
+    private static string Field(Listing_Standard list, string label, string now, string tooltip = null) => Widgets.TextField(Row(list, label, tooltip), now);
 
     private static string PeriodLabel(Period period) => $"per real {period.ToString().ToLowerInvariant()}";
 
