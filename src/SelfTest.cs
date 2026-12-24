@@ -515,6 +515,32 @@ public class SelfTest(Game game) : GameComponent
         int before = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == before + 2 && Master.Problem == "" && Master.Plans.Any(item => item.title == "Good part") && !Master.Plans.Any(item => item.title == "Bad part"), "without a correction the good part of a plan is used: " + Master.Problem);
+
+        // Two letters, and enough for only one of them. No time passes from here on.
+        var gold = ThingMaker.MakeThing(ThingDefOf.Gold);
+        gold.stackCount = 60;
+        GenPlace.TryPlaceThing(gold, Map.mapPawns.FreeColonistsSpawned.First().Position, Map, ThingPlaceMode.Near);
+        int Gold() => Colony.Stock(Map, ThingDefOf.Gold).Sum(thing => thing.stackCount);
+        int had = Gold();
+        foreach (string title in (string[])["First deal", "Second deal"])
+            Steps.RunList([JsonNode.Parse($$"""
+                {"do":"letter","title":"{{title}}","text":"Pay?","choices":[
+                    {"label":"Yes","steps":[{"do":"take_items","name":"Gold","amount":{{had - 20}}},{"do":"delay","hours":1},{"do":"take_items","name":"Gold","amount":10},{"do":"letter","title":"Thanks","text":"Done."}]},
+                    {"label":"No","steps":[]}]}
+                """)], new Scene(Master, Map, new Planned { title = title }));
+        var (first, second) = ((ChoiceLetter_Story)Letter("First deal"), (ChoiceLetter_Story)Letter("Second deal"));
+        var early = second.Choices.ToList(); // As if the window had been open all along.
+        Check(!early[0].disabled && !first.Choices.First().disabled, "each of two letters can be paid on its own");
+        first.Choices.First().action();
+        string after = Master.Plans.LastOrDefault(item => item.title == "First deal")?.steps ?? "";
+        Check(Gold() == 10 && after.Contains("Thanks") && !after.Contains("take_items"), $"the whole price is taken at once and only once: gold {had} to {Gold()}, still to come {after}");
+        Check(second.Choices.First().disabled, "what paid for the first letter can't pay for the second");
+        early[0].action();
+        Check(Gold() == 10 && Letter("Second deal") != null && !Master.Plans.Any(item => item.title == "Second deal") && Find.WindowStack.IsOpen<Dialog_NodeTreeWithFactionInfo>(), "an option that can't be paid any more gives nothing, and the letter opens again");
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        second.Choices.ElementAt(1).action();
+        Check(Letter("Second deal") == null && Gold() == 10 && Master.Log.Any(line => line.text.Contains("\"Second deal\" with: No")), "the free choice still works");
+        foreach (var thing in Colony.Stock(Map, ThingDefOf.Gold).ToList()) thing.Destroy();
     }
 
     // Makes the game's own code roll each kind for real.

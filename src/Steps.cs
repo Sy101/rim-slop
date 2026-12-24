@@ -442,6 +442,17 @@ public static class Steps
             costs.All(cost => map != null && Colony.Stock(map, cost.def).Sum(thing => thing.stackCount) >= cost.amount));
     }
 
+    // Takes the whole price at once, or two letters could be paid with the same silver. The steps left in the choice are free.
+    // False, and nothing is taken, if the colony can't pay any more.
+    public static bool Pay(JsonObject choice, Scene scene)
+    {
+        if (!Price(choice, scene.Map).canPay) return false;
+        var costs = Costs(choice).ToList();
+        foreach (var cost in costs) ((JsonArray)choice["steps"]).Remove(cost);
+        RunList(new JsonArray([.. costs]), scene);
+        return true;
+    }
+
     // ---- People ----
 
     private static bool CanFallIll(Pawn pawn) => pawn.IsColonist || pawn.IsPrisonerOfColony;
@@ -638,6 +649,8 @@ public class ChoiceLetter_Story : ChoiceLetter
 
     public void Pick(string label, JsonObject choice)
     {
+        // The prices were checked when the window opened. If that no longer holds, the player chooses again from what is still possible.
+        if (!Steps.Pay(choice, new Scene(GameMaster.Current, Colony.Home, new Planned { title = title }))) { OpenLetter(); return; }
         answered = true;
         Find.LetterStack.RemoveLetter(this);
         GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray);
