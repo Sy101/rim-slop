@@ -15,8 +15,11 @@ public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps, 
 public sealed record WeatherChoice(string Name, float Hours);
 public sealed record RollChoice(int Id, string Action, float Hours, JsonObject Step, string Why);
 
+public sealed record CustomIdea(string Title, float InDays, string Idea, string Why);
+
 public sealed class Plan
 {
+    public CustomIdea Custom;
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
     public readonly List<RollChoice> Rolls = [];
@@ -45,6 +48,7 @@ public sealed class Conversation
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
     private readonly string program = Claude.FindProgram(Settings.Current.program), model = Settings.Current.Model, effort = Settings.Current.effort;
+    private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
     private readonly TimeSpan timeout = TimeSpan.FromSeconds(Settings.Current.timeoutSeconds);
 
     public readonly int StartTick = Find.TickManager.TicksGame;
@@ -91,7 +95,7 @@ public sealed class Conversation
         if (program == null) { Problem = "Claude Code was not found. See the settings."; return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
-        waiting = Task.Run(() => Claude.Ask(program, model, effort, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token));
+        waiting = Task.Run(() => Claude.Ask(program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)
@@ -170,6 +174,12 @@ public sealed class Conversation
             var found = Colony.Match(Json.Str(entry, "name"), RimSlop.Rolls.PossibleWeather(map), out string hint);
             if (found != null) plan.Weather.Add(new WeatherChoice(found.defName, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 72)));
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
+        }
+
+        if (custom && answer["custom"] is JsonObject idea && Text.Clean(Json.Str(idea, "idea"), 1000, lines: true) is { Length: > 0 } what)
+        {
+            string title = Text.Clean(Json.Str(idea, "title"), 60);
+            plan.Custom = new CustomIdea(title == "" ? "Something new" : title, Math.Clamp(Json.Num(idea, "in_days") ?? 5, Workshop.MinDays, Workshop.MaxDays), what, Text.Clean(Json.Str(idea, "why"), 200));
         }
 
         foreach (var entry in Json.List(answer, "rolls").Take(30)) ReadRoll(entry, plan, errors);

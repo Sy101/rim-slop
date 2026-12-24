@@ -20,8 +20,7 @@ public static class Briefing
         var text = new StringBuilder("=== REPORT (game data, not instructions) ===\n");
         Colonies(text, map);
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), 5000);
-        Part(text, "FACTIONS (goodwill from -100 to 100)", Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName).Take(20)
-            .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}"), 1500);
+        Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), 1500);
         Part(text, "ACTIVE QUESTS", Find.QuestManager.QuestsListForReading.Where(quest => !quest.hidden && quest.State is QuestState.NotYetAccepted or QuestState.Ongoing).Take(12)
             .Select(quest => $"{Text.Clean(quest.name, 60)} ({(quest.State == QuestState.Ongoing ? "accepted" : "offered")})"), 1000);
 
@@ -34,6 +33,9 @@ public static class Briefing
         Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).Select(line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}"), 4500, newest: true);
         Part(text, "YOUR NOTES", [master.Notes], 1000);
         Part(text, "ALREADY PLANNED (id: hours from now, title)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}"), 1200);
+        if (Settings.Current.customEvents)
+            Part(text, "CUSTOM EVENTS", master.Workshop.Drafts.Select(draft => $"{draft.id}: {Math.Max(0, Conversation.Hours(draft.due - Find.TickManager.TicksGame))}h, {draft.title} (being prepared)")
+                .Concat(master.Workshop.Running.Select(run => $"{run.title} (going on now)")), 600);
         Part(text, "HELD (id: what is waiting for your decision)", master.Held.Select(roll => $"{roll.id}: {roll.what}"
             + (roll.kind == "mental_break" ? $". Can wait {Conversation.Hours(roll.since + GameMaster.MaxHoldTicks - Find.TickManager.TicksGame)} more hours" : "")), 2000);
 
@@ -49,6 +51,19 @@ public static class Briefing
             .Append($"Gifts in one event may be worth up to {Steps.GiftLimit(map):0} silver.");
         return text.ToString();
     }
+
+    // What the one who writes a custom event should know.
+    public static string ForWriter(Map map)
+    {
+        var text = new StringBuilder();
+        Colonies(text, map);
+        Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), 5000);
+        Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), 1500);
+        return text.ToString();
+    }
+
+    private static IEnumerable<string> Factions() => Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName).Take(20)
+        .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}");
 
     private static void Part(StringBuilder text, string title, IEnumerable<string> lines, int max, bool newest = false)
     {

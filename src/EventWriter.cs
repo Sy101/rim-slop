@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using RimWorld;
+using Verse;
+
+namespace RimSlop;
+
+// Has one custom event written: idea -> code -> compile and check -> rehearse in a hidden copy of the game. Mistakes go back to Claude until it works.
+public sealed class EventWriter
+{
+    private const int MaxLookups = 5, MaxFixes = 6;
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(400);
+
+    private readonly StringBuilder message = new();
+    private readonly CancellationTokenSource cancel = new();
+    private readonly string program = Claude.FindProgram(Settings.Current.program), model = Settings.Current.CustomModel, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
+    private readonly string title;
+    private Task<AiReply> asking;
+    private Task<Built> building;
+    private RehearsalRun rehearsal;
+    private int lookups, fixes, failures;
+    private Action next; // What to do once waitUntil is reached. Everything written so far is kept meanwhile.
+    private int waitUntil;
+    private string waitWhy;
+
+    public string Source { get; private set; } = "";
+    public bool Threat { get; private set; }
+    public string Problem { get; private set; }
+    public string Status => next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
+
+    public EventWriter(Draft draft, Map map)
+    {
+        title = draft.title;
+        message.Append($"=== IDEA ===\n{draft.title}: {draft.idea}\n").Append(Briefing.ForWriter(map)).Append("\n=== YOUR TURN ===\nLook things up or send the code.");
+        (next, waitWhy) = (Begin, "about to start");
+    }
+
+    // Without the memory for a rehearsal there is no point in writing anything.
+    private void Begin()
+    {
+        if (RehearsalRun.EnoughMemory(out string memory)) Send();
+        else Wait(memory, Begin);
+    }
+
+    private void Rehearse()
+    {
+        if (RehearsalRun.EnoughMemory(out string memory)) rehearsal = new RehearsalRun(Source, title);
+        else Wait(memory, Rehearse);
+    }
+
+    private void Wait(string why, Action then)
+    {
+        (next, waitWhy, waitUntil) = (then, why, Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
+        Log.Message($"[Rim Slop] The custom event \"{title}\" waits: {why}");
+    }
+
+    public void Cancel()
+    {
+        cancel.Cancel();
+        rehearsal?.Dispose();
+    }
+
+    // Called every frame. True when it is over: then Problem is set, or Source is ready to use.
+    public bool Poll()
+    {
+        if (Problem != null) return true;
+        try { return Step(); }
+        catch (Exception e)
+        {
+            Log.Warning("[Rim Slop] Preparing a custom event failed. " + e);
+            Cancel();
+            Problem = "something went wrong while preparing it";
+            return true;
+        }
+    }
+
+    private bool Step()
+    {
+        if (next != null)
+        {
+            if (Find.TickManager.TicksGame < waitUntil) return false;
+            var now = next;
+            next = null;
+            now();
+        }
+        else if (asking is { IsCompleted: true })
+        {
+            var reply = asking.Result;
+            asking = null;
+            if (reply.Answer != null) { failures = 0; Handle(reply.Answer); }
+            else if (++failures > 2) Problem = reply.Error;
+            else Wait(reply.Error, Send); // Perhaps only the internet was gone for a moment.
+        }
+        else if (building is { IsCompleted: true })
+        {
+            var built = building.Result;
+            building = null;
+            var problems = built.Type == null ? built.Problems : EventBuilder.Missing(built);
+            if (built.Broken != null) Problem = built.Broken;
+            else if (problems.Count > 0) SendBack("DOES NOT WORK YET", problems);
+            else Rehearse();
+        }
+        else if (rehearsal != null && rehearsal.Poll())
+        {
+            var done = rehearsal;
+            rehearsal = null;
+            done.Dispose();
+            if (done.Broken != null) Problem = done.Broken;
+            else if (done.Problems.Count > 0) SendBack("PROBLEMS IN THE REHEARSAL", done.Problems);
+            else
+            {
+                Threat = done.Threat;
+                return true;
+            }
+        }
+        return Problem != null;
+    }
+
+    private void Send()
+    {
+        if (program == null) { Problem = "Claude Code was not found"; return; }
+        // The other half is for planning the days, which can't wait.
+        if (Settings.Current.CallsUsed * 2 >= Settings.Current.callLimit || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
+        string text = message.ToString();
+        asking = Task.Run(() => Claude.Ask(program, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token));
+    }
+
+    private void Handle(JsonObject answer)
+    {
+        string code = Json.Str(answer, "code").Trim();
+        var wanted = (answer["look_up"] as JsonArray ?? []).OfType<JsonValue>().Select(value => value.TryGetValue(out string text) ? text : "").Where(text => text != "").Take(10).ToList();
+        if (code == "" && wanted.Count > 0 && lookups++ < MaxLookups)
+        {
+            message.Append("\n\n=== YOU LOOKED UP ===\n").Append(string.Join("\n", wanted.Select(query => EventReference.Look(query))));
+            Send();
+        }
+        else if (code == "") Problem = "Claude sent no code";
+        else
+        {
+            Source = Regex.Replace(code, @"^```\w*\s*|\s*```$|^using [\w.]+;\s*$", "", RegexOptions.Multiline).Trim();
+            building = EventBuilder.Build(Source);
+        }
+    }
+
+    private void SendBack(string what, List<string> problems)
+    {
+        Log.Message($"[Rim Slop] Custom event \"{title}\": {what.ToLowerInvariant()}: {string.Join(" | ", problems.Take(6))}");
+        if (fixes++ >= MaxFixes) { Problem = "it never got through the checks"; return; }
+        message.Append("\n\n=== YOUR CODE ===\n").Append(Source).Append($"\n\n=== {what} ===\n- ").Append(string.Join("\n- ", problems.Take(20)));
+        // Most mistakes are about something that this version of the game calls differently, so show that right away.
+        var types = problems.SelectMany(problem => Regex.Matches(problem, @"'(\w+)[.'(]").Select(match => match.Groups[1].Value)).Distinct().Where(name => Allowed.GameTypes.Any(full => full.EndsWith("." + name))).Take(3).ToList();
+        if (types.Count > 0) message.Append("\n\n=== WHAT THE GAME OFFERS ===\n").Append(string.Join("\n", types.Select(name => EventReference.Look(name))));
+        message.Append("\n\nSend the whole class again with this fixed.");
+        Send();
+    }
+}

@@ -75,6 +75,7 @@ public static class Steps
         ["breakdown"] = new((step, _) => step.Remove("name"), RunBreakdown),
         ["delay"] = new((step, check) => Range(step, check, "hours", 0.5f, 240, 6), (_, _) => Outcome.Done), // Handled by RunList.
         ["chance"] = new(CheckChance, (_, _) => Outcome.Done), // Handled by RunList.
+        ["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => scene.Master.Workshop.Begin(step, scene)), // Only the workshop makes these.
     };
 
     // ---- Lists ----
@@ -176,6 +177,8 @@ public static class Steps
         if (text != null) SendLetter(title, text, LetterDefOf.NegativeEvent);
     }
 
+    public static bool IsCustom(Planned item) => Json.Array(item.steps) is [JsonObject step, ..] && Json.Str(step, "do") == "custom";
+
     public static int Hours(float hours) => (int)(hours * GenDate.TicksPerHour);
 
     // When these steps would bring big threats, not counting what depends on a choice of the player.
@@ -187,6 +190,7 @@ public static class Steps
             string kind = Json.Str(step, "do");
             if (kind == "delay") tick += Hours(Json.Num(step, "hours") ?? 6);
             if (kind == "event" && DefDatabase<IncidentDef>.GetNamedSilentFail(Json.Str(step, "name")) is { } def && Catalog.IsBigThreat(def)) found.Add(tick);
+            if (kind == "custom" && Json.Bool(step, "threat")) found.Add(tick);
             if (kind != "chance") continue;
             int end = tick;
             foreach (string inner in (string[])["steps", "otherwise"])

@@ -93,6 +93,24 @@ Decided: the AI writes events as data, not code. A recipe is a list of steps mad
 
 Tested outside the game on a made-up colony: linking steps by ID gave 2 of 6 valid recipes, nesting them inside choices gave 4 of 6. The checker caught every bad one.
 
+### Custom events written as code (experimental, off by default)
+Recipes only combine what we built. For the long run the AI may also invent an event of its own, which is real C# code. Made at least 3 days ahead, so there is time to test it:
+
+1. **Idea:** a plan may contain `custom`: title, in_days (3 to 15) and the idea in words.
+2. **Writing** (`EventWriter.cs`): a second talk, with its own rules and model. Claude looks up what the game offers (`EventReference.cs` reads it from the running game, because models remember older versions) and sends one class, `Event : StoryEvent`.
+3. **Check** (`compiler/`, `Allowed.cs`): compiled with Roslyn in memory. The reference tables of the finished library may only name what is on the allow list: no files, network, processes, reflection or threads. This is the part that protects the computer, so read a type's members before adding it.
+4. **Rehearsal** (`Rehearsal.cs`): a hidden second copy of the game (`-headless`) loads a copy of the colony with the same mods, runs the event, saves and loads in the middle, tries every answer to the first question and looks for new errors, too many enemies or gifts, direct kills and slowdowns.
+5. **Fixing:** problems go back to Claude, six times at most. Only what passes is put on the calendar (`Workshop.cs`).
+
+- Approved code is stored in the player's config folder and the save only holds its fingerprint. So a save from someone else can't bring code, and on another computer the event is dropped.
+- The event keeps nothing but texts in `Memory`, so its class never gets into a save.
+- When it happens, the game is saved first ("Before a custom event"), a loop that never ends is stopped, and an error ends the event.
+- They may only use half of the request limit, the rest is for planning. After each one, made or given up, the next idea waits a week.
+- Nobody plays in the hidden copy, so what depends on the player (rescuing, capturing) is not rehearsed, only the answers to letters are.
+- The hidden copy loads "autostart" by itself, which needs dev mode in its own Prefs. In a small colony it was ready after 10 s and used 1 GB instead of 2.
+- `LongEventHandler` waits until the window is drawn, so never use it for something that must also work while the screen is locked. The hidden copy never draws, so it empties the text, otherwise the first autosave would block it forever.
+- Not proven: big modded colonies, where the copy needs more memory and time, and mods that write outside the save data folder.
+
 ### Harness
 A small loop of our own. The AI answers each round with either lookups (a colonist, a faction, an event search) or a finished plan. The mod answers lookups from the live game and sends back checker errors. Limit the rounds.
 
@@ -119,6 +137,7 @@ Steps 1 to 6 are done.
 4. **Real game master:** add memory and the lookup loop, plan about a day ahead and re-plan after big moments.
 5. **Recipes:** start with a few building blocks and the checker.
 6. **Full control:** take over the game's own random rolls, one kind at a time.
+   Custom events written as code came on top of this, see above.
 7. **More freedom:** extra AI services and a personality.
 
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
@@ -126,9 +145,12 @@ Rules to keep: the AI only chooses from events that can fire now, and the mod ha
 Tests:
 - `dotnet run --project tests`: a few seconds, without the game.
 - `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
+- `./test.ps1 -Custom`: a few minutes. Custom events from idea to event, with a real rehearsal in a hidden second copy.
+- `./test.ps1 -Live -Idea "..." -Model opus -MaxCalls 12`: the real Claude Code writes one custom event. The talk and the code end up in `%TEMP%\rimslop-test-custom\live`. Uses the plan.
 - `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
 
 ## Before publishing
+- **Compiler:** the mod folder needs `mod/Compiler` (about 10 MB, `dotnet build compiler -c Release`). Roslyn is MIT licensed, so add its licence text.
 - **Claude:** Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) don't let third-party developers offer Claude login or route requests through users' plans without approval. Starting the player's own unmodified Claude Code is a grey area, so ask Anthropic first. Never read or store login tokens.
 - **ChatGPT:** OpenAI has a [plan sign-in for open-source and local apps](https://developers.openai.com/siwc/token-sharing-open-source). Exact eligibility is unconfirmed.
 - **API key:** offer it as the safe option.

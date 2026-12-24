@@ -40,6 +40,8 @@ public class Settings : ModSettings
     public Harshness harshness = Harshness.Fair;
     public string standIn = "Cassandra";
     public string program = "";
+    public bool customEvents;
+    public string customModel = "opus";
     public List<string> leftToGame = [];
     private List<string> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
 
@@ -50,6 +52,7 @@ public class Settings : ModSettings
     public StorytellerDef StandIn => DefDatabase<StorytellerDef>.GetNamedSilentFail(standIn) ?? StorytellerDefOf.Cassandra;
 
     public string Model => ModelName.IsMatch(model) ? model : "sonnet"; // The player may still be typing it.
+    public string CustomModel => ModelName.IsMatch(customModel) ? customModel : "opus";
     public bool AtLimit => CallsUsed >= callLimit;
 
     // Calls in the last hour, day or week, counted back from now.
@@ -85,6 +88,8 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref harshness, "harshness", Harshness.Fair);
         Scribe_Values.Look(ref standIn, "standIn", "Cassandra");
         Scribe_Values.Look(ref program, "program", "");
+        Scribe_Values.Look(ref customEvents, "customEvents");
+        Scribe_Values.Look(ref customModel, "customModel", "opus");
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
         Scribe_Collections.Look(ref callTimes, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
@@ -95,6 +100,7 @@ public class Settings : ModSettings
         timeoutSeconds = Mathf.Clamp(timeoutSeconds, 5, 600);
         planDays = Mathf.Clamp(planDays, 0.5f, 3);
         model = Model;
+        customModel = CustomModel;
         if (!Efforts.Any(each => each.id == effort)) effort = "low";
     }
 }
@@ -112,6 +118,8 @@ public class RimSlopMod : Mod
         Instance = this;
         Settings.Current = GetSettings<Settings>();
         Rolls.PatchAll("Sy101.RimSlop");
+        if (Rehearsal.On) Rehearsal.Watchdog();
+        else System.Threading.Tasks.Task.Run(RehearsalRun.DeleteOld);
     }
 
     public override string SettingsCategory() => "Rim Slop";
@@ -141,6 +149,16 @@ public class RimSlopMod : Mod
         list.Label($"Now: events up to {settings.MaxStrength:P0} of normal strength, big threats from day {settings.FirstBigThreatDay:0} and at least {settings.DaysBetweenBigThreats:0.#} days apart.");
         Choose(list, "Stand-in storyteller", settings.StandIn.LabelCap, DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder),
             def => def.LabelCap, def => settings.standIn = def.defName, "Takes over whenever Claude is not available.");
+        list.GapLine();
+
+        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "Now and then the AI invents an event of its own, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
+        if (settings.customEvents)
+        {
+            Choose(list, "Claude model that writes them", ModelLabel(settings.customModel), Settings.Models.Select(each => each.id), ModelLabel, value => settings.customModel = value,
+                "Writing code is harder than planning, so a stronger model gets there with fewer tries.");
+            list.Label("Each one takes several requests. During a rehearsal a second copy of the game runs in the background without a window: it needs memory, and your game may be a bit slower for a few minutes. Your game stops for a moment before each one, as when it saves. They are only written while less than half of the request limit is used.\n"
+                + "Just before such an event starts, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again. Switching this off also ends one that is going on.");
+        }
         list.GapLine();
 
         list.Label("The AI also decides these. Unticked ones are left to the game's own dice.");
