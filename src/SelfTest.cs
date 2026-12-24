@@ -631,16 +631,16 @@ public partial class SelfTest(Game game) : GameComponent
         int Steel() => Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount) + Map.listerThings.ThingsInGroup(ThingRequestGroup.ActiveTransporter).OfType<IThingHolder>().Sum(pod => ThingOwnerUtility.GetAllThingsRecursively(pod).Where(thing => thing.def == ThingDefOf.Steel).Sum(thing => thing.stackCount));
         int steelBefore = Steel();
         InVain("Late but fine", Comes + """,{"do":"items","name":"Steel","amount":5}""");
-        Check(Steel() == steelBefore + 5 && Told("Late but fine") == 0, $"a step that waited in vain doesn't cancel the gift after it, and then there is no excuse: steel {steelBefore} to {Steel()}, told {Told("Late but fine")}");
-        InVain("Only words", $"{Comes},{Bye}");
-        Check(Letter("Goodbye") != null && Told("Only words") == 1, $"nor a letter after it, but that alone is not what was promised: told {Told("Only words")}");
-        InVain("Bad luck", Comes + $$""",{"do":"chance","percent":99,"steps":[{{Bye}}],"otherwise":[{{Bye}}]},{"do":"delay","hours":1}""");
+        Check(Steel() == steelBefore + 5 && Told("Late but fine") == 1, $"a step that waited in vain doesn't cancel the gift after it, and the player hears what is missing: steel {steelBefore} to {Steel()}, told {Told("Late but fine")}");
+        InVain("Only words", Comes + $$""",{{Bye}},{"do":"goodwill","name":"{{friend.Name}}","amount":1}""");
+        Check(Letter("Goodbye") != null && Told("Only words") == 1, $"nor a letter after it, and some goodwill doesn't replace what was promised: told {Told("Only words")}");
+        InVain("Bad luck", Comes + $$""",{"do":"chance","percent":0,"steps":[{{Breaks}}],"otherwise":[{{Bye}}]}""");
         InVain("Lucky", Comes + $$""",{"do":"chance","percent":99,"steps":[{{Breaks}}],"otherwise":[{{Breaks}}]}""");
         Check((Told("Bad luck"), Told("Lucky")) == (1, 1), $"the excuse is told once, also after a chance: {Told("Bad luck")}, {Told("Lucky")}");
         InVain("Two waits", $"{Comes},{Comes}");
         var patient = Master.Plans.FirstOrDefault(item => item.title == "Two waits");
         Check(patient != null && Json.Array(patient.steps).Count == 1 && patient.giveUpTick > Find.TickManager.TicksGame + GenDate.TicksPerHour && Told("Two waits") == 0, "the step after it gets its own time to wait: " + patient?.steps);
-        ((List<Planned>)Master.Plans).RemoveAll(item => item.title is "Two waits" or "Bad luck");
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Two waits");
         IncidentWorker_Picky.Needs = 0;
 
         // The world map. Two factions of our own, because every test world is different. South keeps the one settlement it starts with.
@@ -779,6 +779,7 @@ public partial class SelfTest(Game game) : GameComponent
         if (ModsConfig.BiotechActive)
         {
             var gene = fresh[1].genes.AddGene(DefDatabase<GeneDef>.GetNamed("DiseaseFree"), true);
+            Refused(Sick("HeartAttack"), "not someone in the colony who can get that illness", "genes protect too");
             Infect("HeartAttack");
             Check(!Has(1, "HeartAttack"), "and genes protect from a heart attack");
             fresh[1].genes.RemoveGene(gene);
@@ -1044,6 +1045,9 @@ public partial class SelfTest(Game game) : GameComponent
             Check(!giver.Value.TryApply(one) && !Master.Held.Any(roll => roll.kind == "illness"), "a heart attack that genes prevent is not held");
             one.genes.RemoveGene(gene);
         }
+        var bionic = one.health.AddHediff(HediffDef.Named("BionicHeart"), one.RaceProps.body.AllParts.First(part => part.def.defName == "Heart"));
+        Check(!giver.Value.TryApply(one) && !Master.Held.Any(roll => roll.kind == "illness"), "nor one that a bionic heart prevents");
+        one.health.RemoveHediff(bionic);
         Check(!giver.Value.TryApply(one) && !one.health.hediffSet.HasHediff(giver.Key), "the heart attack waits");
         var building = (Building)GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("Battery") is var battery && battery.HasComp(typeof(CompBreakdownable)) ? battery
             : DefDatabase<ThingDef>.AllDefs.First(def => def.HasComp(typeof(CompBreakdownable)) && def.size.Area == 1 && !def.MadeFromStuff)), CellFinder.RandomClosewalkCellNear(one.Position, Map, 8), Map);

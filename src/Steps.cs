@@ -182,7 +182,7 @@ public static partial class Steps
                     scene.Master.PlanRest(scene.Item, left, Hours(1), retry: true);
                     return;
                 }
-                string what = $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim();
+                string what = kind == "custom" ? "it" : $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim(); // The name of a custom event is only a fingerprint.
                 outcome = scene.Fail($"the right moment for {what} never came, so it was skipped");
                 scene.Item.giveUpTick = Find.TickManager.TicksGame + GenDate.TicksPerDay / 2; // The steps after it may wait for their own moment.
                 if (left.Count == 0) scene.Item.why = ""; // It never happened.
@@ -193,16 +193,16 @@ public static partial class Steps
         }
     }
 
-    // The reason is for the choice as a whole, so it would be wrong next to something that did come of it. As long as a later step
-    // can still bring something, that step keeps it ready. Otherwise the player hears it now.
+    // The reason is for all events of the choice together, so it would be wrong if one of them still came, and a repeat if told for each.
+    // As long as another one may come, that one keeps it ready. Otherwise the player hears it now.
     private static void Excuse(string title, string whyNot, List<JsonObject> left)
     {
         if (whyNot == "") return;
-        if (left.Find(step => !DoNothing([step], orTalk: true)) is { } next) next["if_not"] = whyNot;
+        if (left.Find(step => WhyNotOf([step]) != null) is { } next) next["if_not"] = whyNot;
         else SendLetter(title, whyNot, LetterDefOf.NegativeEvent);
     }
 
-    private const string WhyNot = "What was agreed never came. Something must have happened on the way, and nobody out there can say what.";
+    private const string WhyNot = "Not everything that was agreed came. Something must have happened on the way, and nobody out there can say what.";
 
     // What was promised can't happen. The player hears the reason the AI thought of for this case, as part of the story.
     public static void TellWhyNot(string title, IEnumerable<JsonObject> steps)
@@ -279,10 +279,9 @@ public static partial class Steps
         return changed;
     }
 
-    // Only a price, waiting, or chances of nothing. With orTalk also letters that ask nothing.
-    public static bool DoNothing(IEnumerable<JsonObject> steps, bool orTalk = false) =>
-        steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step), orTalk))
-            || (orTalk && kind == "letter" && step["choices"] is not JsonArray)));
+    // Only a price, waiting, or chances of nothing.
+    public static bool DoNothing(IEnumerable<JsonObject> steps) =>
+        steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step)))));
 
     // With the same capitals, so that "the sun rose" is not about Rose.
     public static bool Names(string text, Pawn pawn) => Text.Mentions(text, "#" + pawn.thingIDNumber) || Text.Mentions(text, Text.Clean(pawn.LabelShort, 30));
@@ -573,7 +572,8 @@ public static partial class Steps
 
     // Medicine, genes, an illness they already have and the setting for healthy babies can protect them, as from the game's own diseases.
     private static bool CanCatch(Pawn pawn, HediffDef illness) => pawn.health.immunity.DiseaseContractChanceFactor(illness) > 0
-        && !(pawn.ageTracker.CurLifeStage == LifeStageDefOf.HumanlikeBaby && Find.Storyteller.difficulty.babiesAreHealthy);
+        && !(pawn.ageTracker.CurLifeStage == LifeStageDefOf.HumanlikeBaby && Find.Storyteller.difficulty.babiesAreHealthy)
+        && (!Catalog.IllnessGivers.TryGetValue(illness, out var giver) || ((giver.allowOnLodgers || !pawn.IsQuestLodger()) && pawn.genes?.HediffGiversCanGive(illness) != false));
 
     private static void CheckIllness(JsonObject step, Check check)
     {
@@ -581,7 +581,6 @@ public static partial class Steps
         CheckPerson(step, check, pawn => CanFallIll(pawn) && (illness == null || !check.Soon || CanCatch(pawn, illness)), "someone in the colony who can get that illness");
     }
 
-    // What the game gives at random has its own rules on top, for example for guests and genes.
     private static bool MakeIll(Pawn pawn, HediffDef illness) => CanCatch(pawn, illness)
         && (Catalog.IllnessGivers.TryGetValue(illness, out var giver) ? giver.TryApply(pawn) : HediffGiverUtility.TryApply(pawn, illness, Catalog.Illnesses.TryGetValue(illness)));
 

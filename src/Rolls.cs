@@ -245,9 +245,12 @@ public static class Rolls
     [HarmonyPatch(typeof(HediffGiverUtility), nameof(HediffGiverUtility.TryApply))]
     private static class IllnessHook
     {
-        private static bool Prefix(Pawn pawn, HediffDef hediff, ref bool __result)
+        private static bool Prefix(Pawn pawn, HediffDef hediff, IEnumerable<BodyPartDef> partsToAffect, ref bool __result)
         {
             if (IllnessRoll.Rolling is not { } giver || !Colony.IsOurs(pawn) || !Catalog.IllnessGivers.TryGetValue(hediff, out var random) || random != giver) return true;
+            // With a bionic heart, for example, nothing would come of it.
+            var body = pawn.health.hediffSet;
+            if (partsToAffect != null && !body.GetNotMissingParts().Any(part => partsToAffect.Contains(part.def) && !body.HasHediff(hediff, part) && !body.PartOrAnyAncestorHasDirectlyAddedParts(part))) return true;
             if (!HoldPerson("illness", pawn, () =>
             {
                 var step = Who(pawn);
