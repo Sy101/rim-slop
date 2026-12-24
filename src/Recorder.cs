@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using HarmonyLib;
 using RimWorld;
+using RimWorld.Planet;
 using Verse;
 
 namespace RimSlop;
@@ -92,13 +95,44 @@ public static class Recorder
     {
         private static void Postfix(TaleDef def, object[] args)
         {
-            if (def != TaleDefOf.Marriage && def != TaleDefOf.GaveBirth) return;
+            if (def != TaleDefOf.Marriage && def != TaleDefOf.GaveBirth && def != TaleDefOf.SoldPrisoner) return;
             Safely(master =>
             {
-                var people = (args ?? []).OfType<Pawn>().Select(Colony.Tag).ToList();
+                if (def == TaleDefOf.SoldPrisoner)
+                {
+                    if (args is [_, Pawn sold, ..]) Gone(master, sold, "sold"); // After the one who sold them.
+                    return;
+                }
+                var pawns = (args ?? []).OfType<Pawn>().ToList();
+                if (def == TaleDefOf.GaveBirth && pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true }) return; // Animals and guests give birth too.
+                var people = pawns.Select(Colony.Tag).ToList();
                 if (people.Count > 0) master.Milestone(def == TaleDefOf.Marriage ? string.Join(" and ", people) + " got married" : people[0] + " had a child");
             });
         }
+    }
+
+    // Banished, released, or sent to another faction in a pod. Those who are sold leave a tale.
+    [HarmonyPatch]
+    private static class LeavingHook
+    {
+        private static IEnumerable<MethodBase> TargetMethods() =>
+        [
+            AccessTools.Method(typeof(PawnBanishUtility), nameof(PawnBanishUtility.Banish), [typeof(Pawn), typeof(PlanetTile), typeof(bool)]),
+            AccessTools.Method(typeof(GenGuest), "GuestRelease"),
+            AccessTools.Method(typeof(FactionGiftUtility), "GiveGiftInternal"),
+        ];
+
+        // A colonist who is let out of prison, or a slave who was one before, stays.
+        private static void Postfix(Thing __0) => Safely(master =>
+        {
+            if (__0 is Pawn { RaceProps.Humanlike: true, Dead: false, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
+        });
+    }
+
+    private static void Gone(GameMaster master, Pawn pawn, string how)
+    {
+        master.Record($"{Colony.Tag(pawn)} was {how}"); // The game sends no letter about it.
+        master.Forget(pawn);
     }
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>

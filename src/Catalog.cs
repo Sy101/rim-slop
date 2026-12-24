@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using HarmonyLib;
 using RimWorld;
 using Verse;
 
@@ -49,7 +50,8 @@ public static class Catalog
 
     private static List<IncidentDef> FindEvents()
     {
-        var kept = StartedBy(Ours).ToHashSet(); // Endings and one-time story quests: our storyteller already runs these.
+        // Endings, one-time story quests and the last rescue: our storyteller already runs these. Allies come by themselves too, but the AI may still send them.
+        var kept = StartedBy(Ours).Where(def => def.Worker is not IncidentWorker_RaidFriendly).ToHashSet();
         var usedByOthers = DefDatabase<StorytellerDef>.AllDefs.Where(def => def != Ours).SelectMany(StartedBy).ToHashSet();
         return DefDatabase<IncidentDef>.AllDefs.Where(def =>
         {
@@ -72,6 +74,15 @@ public static class Catalog
             .Select(field => (IncidentDef)field.GetValue(comp))).Where(incident => incident != null);
 
     public static bool IsBigThreat(IncidentDef def) => def.category == IncidentCategoryDefOf.ThreatBig;
+
+    // While the ship starts up, the game sends raids of its own, and no storyteller adds other big threats to them.
+    public static bool ShipSiege(Map map) => map.IncidentTargetTags().Contains(IncidentTargetTagDefOf.Map_RaidBeacon);
+
+    public static int SiegeEnd(Map map) => map.listerThings.ThingsOfDef(ThingDefOf.Ship_Reactor).Select(reactor => reactor.TryGetComp<CompHibernatable>())
+        .Where(ship => ship?.State == HibernatableStateDefOf.Starting).Select(ship => (int)AccessTools.Field(typeof(CompHibernatable), "endStartupTick").GetValue(ship)).DefaultIfEmpty().Max();
+
+    // Never pile a big threat on top of a fight that is still going on, or on that siege.
+    public static bool NoBigThreatNow(IIncidentTarget target) => target is Map map && (map.dangerWatcher.DangerRating == StoryDanger.High || ShipSiege(map));
 
     public static string Describe(Def def)
     {

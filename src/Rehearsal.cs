@@ -254,6 +254,10 @@ public static class Rehearsal
     private static IEnumerable<int> Script()
     {
         Stage("before");
+        DebugSettings.enableStoryteller = false; // Raids and allies that come by themselves would count as the event's.
+        // Nor may the man in black, who comes through the queue. Also out of the def, because every load builds the storyteller anew.
+        Find.Storyteller.storytellerComps.RemoveAll(comp => comp is StorytellerComp_Triggered);
+        Find.Storyteller.def.comps.RemoveAll(comp => comp is StorytellerCompProperties_Triggered);
         string source = File.ReadAllText(InFolder("event.cs")), code = EventBuilder.Fingerprint(source), title = File.ReadAllText(InFolder("title.txt"));
         var built = EventBuilder.Build(source).Result;
         Problems.UnionWith(built.Problems);

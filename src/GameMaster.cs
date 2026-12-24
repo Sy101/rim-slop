@@ -315,7 +315,7 @@ public class GameMaster : GameComponent
         (rest.why, rest.promised) = (why, item.promised);
     }
 
-    // Someone died or was taken. Withdraws what was planned about them.
+    // Someone died, was taken or had to leave. Withdraws what was planned about them.
     public void Forget(Pawn gone)
     {
         if (talk != null) goneMeanwhile.Add(gone);
@@ -468,7 +468,15 @@ public class GameMaster : GameComponent
     public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)
     {
         var found = new List<(Rare, int)>();
-        found.AddRange(Find.Maps.Where(other => other == map || other.IsPlayerHome).Select(other => other.StoryState.LastThreatBigTick).Where(tick => tick >= 0).Select(tick => (Rare.BigThreat, tick)));
+        var maps = Find.Maps.Where(other => other == map || other.IsPlayerHome).ToList();
+        found.AddRange(maps.Select(other => other.StoryState.LastThreatBigTick).Where(tick => tick >= 0).Select(tick => (Rare.BigThreat, tick)));
+        foreach (var other in maps.Where(Catalog.ShipSiege))
+        {
+            // Nothing fits in before the ship is ready. The game doesn't count the raids of that time itself.
+            int end = Math.Max(Now, Catalog.SiegeEnd(other));
+            for (int tick = Now; tick < end; tick += GenDate.TicksPerDay) found.Add((Rare.BigThreat, tick));
+            found.Add((Rare.BigThreat, end));
+        }
         if (lastSettlementTick >= 0) found.Add((Rare.Settlement, lastSettlementTick));
         if (workshop.LastThreatTick >= 0) found.Add((Rare.BigThreat, workshop.LastThreatTick));
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))

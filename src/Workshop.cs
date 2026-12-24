@@ -145,7 +145,7 @@ public class Workshop : IExposable
     {
         string code = Json.Str(step, "name");
         if (!Settings.Current.customEvents) return scene.Fail("custom events are switched off");
-        if (Json.Bool(step, "threat") && scene.Map.dangerWatcher.DangerRating == StoryDanger.High) return Outcome.Later;
+        if (Json.Bool(step, "threat") && Catalog.NoBigThreatNow(scene.Map)) return Outcome.Later;
         if (GameDataSaveLoader.SavingIsTemporarilyDisabled) return Outcome.Later;
         var built = EventBuilder.Approved(code);
         if (built == null) return scene.Fail("this computer has not tested it, so it is not started");

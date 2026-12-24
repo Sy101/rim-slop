@@ -32,7 +32,7 @@ public static class Colony
 
     public static List<Pawn> People() =>
         PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_Colonists
-            .Concat(Find.Maps.SelectMany(map => map.mapPawns.PrisonersOfColony)).Where(pawn => pawn.RaceProps.Humanlike).Distinct().ToList();
+            .Concat(Find.Maps.SelectMany(map => map.mapPawns.PrisonersOfColony).Where(pawn => !pawn.guest.Released)).Where(pawn => pawn.RaceProps.Humanlike).Distinct().ToList();
 
     // Whose dice we take over: our own colonists, slaves and prisoners.
     public static bool IsOurs(Pawn pawn) =>
