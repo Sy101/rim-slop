@@ -318,7 +318,7 @@ public partial class SelfTest(Game game) : GameComponent
             return raids;
         }
         int calm = Raids();
-        var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), Map.Center, Map, WipeMode.Vanish);
+        var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), new IntVec3(10, 0, 10), Map, WipeMode.Vanish);
         reactor.SetFaction(Faction.OfPlayer);
         reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
         int siege = Raids();
@@ -633,7 +633,7 @@ public partial class SelfTest(Game game) : GameComponent
         var category = picky.category;
         picky.category = IncidentCategoryDefOf.ThreatBig;
         IncidentWorker_Picky.Fired.Clear();
-        var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), Map.Center, Map, WipeMode.Vanish);
+        var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), new IntVec3(10, 0, 10), Map, WipeMode.Vanish);
         reactor.SetFaction(Faction.OfPlayer);
         reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
         RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""");
@@ -972,7 +972,10 @@ public partial class SelfTest(Game game) : GameComponent
         int friendless = Help();
         var ally = kinds.Keys.First(faction => faction.def.CanEverBeNonHostile && faction.def.humanlikeFaction && !faction.temporary && faction.HostileTo(enemy));
         SetTie(ally, FactionRelationKind.Ally);
+        var fine = ally.def.allowedArrivalTemperatureRange;
+        ally.def.allowedArrivalTemperatureRange = new FloatRange(-300, 300); // The random map can be a very hot or cold one.
         int helped = Help();
+        ally.def.allowedArrivalTemperatureRange = fine;
         arrivals[IncidentDefOf.RaidFriendly] = Find.TickManager.TicksGame - GenDate.TicksPerDay;
         int again = Help();
         arrivals.Remove(IncidentDefOf.RaidFriendly);

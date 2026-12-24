@@ -98,8 +98,12 @@ public static class Recorder
             if (def != TaleDefOf.Marriage && def != TaleDefOf.GaveBirth && def != TaleDefOf.SoldPrisoner) return;
             Safely(master =>
             {
+                if (def == TaleDefOf.SoldPrisoner)
+                {
+                    if (args is [_, Pawn sold, ..]) master.Forget(sold); // After the one who sold them.
+                    return;
+                }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
-                if (def == TaleDefOf.SoldPrisoner) { master.Forget(pawns[1]); return; } // After the one who sold them.
                 if (def == TaleDefOf.GaveBirth && pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true }) return; // Animals and guests give birth too.
                 var people = pawns.Select(Colony.Tag).ToList();
                 if (people.Count > 0) master.Milestone(def == TaleDefOf.Marriage ? string.Join(" and ", people) + " got married" : people[0] + " had a child");
