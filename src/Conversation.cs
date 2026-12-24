@@ -41,14 +41,13 @@ public sealed class Conversation
     private Task<AiReply> waiting;
     private int lookupRounds;
     private bool corrected;
-    private Plan partial; // What was fine in the first answer, in case the correction never comes.
+    private JsonObject firstAnswer; // What is fine in it counts if the correction never comes. Read only then, because time goes on meanwhile.
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
     private readonly Service service = Settings.Current.Service;
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.Model, effort = Settings.Current.effort;
     private readonly TimeSpan timeout = Settings.Current.Timeout;
 
-    public readonly int StartTick = Find.TickManager.TicksGame;
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
     public bool HitLimit { get; private set; }
@@ -78,10 +77,10 @@ public sealed class Conversation
             Log.Warning("[Rim Slop] Could not use the AI's answer. " + e);
             Problem = "The AI's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
-        if (Problem != null && partial != null)
+        if (Problem != null && firstAnswer != null)
         {
             Log.Message("[Rim Slop] No correction, so only the good parts of the plan are used: " + Problem);
-            (Problem, HitLimit, Result) = (null, false, partial);
+            (Problem, HitLimit, Result) = (null, false, Read(firstAnswer, [], replaceBroken: true));
         }
         return Problem != null || Result != null;
     }
@@ -117,7 +116,7 @@ public sealed class Conversation
         if (errors.Count > 0 && !corrected)
         {
             corrected = true;
-            partial = Read(answer, [], replaceBroken: true);
+            firstAnswer = answer;
             message.Append("\n\n=== YOUR PLAN ===\n").Append(answer.ToJsonString()).Append("\n\n=== MISTAKES ===\n- ").Append(string.Join("\n- ", errors.Take(15)))
                 .Append("\n\nSend the whole plan again with these fixed. This is the last chance: events that are still wrong are replaced by an ordinary one.");
             Send();
@@ -127,7 +126,7 @@ public sealed class Conversation
         Result = plan;
     }
 
-    // Takes over what is right and lists what is wrong. Never trusts a type, a name or a number.
+    // Takes over what is right and lists what is wrong. Never trusts a type, a name or a number. Checks for now, so the plan has to be accepted at once.
     private Plan Read(JsonObject answer, List<string> errors, bool replaceBroken)
     {
         var plan = new Plan
@@ -137,7 +136,8 @@ public sealed class Conversation
             ChronicleAdd = Text.Clean(Json.Str(answer, "chronicle_add"), 400),
             ChronicleRewrite = Text.Clean(Json.Str(answer, "chronicle_rewrite"), 2000, lines: true),
             CondensedUntil = condensedUntil,
-            Cancel = (answer["cancel"] as JsonArray ?? []).Select(node => node is JsonValue v && v.TryGetValue(out int id) ? id : -1).ToHashSet(),
+            Cancel = (answer["cancel"] as JsonArray ?? []).Select(node => node is JsonValue v && v.TryGetValue(out int id) ? id : -1)
+                .Where(id => !master.Plans.Any(item => item.id == id && item.promised)).ToHashSet(),
         };
 
         float horizon = Horizon;
@@ -150,7 +150,8 @@ public sealed class Conversation
             if (title == "") title = "Event";
             var check = new Check(scan, map) { At = $"event {++number} \"{title}\"" };
             float hours = Json.Num(item, "in_hours") ?? 0;
-            (check.StartTick, check.Tick, check.Threats) = (StartTick, StartTick + Steps.Hours(hours), [.. threats]);
+            int tick = check.StartTick + Steps.Hours(hours), latest = tick;
+            (check.Tick, check.Latest, check.Threats) = (tick, latest, threats);
             if (waiting + plan.Events.Count >= MaxWaiting) check.Fail($"too many events are already waiting, at most {MaxWaiting}. Cancel some or leave this out");
             if (hours < 0 || hours > horizon) check.Fail($"in_hours must be from 0 to {horizon:0}");
             var steps = (item["steps"] as JsonArray)?.DeepClone() as JsonArray;
@@ -159,7 +160,7 @@ public sealed class Conversation
             if (check.Errors.Count == 0)
             {
                 plan.Events.Add(new PlannedEvent(title, hours, steps, Text.Clean(Json.Str(item, "why"), 200)));
-                threats = check.Threats;
+                threats.AddRange(Steps.BigThreatTicks(steps, ref tick, ref latest));
                 continue;
             }
             errors.AddRange(check.Errors);
