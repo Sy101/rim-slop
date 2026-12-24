@@ -442,9 +442,9 @@ public partial class SelfTest(Game game) : GameComponent
         }
         var standing = PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_OfPlayerFaction.Where(pawn => pawn.RaceProps.Humanlike && !pawn.Downed).ToList();
         foreach (var pawn in standing.Skip(1)) pawn.health.AddHediff(HediffDefOf.Anesthetic);
-        bool early = Rescue();
+        bool tooSoon = Rescue();
         standing[0].health.AddHediff(HediffDefOf.Anesthetic);
-        Check(!early && Rescue(), $"the man in black is on his way once all {standing.Count} are down");
+        Check(!tooSoon && Rescue(), $"the man in black is on his way once all {standing.Count} are down");
         foreach (int _ in Ticks(240)) yield return 0;
         Check(!Rescue() && Map.mapPawns.FreeColonistsSpawned.Any(pawn => pawn.kindDef.defName == "StrangerInBlack" && !pawn.Downed), "and he arrives");
     }
