@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using HarmonyLib;
 using RimWorld;
+using RimWorld.Planet;
 using Verse;
 using Verse.AI;
 
@@ -179,7 +180,8 @@ public class SelfTest(Game game) : GameComponent
         Check(!RollBreak(three) && !three.InMentalState && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "a mental break is held for the AI");
         Check(!RollBreak(three) && Master.Held.Count == 1, "rolling again does not add a second one");
         string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
-            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick;
+            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick;
+        Master.lastSettlementTick = 123;
         string before = Snapshot();
         GameDataSaveLoader.SaveGame("rimslop");
         GameDataSaveLoader.LoadGame("rimslop");
@@ -428,10 +430,11 @@ public class SelfTest(Game game) : GameComponent
         int Listed(string part) => everyone.Count(pawn => part.Contains($"#{pawn.thingIDNumber}:"));
         string some = PeoplePart(2), full100 = PeoplePart(100);
         Check(Listed(some) == 2 && some.Contains($"(and {everyone.Count - 2} more") && Listed(full100) == everyone.Count && !full100.Contains("(and "), $"the report lists as many people as the player wants, and counts the rest: {Listed(some)} and {Listed(full100)} of {everyone.Count}");
-        (Set.peopleListed, Set.recentDays) = (9999, 12);
+        (Set.peopleListed, Set.recentDays, Set.settlementsListed) = (9999, 12, 9999);
         Set.Write();
         var saved = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
-        Check((saved.peopleListed, saved.recentDays) == (100, 12), $"these settings are saved, and a number that is too high is lowered: {saved.peopleListed}, {saved.recentDays}");
+        Check((saved.peopleListed, saved.recentDays, saved.settlementsListed) == (100, 12, 40), $"these settings are saved, and a number that is too high is lowered: {saved.peopleListed}, {saved.recentDays}, {saved.settlementsListed}");
+        Set.settlementsListed = 10;
         // Fewer recent days make many lines old at once.
         Set.recentDays = 3;
         var log = (List<LogLine>)AccessTools.Field(typeof(GameMaster), "log").GetValue(Master);
@@ -513,6 +516,84 @@ public class SelfTest(Game game) : GameComponent
         Check(Letter("Broken deal") != null, "nor is it silent when the event breaks");
         IncidentWorker_Picky.Needs = 0;
 
+        // The world map. Two factions of our own, because every test world is different. South keeps the one settlement it starts with.
+        Faction Fresh(string def)
+        {
+            FactionGenerator.CreateFactionAndAddToManager(FactionDef.Named(def));
+            return Find.FactionManager.AllFactionsListForReading.Last();
+        }
+        var (north, south, pirates) = (Fresh("OutlanderCivil"), Fresh("OutlanderCivil"), Fresh("Pirate"));
+        (north.Name, south.Name, pirates.Name) = ("Northern Pact", "Southern League", "Red Knives");
+        north.TryAffectGoodwillWith(south, -north.GoodwillWith(south), canSendMessage: false, canSendHostilityLetter: false);
+        Settlement Build(string name)
+        {
+            TileFinder.TryFindNewSiteTile(out var tile, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
+            var built = SettleUtility.AddNewHome(tile, north);
+            built.Name = name;
+            return built;
+        }
+        var (east, old) = (Build("Eastwatch"), Build("Oldbridge"));
+        var last = Find.WorldObjects.Settlements.First(place => place.Faction == south);
+        last.Name = "Lonely Hill";
+        string World(string fields) => $$"""{{{fields}},"title":"Far away","text":"News from the road."}""";
+        string Change(string action, string name, string owner = "") => World($"\"do\":\"settlement\",\"action\":\"{action}\",\"name\":\"{name}\",\"faction\":\"{owner}\"");
+        string Relate(string one, string other, string to = "hostile") => World($"\"do\":\"relations\",\"name\":\"{one}\",\"faction\":\"{other}\",\"to\":\"{to}\"");
+        string Camp(string name, string kind) => World($"\"do\":\"camp\",\"name\":\"{name}\",\"kind\":\"{kind}\",\"hours\":100");
+        void Refused(string step, string because, string what)
+        {
+            string problems = Problems($"[{step}]");
+            Check(problems.Contains(because), $"{what}: {problems}");
+        }
+        Refused(Change("destroy", "Lonely Hill"), "last one", "the last settlement of a faction is safe");
+        Refused(Change("destroy", "East Wach Hill"), "Did you mean: Eastwatch", "an unknown settlement gives suggestions");
+        Refused(Change("take", "Eastwatch", "Northern Pact"), "already belongs", "a settlement can't be taken by its owner");
+        Refused(Relate("Red Knives", "Northern Pact", "ally"), "nothing can change", "a permanent enemy stays one");
+        Refused(Relate("Northern Pact", Faction.OfPlayer.Name), "goodwill", "relations are not about the player");
+        Refused(Relate("Northern Pact", "Northern Pact"), "two different", "a faction has no relation with itself");
+        Refused(Relate("Northern Pact", "Southern League", "neutral"), "already are neutral", "nothing to change is a mistake");
+        Refused(Relate("Nothern Crowd", "Southern League"), "Northern Pact", "an unknown faction gives suggestions");
+        Refused("""{"do":"relations","name":"Northern Pact","faction":"Southern League","to":7},{"do":"settlement","action":["x"]},{"do":"camp","name":"Red Knives","kind":"castle"}""", "kind must be", "wrong kinds of values are mistakes, not crashes");
+        if (Find.FactionManager.AllFactionsVisible.FirstOrDefault(faction => faction.def.layerWhitelist?.Count > 0) is { } orbital)
+            Refused(Change("found", "", orbital.Name), "on the ground", "who lives in orbit builds nothing on the ground");
+        // What the player would lose something by.
+        var deal = east.GetComponent<TradeRequestComp>();
+        deal.expiration = Find.TickManager.TicksGame + 1000;
+        Refused(Change("destroy", "Eastwatch"), "waiting for goods", "a settlement that waits for goods stays");
+        deal.Disable();
+        var wanted = Quest.MakeRaw();
+        wanted.AddPart(new QuestPart_SpawnWorldObject { worldObject = east });
+        Find.QuestManager.Add(wanted);
+        Refused(Change("take", "Eastwatch", "Southern League"), "a quest needs it", "so does one that a quest needs");
+        Find.QuestManager.Remove(wanted);
+        var pods = (TravellingTransporters)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.TravellingTransporters);
+        (pods.Tile, pods.destinationTile) = (Map.Tile, east.Tile);
+        pods.SetFaction(Faction.OfPlayer);
+        Find.WorldObjects.Add(pods);
+        Refused(Change("destroy", "Eastwatch"), "transport pods", "and one that pods are flying to");
+        pods.Destroy();
+        var crowd = Enumerable.Range(1, 12).Select(i => Build("Crowd " + i)).ToList();
+        Refused(Change("found", "", "Southern League"), "enough settlements", "a crowded neighbourhood gets no more settlements");
+        foreach (var place in crowd) place.Destroy();
+        string Two(int hours) => Problems($$"""[{{Change("destroy", "Eastwatch")}},{"do":"delay","hours":{{hours}}},{{Change("take", "Oldbridge", "Southern League")}}]""");
+        Check(Two(5).Contains("too close to another settlement change") && Two(73) == "", $"settlement changes keep their distance: {Two(5)} / {Two(73)}");
+        string chosen = $$"""[{"do":"delay","hours":1},{{Change("destroy", "Eastwatch")}},{"do":"letter","title":"Help?","text":"Well?","choices":[{"label":"Yes","steps":[{{Change("take", "Oldbridge", "Southern League")}}]},{"label":"No","steps":[]}]}]""";
+        int start = 0;
+        var planned = Steps.RareTicks(Json.Array(chosen), ref start);
+        Check(Problems(chosen) == "" && planned.SequenceEqual([(Rare.Settlement, GenDate.TicksPerHour)]), $"what the player chooses is exempt, and only what comes anyway counts as planned: {string.Join(", ", planned)} {Problems(chosen)}");
+        Check(Problems($$"""[{{Relate("Northern Pact", "Southern League")}},{"do":"delay","hours":60},{{Relate("Northern Pact", "Southern League", "neutral")}}]""") == "", "a war and a later peace fit in one event");
+        var campDeal = JsonNode.Parse($$"""{"do":"letter","title":"Tip","text":"Pay?","choices":[{"label":"Yes","steps":[{{Pay}},{{Camp("Red Knives", "bandit camp")}}]},{"label":"No","steps":[]}]}""").AsObject();
+        Check(Excuse(Checked(campDeal)) != "", "a paid tip about a camp has a reason ready too");
+        void RunWorld(string step) => Steps.RunList(Json.Array($"[{step}]"), new Scene(Master, Map, new Planned { title = "World" }));
+        RunWorld(Change("destroy", "Lonely Hill"));
+        Check(!last.Destroyed && Letter("Far away") == null && Master.Decisions[^1].text.Contains("last one") && Master.lastSettlementTick < Find.TickManager.TicksGame, "the same is asked again when it happens, and then there is no letter: " + Master.Decisions[^1].text);
+        bool Links(string title, WorldObject place) => place != null && Letter(title) is { } letter && letter.lookTargets.PrimaryTarget.WorldObject == place;
+        float Tiles(WorldObject place) => Find.WorldGrid.ApproxDistanceInTiles(Map.Tile, place.Tile);
+        string Titled(string step, string title) => step.Replace("Far away", title);
+        Site CampOf(Faction owner) => Find.WorldObjects.Sites.FirstOrDefault(site => site.Faction == owner);
+        bool Stays(Site site) => site != null && site.GetComponent<TimeoutComp>().TicksLeft is > 0 and <= 100 * GenDate.TicksPerHour && Tiles(site) is >= 7 and <= 28;
+        var known = Find.WorldObjects.Settlements.ToHashSet();
+        Settlement Founded() => Find.WorldObjects.Settlements.FirstOrDefault(place => !known.Contains(place) && place.Tile != old.Tile);
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -533,6 +614,13 @@ public class SelfTest(Game game) : GameComponent
             ("""{"do":"event","name":"FarmAnimalsWanderIn","title":"Block animals","text":"They look lost."}""", () => Letter("Block animals") is ChoiceLetter letter
                 && letter.Text.Resolve() is var words && words.StartsWith("They look lost.") && words.Length > 20 && !words.Contains("BASETEXT")),
             ("""{"do":"event","name":"ShipChunkDrop","title":"Block chunk","text":"Something burns up."}""", () => Letter("Block chunk") is ChoiceLetter { Text: var words } && words.Resolve() == "Something burns up."),
+            (Titled(Relate("northern pact", "Southern League"), "Block war"), () => north.RelationKindWith(south) == FactionRelationKind.Hostile && south.RelationKindWith(north) == FactionRelationKind.Hostile && Letter("Block war")?.relatedFaction == north),
+            (Titled(Relate("Southern League", "Northern Pact", "ally"), "Block alliance"), () => north.RelationKindWith(south) == FactionRelationKind.Ally && south.RelationKindWith(north) == FactionRelationKind.Ally && Letter("Block alliance") != null),
+            (Titled(Change("destroy", "Eastwatch"), "Block ruins"), () => east.Destroyed && Find.WorldObjects.DestroyedSettlementAt(east.Tile) is { } ruins && ruins.Faction == north && Links("Block ruins", ruins)),
+            (Titled(Change("take", "Oldbridge", "Southern League"), "Block taken"), () => Find.WorldObjects.SettlementAt(old.Tile) is { Name: "Oldbridge" } taken && taken != old && taken.Faction == south && !Find.WorldObjects.AnyDestroyedSettlementAt(old.Tile) && Links("Block taken", taken)),
+            (Titled(Change("found", "", "Southern League"), "Block founded"), () => Founded() is { } built && built.Faction == south && Tiles(built) is >= 7 and <= 28 && Links("Block founded", built)),
+            (Titled(Camp("Red Knives", "bandit camp"), "Block bandits"), () => Stays(CampOf(pirates)) && CampOf(pirates).ActualThreatPoints > 0 && Links("Block bandits", CampOf(pirates))),
+            (Titled(Camp("Northern Pact", "work site"), "Block work site"), () => Stays(CampOf(north)) && Links("Block work site", CampOf(north))),
             // The weakest raid there is must still bring someone.
             ("""{"do":"event","name":"RaidEnemy","strength":0.3,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
         ];
@@ -550,6 +638,20 @@ public class SelfTest(Game game) : GameComponent
             Check(check.Errors.Count == 0 && (worked == null ? !trouble.Contains("broke and") : trouble == "" && !waits && worked()), $"building block {kind}{(waits ? " (waits for a better moment)" : "")} {trouble}");
             yield return 0;
         }
+        // What the AI then reads about the world.
+        RunWorld(Camp("Southern League", "outpost"));
+        Refused(Camp("Red Knives", "outpost"), "3 camps", "a fourth camp is too many");
+        string world = Briefing.Write(Master, scan, Map, out _);
+        string PartOf(string title) => world.Split("\n--- " + title)[1].Split("\n--- ")[0];
+        Check(PartOf("SETTLEMENTS NEARBY").Contains("Oldbridge: ") && !world.Contains("Eastwatch: ") && PartOf("CAMPS AND").Contains("bandit camp: ") && PartOf("CAMPS AND").Contains("Red Knives, gone in 100 hours"), "the report shows settlements and camps nearby: " + PartOf("SETTLEMENTS NEARBY") + PartOf("CAMPS AND"));
+        Check(PartOf("FACTIONS AMONG").Contains("Northern Pact and Southern League: allies") && PartOf("FACTIONS AMONG").Contains("Red Knives with everyone"), "and how factions stand with each other:" + PartOf("FACTIONS AMONG"));
+        Check(world.Contains("The next settlement change may come 72 hours from now"), "and when the next settlement change is allowed: " + world.Split('\n')[^1]);
+        string league = Briefing.Lookup(JsonNode.Parse("""{"kind":"faction","query":"southern league"}""").AsObject(), Master, scan);
+        Check(league.Contains("Oldbridge: ") && league.Contains("Allies: Northern Pact") && league.Contains("Red Knives"), "a lookup tells the same about one faction: " + league);
+        Set.settlementsListed = 1;
+        world = Briefing.Write(Master, scan, Map, out _);
+        Set.settlementsListed = 10;
+        Check(PartOf("SETTLEMENTS NEARBY").Contains(" more, use a lookup)") && PartOf("SETTLEMENTS NEARBY").Trim().Split('\n').Length == 3, "and lists as many settlements as the player wants");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
 

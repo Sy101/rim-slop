@@ -41,7 +41,7 @@ public class Settings : ModSettings
     public string standIn = "Cassandra";
     public string program = "";
     // The most the report to Claude lists.
-    public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60;
+    public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
     private List<string> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
 
@@ -93,6 +93,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref recentDays, "recentDays", 7);
         Scribe_Values.Look(ref eventsListed, "eventsListed", 150);
         Scribe_Values.Look(ref questsListed, "questsListed", 60);
+        Scribe_Values.Look(ref settlementsListed, "settlementsListed", 10);
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
         Scribe_Collections.Look(ref callTimes, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
@@ -108,6 +109,7 @@ public class Settings : ModSettings
         recentDays = Mathf.Clamp(recentDays, 3, 20);
         eventsListed = Mathf.Clamp(eventsListed, 50, 400);
         questsListed = Mathf.Clamp(questsListed, 10, 200);
+        settlementsListed = Mathf.Clamp(settlementsListed, 3, 40);
         model = Model;
         if (!Efforts.Any(each => each.id == effort)) effort = "low";
     }
@@ -183,6 +185,7 @@ public class RimSlopMod : Mod
             list.Label("The most Claude is told about your colony. More detail gives it a better picture, but every plan uses more of your Claude plan.");
             settings.peopleListed = Slide(list, "People", settings.peopleListed, 5, 100, tooltip: "Colonists come first, then prisoners. Claude can still look up someone who is left out.");
             settings.factionsListed = Slide(list, "Factions", settings.factionsListed, 5, 60);
+            settings.settlementsListed = Slide(list, "Settlements nearby", settings.settlementsListed, 3, 40, tooltip: "The nearest ones of other factions come first.");
             settings.activeQuestsListed = Slide(list, "Active quests", settings.activeQuestsListed, 3, 40);
             settings.recentDays = Slide(list, "Days of recent events", settings.recentDays, 3, 20, tooltip: "Claude keeps only a short summary of what is older.");
             settings.eventsListed = Slide(list, "Events to choose from", settings.eventsListed, 50, 400, 10, "Mostly matters with many event mods. When not all fit, every plan gets a different mix.");

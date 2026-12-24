@@ -20,6 +20,11 @@ public static class Briefing
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), Math.Max(5000, 200 * settings.peopleListed), count: settings.peopleListed);
         Part(text, "FACTIONS (goodwill from -100 to 100)", Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
             .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}"), Math.Max(1500, 75 * settings.factionsListed), count: settings.factionsListed);
+        Part(text, "SETTLEMENTS NEARBY (owner, distance from the colony in tiles)", Colony.Nearest(map, Colony.Settlements).Select(near => $"{Spot(near)}, {Text.Clean(near.place.Faction.Name, 40)}"),
+            Math.Max(1000, 100 * settings.settlementsListed), count: settings.settlementsListed);
+        Part(text, "CAMPS AND OTHER PLACES NEARBY", Colony.Nearest(map, Find.WorldObjects.Sites).Where(near => near.tiles <= Colony.NearTiles && near.place.parts.Count > 0).Select(near => Spot(near)
+            + (near.place.Faction == null ? "" : ", " + Text.Clean(near.place.Faction.Name, 40)) + (HoursLeft(near.place) is int left ? $", gone in {left} hours" : "")), 1000);
+        Part(text, "FACTIONS AMONG THEMSELVES (those not listed are neutral)", Among(), 2500);
         Part(text, "ACTIVE QUESTS", Find.QuestManager.QuestsListForReading.Where(quest => !quest.hidden && quest.State is QuestState.NotYetAccepted or QuestState.Ongoing)
             .Select(quest => $"{Text.Clean(quest.name, 60)} ({(quest.State == QuestState.Ongoing ? "accepted" : "offered")})"), Math.Max(1000, 80 * settings.activeQuestsListed), count: settings.activeQuestsListed);
 
@@ -46,9 +51,10 @@ public static class Briefing
         Part(text, "WEATHER (now: " + map.weatherManager.curWeather.defName + ")", [string.Join(", ", Rolls.PossibleWeather(map).Select(def => def.defName))], 600);
         Part(text, "ILLNESSES", [string.Join(", ", Catalog.Illnesses.Keys.Select(def => def.defName))], 600);
 
-        int bigThreat = master.BigThreatAllowedTick(map) - Find.TickManager.TicksGame;
+        int bigThreat = master.AllowedTick(map, Rare.BigThreat) - Find.TickManager.TicksGame, settlement = master.AllowedTick(map, Rare.Settlement) - Find.TickManager.TicksGame;
         text.Append($"\n=== YOUR TURN ===\nPlan the next {settings.planDays * 24:0} hours; in_hours may be at most {Conversation.Horizon:0}. Tone the player chose: {settings.harshness.ToString().ToLowerInvariant()}. ")
             .Append(Find.Storyteller.difficulty.allowBigThreats ? bigThreat > 0 ? $"The next big threat may come {Conversation.Hours(bigThreat)} hours from now at the earliest. " : "A big threat is allowed, but not required. " : "Big threats are switched off. ")
+            .Append(settlement > 0 ? $"The next settlement change may come {Conversation.Hours(settlement)} hours from now at the earliest. " : "A settlement change is allowed, but not required. ")
             .Append($"Gifts in one event may be worth up to {Steps.GiftLimit(map):0} silver.");
         return text.ToString();
     }
@@ -85,6 +91,29 @@ public static class Briefing
         var others = Colony.Places().Where(place => place.key is not ("home" or "world")).Select(place => $"{place.key} ({Text.Clean((place.target as Map)?.Parent?.LabelCap ?? (place.target as Caravan)?.LabelCap, 40)})").ToList();
         if (others.Count > 0) text.Append(" Other places: ").Append(string.Join(", ", others)).Append('.');
         text.Append('\n');
+    }
+
+    private static string Spot<T>((T place, float tiles) near) where T : WorldObject => $"{Text.Clean(near.place.Label, 40)}: {near.tiles:0} tiles";
+
+    // A quest keeps its own clock for the places it makes.
+    private static int? HoursLeft(Site site)
+    {
+        int ticks = site.GetComponent<TimeoutComp>() is { Active: true } clock ? clock.TicksLeft : site.WorldObjectTimeoutTicksLeft;
+        return ticks < 0 ? null : Conversation.Hours(ticks);
+    }
+
+    private static IEnumerable<string> Among()
+    {
+        var all = Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName && !faction.defeated).ToList();
+        static string Name(Faction faction) => Text.Clean(faction.Name, 40);
+        var others = all.Where(faction => !faction.def.permanentEnemy).ToList();
+        var pairs = others.SelectMany((one, i) => others.Skip(i + 1).Select(other => (one, other))).ToList();
+        var never = all.Except(others).Select(faction => Name(faction) + " with everyone")
+            .Concat(pairs.Where(pair => pair.one.def.PermanentlyHostileTo(pair.other.def) || pair.other.def.PermanentlyHostileTo(pair.one.def)).Select(pair => $"{Name(pair.one)} with {Name(pair.other)}")).ToList();
+        if (never.Count > 0) yield return Text.Clean("Hostile forever: " + string.Join(", ", never), 1000);
+        foreach (var (one, other) in pairs)
+            if (one.RelationKindWith(other) is var kind and not FactionRelationKind.Neutral && one.CanChangeGoodwillFor(other, 1))
+                yield return $"{Name(one)} and {Name(other)}: {(kind == FactionRelationKind.Ally ? "allies" : "hostile")}";
     }
 
     // Without this, a new colony with its meals still on the ground looks as if it were starving.
@@ -182,7 +211,10 @@ public static class Briefing
     {
         var faction = Colony.Faction(name);
         if (faction == null) return "no such faction";
-        return $"{Text.Clean(faction.Name, 40)}: {Text.Clean(faction.def.label, 40)}, {faction.PlayerRelationKind.ToString().ToLowerInvariant()}, goodwill {faction.PlayerGoodwill}. "
-            + $"Leader: {Text.Clean(faction.leader?.LabelShort, 30)}. Settlements: {Find.WorldObjects.Settlements.Count(settlement => settlement.Faction == faction)}. {Text.Clean(faction.def.description, 300)}";
+        var others = Find.FactionManager.AllFactionsVisible.Where(other => other != faction && !other.IsPlayer && other.HasName && !other.defeated).ToLookup(other => faction.RelationKindWith(other), other => Text.Clean(other.Name, 40));
+        var near = Colony.Home is { } home ? Colony.Nearest(home, Colony.Settlements.Where(place => place.Faction == faction)).Take(6).Select(Spot).ToList() : [];
+        return $"{Text.Clean(faction.Name, 40)}: {Text.Clean(faction.def.label, 40)}, {faction.PlayerRelationKind.ToString().ToLowerInvariant()} to the player, goodwill {faction.PlayerGoodwill}. "
+            + $"Leader: {Text.Clean(faction.leader?.LabelShort, 30)}. Settlements: {Find.WorldObjects.Settlements.Count(settlement => settlement.Faction == faction)}{(near.Count > 0 ? ", the nearest are " + string.Join("; ", near) : "")}. "
+            + $"Allies: {string.Join(", ", others[FactionRelationKind.Ally])}. Enemies: {string.Join(", ", others[FactionRelationKind.Hostile])}. {Text.Clean(faction.def.description, 300)}";
     }
 }
