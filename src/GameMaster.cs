@@ -72,12 +72,14 @@ public class LogLine : IExposable
     public int tick;
     public string text = "";
     public bool lasting; // Written by the mod itself: deaths, births, marriages. The AI can't remove these.
+    public bool problem; // Why there was no plan. Shown quieter than the story.
 
     public void ExposeData()
     {
         Scribe_Values.Look(ref tick, "tick");
         Scribe_Values.Look(ref text, "text", "");
         Scribe_Values.Look(ref lasting, "lasting");
+        Scribe_Values.Look(ref problem, "problem");
     }
 }
 
@@ -109,25 +111,29 @@ public class GameMaster : GameComponent
     private int coveredUntil;
     private int condensedUntil;
     private int failures;
+    private Workshop workshop = new();
+    public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
 
     private Scan scan;
     private Conversation talk;
     private StandIn standIn;
     private bool fighting;
     private bool atLimit;
-    private readonly List<Pawn> goneMeanwhile = []; // Since Claude got the report, so the coming plan may still speak of them.
+    private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
 
     public GameMaster(Game game)
     {
         this.game = game;
         instance?.talk?.Cancel();
+        instance?.workshop?.Stop(); // Null after a load that broke halfway.
         instance = this;
     }
 
     public static GameMaster Current => instance != null && instance.game == Verse.Current.Game ? instance : null;
 
-    public bool Active => game.storyteller?.def != null && game.storyteller.def == Catalog.Ours;
+    // In the hidden copy that rehearses a custom event, nothing else is told.
+    public bool Active => !Rehearsal.On && game.storyteller?.def != null && game.storyteller.def == Catalog.Ours;
     private static int Now => Find.TickManager.TicksGame;
 
     // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
@@ -143,6 +149,8 @@ public class GameMaster : GameComponent
     public IReadOnlyList<LogLine> Chronicle => chronicle;
     public IReadOnlyList<LogLine> Decisions => decisions;
     public List<SkyPlan> Sky => sky;
+    public Workshop Workshop => workshop;
+    public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
 
@@ -150,6 +158,7 @@ public class GameMaster : GameComponent
 
     public override void GameComponentTick()
     {
+        if (Active || Rehearsal.On) workshop.Tick();
         if (!Active) return;
         int now = Now;
         if (scan != null) ScanTick();
@@ -163,6 +172,9 @@ public class GameMaster : GameComponent
     // Every frame, also while the game is paused, so an answer never waits.
     public override void GameComponentUpdate()
     {
+        if (Rehearsal.On) { Rehearsal.Update(); return; }
+        if (Active) workshop.Update();
+        else workshop.Stop();
         if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; return; }
         if (talk == null || !talk.Poll()) return;
         var done = talk;
@@ -174,7 +186,7 @@ public class GameMaster : GameComponent
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
-        if (Claude.FindProgram(Settings.Current.program) == null) { PlanningFailed("Claude Code was not found. See the settings."); return; }
+        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings."); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
         scan = new Scan();
@@ -191,7 +203,7 @@ public class GameMaster : GameComponent
         talk = new Conversation(this, done, Colony.Home);
     }
 
-    public static string LimitText => $"The limit is reached: {Settings.Current.CallsUsed} of {Settings.Current.callLimit} requests used in the last {Settings.Current.callPeriod.ToString().ToLowerInvariant()}.";
+    public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
     public void PlanNow() => nextPlanTick = Now;
 
@@ -209,7 +221,7 @@ public class GameMaster : GameComponent
         if (!limit) failures++;
         nextPlanTick = Now + (limit ? GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
         // At a daily or weekly limit this comes back every hour of the game, and would push everything else out of the list.
-        if (!limit || !atLimit) Decide(limit ? why : "No new plan. " + why);
+        if (!limit || !atLimit) Decide(limit ? why : "No new plan. " + why, problem: true);
         atLimit = limit;
     }
 
@@ -226,8 +238,10 @@ public class GameMaster : GameComponent
 
         if (plan.Reason != "") Decide(plan.Reason);
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
+        workshop.Cancel(plan.Cancel);
+        if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay) });
         foreach (var item in plan.Events)
-            // From now, not from when Claude was asked: a long think at full speed can take a day, and then everything would come at once.
+            // From now, not from when the AI was asked: a long think at full speed can take a day, and then everything would come at once.
             Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours)).why = item.Why;
         if (plan.Weather.Count > 0)
         {
@@ -252,7 +266,7 @@ public class GameMaster : GameComponent
         if (Prefs.DevMode) Verse.Log.Message($"[Rim Slop] New plan with {plan.Events.Count} events.");
     }
 
-    private Planned Schedule(string title, JsonArray steps, int tick, int giveUpTick = 0, string rollKey = "")
+    public Planned Schedule(string title, JsonArray steps, int tick, int giveUpTick = 0, string rollKey = "")
     {
         var item = new Planned
         {
@@ -304,6 +318,7 @@ public class GameMaster : GameComponent
     public void Forget(Pawn gone)
     {
         if (talk != null) goneMeanwhile.Add(gone);
+        workshop.Forget(gone);
         held.RemoveAll(roll => Steps.Strip([JsonNode.Parse(roll.step)], gone));
         foreach (var item in plans.ToList())
         {
@@ -356,11 +371,11 @@ public class GameMaster : GameComponent
         if (roll == null) return;
         held.Remove(roll);
         string why = choice.Why == "" ? "" : ". " + choice.Why;
-        if (choice.Action == "drop") { Decide("Did not let this happen: " + roll.what + why); return; }
+        if (choice.Action == "drop") { Decide("Prevented: " + roll.what + why); return; }
         if (choice.Action == "change") roll.step = choice.Step.ToJsonString();
         int latest = roll.since + MaxHoldTicks;
         int when = choice.Action == "delay" ? Math.Min(Now + Steps.Hours(choice.Hours), Math.Max(Now, latest - GenDate.TicksPerHour)) : Now;
-        Decide((choice.Action switch { "delay" => "Later: ", "change" => $"Changed to {NewBreak(choice)}: ", _ => "Let it happen: " }) + roll.what + why);
+        Decide((choice.Action switch { "delay" => "Delayed: ", "change" => $"Changed to {NewBreak(choice)}: ", _ => "Allowed: " }) + roll.what + why);
         Release(roll, when);
     }
 
@@ -418,9 +433,9 @@ public class GameMaster : GameComponent
         chronicle.Add(new LogLine { tick = Now, text = Text.Clean(text, 120), lasting = true });
     }
 
-    private void Decide(string text)
+    public void Decide(string text, bool problem = false)
     {
-        decisions.Add(new LogLine { tick = Now, text = Text.ForPlayer(Text.Clean(text, 400)) });
+        decisions.Add(new LogLine { tick = Now, text = Text.ForPlayer(Text.Clean(text, 400)), problem = problem });
         if (decisions.Count > 200) decisions.RemoveAt(0);
     }
 
@@ -444,22 +459,27 @@ public class GameMaster : GameComponent
 
     public static int FirstBigThreatTick => Find.TickManager.SettleTick + (int)(Settings.Current.FirstBigThreatDay * GenDate.TicksPerDay);
 
-    // The last big threat and the planned ones.
-    public List<int> BigThreatTicks(Map map, HashSet<int> cancelled)
+    // How far two of a kind must be apart.
+    public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? Settings.Current.DaysBetweenBigThreats : 3) * GenDate.TicksPerDay);
+
+    // The last big threat, the last settlement change and the planned ones.
+    public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)
     {
-        var found = new List<int>();
-        if (map.StoryState.LastThreatBigTick >= 0) found.Add(map.StoryState.LastThreatBigTick);
+        var found = new List<(Rare, int)>();
+        if (map.StoryState.LastThreatBigTick >= 0) found.Add((Rare.BigThreat, map.StoryState.LastThreatBigTick));
+        if (lastSettlementTick >= 0) found.Add((Rare.Settlement, lastSettlementTick));
+        if (workshop.LastThreatTick >= 0) found.Add((Rare.BigThreat, workshop.LastThreatTick));
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))
         {
             int tick = item.tick, latest = tick;
-            found.AddRange(Steps.BigThreatTicks(Json.Array(item.steps), ref tick, ref latest));
+            found.AddRange(Steps.RareTicks(Json.Array(item.steps), ref tick, ref latest));
         }
         return found;
     }
 
-    // From when on a big threat is fine, for the report.
-    public int BigThreatAllowedTick(Map map) =>
-        BigThreatTicks(map, []).Select(tick => tick + (int)(Settings.Current.DaysBetweenBigThreats * GenDate.TicksPerDay)).Append(FirstBigThreatTick).Max();
+    // From when on another one is fine, for the report.
+    public int AllowedTick(Map map, Rare what) =>
+        RareTicks(map, []).Where(rare => rare.what == what).Select(rare => rare.tick + Gap(what)).Append(what == Rare.BigThreat ? FirstBigThreatTick : 0).Max();
 
     public override void ExposeData()
     {
@@ -478,6 +498,8 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref coveredUntil, "coveredUntil");
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
         Scribe_Values.Look(ref failures, "failures");
+        Scribe_Deep.Look(ref workshop, "workshop");
+        Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
         plans = Whole(plans);
         held = Whole(held);
@@ -486,6 +508,12 @@ public class GameMaster : GameComponent
         chronicle = Whole(chronicle);
         decisions = Whole(decisions);
         breakHeldSince ??= [];
+        workshop ??= new Workshop();
+    }
+
+    public override void LoadedGame()
+    {
+        if (Active) workshop.WarmUp();
     }
 
     private static List<T> Whole<T>(List<T> list) => list?.Where(entry => entry != null).ToList() ?? [];

@@ -1,0 +1,225 @@
+# Rim Slop
+
+A RimWorld 1.7 mod that makes an AI the storyteller. It reads what is going on in your colony and decides what happens next: raids, traders, quests, weather, breakdowns, and events it makes up itself. It runs on your own AI plan, a free model on your computer, or an API key.
+
+**Status:** playable, but early. Balance and very long games are not proven yet. Built and tested on Windows only.
+
+- [For players](#for-players)
+- [How it works](#how-it-works)
+- [For modders](#for-modders)
+
+## For players
+
+### Install
+
+You need RimWorld 1.7 and [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077). Without Harmony the mod stays switched off. DLCs are optional.
+
+There is no ready-made download yet, so you build it once:
+
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and subscribe to Harmony on Steam.
+2. Download this repository and run this in its folder:
+   ```
+   dotnet build src -c Release
+   dotnet build compiler -c Release
+   ```
+   The second line is only needed for [custom events](#custom-events-experimental). If RimWorld is not in Steam's default folder, see [Build](#build).
+3. Copy the `mod` folder into RimWorld's `Mods` folder and name it `RimSlop`.
+4. Turn on Harmony and Rim Slop in the game's mod list.
+
+### Choose an AI
+
+Open **Options > Mod options > Rim Slop** and pick an AI service:
+
+| Service | What you need |
+|---|---|
+| Claude plan (default) | [Claude Code](https://code.claude.com/docs), signed in |
+| ChatGPT plan | [Codex](https://github.com/openai/codex), signed in |
+| Google AI plan | [Antigravity](https://antigravity.google), signed in. Run `agy` once in a terminal to do that |
+| Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. Then pick the model under **Model** |
+| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then click **Paste from the clipboard** next to **API key** |
+
+The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
+
+Using a plan starts that company's own program on your computer. Check that your plan's terms allow this.
+
+### Play
+
+1. Pick **Rim Slop** as the storyteller. In a running game, change it on the storyteller screen.
+2. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
+3. Some letters let you choose. The price is on the choice, and the last choice is always free.
+4. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
+
+If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
+
+### Settings worth knowing
+
+The settings have three pages: **AI**, **Story** and **Advanced**.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
+| Request limit | 20 per real hour | A plan usually takes one or two |
+| Days between plans | 1 | Shorter reacts faster and costs more |
+| Harshness | Fair | How strong events may be and how often big threats come (below) |
+| Stand-in storyteller | Cassandra | Who takes over when the AI is away |
+| The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
+| Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
+| Advanced | | Reasoning level, any other model name, and how much the AI is told |
+
+| Harshness | Strongest event | First big threat | Least time between big threats |
+|---|---|---|---|
+| Gentle | 90% of normal | day 9 | 5 days |
+| Fair | 130% | day 5 | 2.5 days |
+| Harsh | 180% | day 3 | 1 day |
+
+### Custom events (experimental)
+
+As a last resort, when neither the game's events nor the AI's own mix of building blocks can do what the story needs, the AI may write a new event as program code, 3 to 15 days ahead. The code may only use an approved part of the game: no files, internet or other programs. A hidden second copy of RimWorld then plays it through with a copy of your colony, and only what passes ever happens.
+
+Each one takes several requests and memory for the second copy. The game is saved as "Before a custom event" just before one starts, except in commitment mode. Only Claude has written real ones so far, and big modded colonies are not tested.
+
+### Privacy
+
+The AI service gets a report on your colony: names, health, moods, factions and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+
+### Problems
+
+| You see | Do this |
+|---|---|
+| "... was not found" | Install the program and sign in, or enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
+| "The request limit per ... is reached" | Wait, or raise the request limit |
+| "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
+| "... read only part of the report" | Raise the context length in Ollama or LM Studio |
+| Anything else | Read **Story > AI decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log`, from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
+
+Removing the mod from a running game is not tested. Back up the save and switch it to another storyteller first.
+
+## How it works
+
+The AI never touches the game itself. It gets text and answers with JSON, and the mod checks everything before it happens. The one exception is [custom events](#custom-events-experimental), which are off by default: there the AI writes code, which is checked and rehearsed first.
+
+```
+What happens in the colony          Recorder
+        |
+Report with a size limit            Briefing  <- Catalog (what can happen now)
+        |
+The AI, in the background           Conversation -> Programs or WebAi
+        |  may look things up twice
+Check                               Steps, World
+        |  mistakes go back to the AI once
+Schedule, saved with the colony     GameMaster
+        |
+Run each step on its own            Steps, World
+```
+
+A planned event is a list of steps. Choices and chances hold their own steps:
+
+```json
+{
+  "title": "The hungry stranger",
+  "in_hours": 6,
+  "why": "A small kindness to pay off later.",
+  "steps": [
+    { "do": "letter", "title": "A stranger at the gate", "text": "A thin man asks for food.",
+      "choices": [
+        { "label": "Feed him", "if_not": "The caravan he spoke of never came.", "steps": [
+          { "do": "take_items", "name": "MealSimple", "amount": 5 },
+          { "do": "delay", "hours": 48 },
+          { "do": "event", "name": "TraderCaravanArrival" } ] },
+        { "label": "Send him away", "if_not": "", "steps": [] } ] }
+  ]
+}
+```
+
+`if_not` is what the player reads if the promised event turns out to be impossible.
+
+**The game's own dice.** Harmony hooks catch random rolls such as mental breaks. Each becomes a held roll that the AI can release, delay, change (mental breaks only) or drop. Weather is different: the AI plans it ahead. If a hook fails, the game rolls as usual.
+
+**Memory.** The history (the last 5,000 entries) is saved with the colony. The report holds only recent days, a short chronicle and the AI's own notes, so it doesn't keep growing. The AI can search the rest.
+
+| File in `src/` | Job |
+|---|---|
+| `GameMaster.cs` | When to plan, what is due, held rolls, memory, the stand-in storyteller. Most of what is saved |
+| `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
+| `Briefing.cs` | Writes the report and answers lookups |
+| `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
+| `Steps.cs`, `World.cs` | The building blocks: a check and a run for each |
+| `Catalog.cs` | Finds every event and quest, and which can happen now |
+| `Rolls.cs` | Hooks into the game's dice |
+| `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |
+| `Service.cs`, `Programs.cs`, `WebAi.cs` | The AI services and how to ask them |
+| `Settings.cs`, `StoryTab.cs` | What the player sees |
+| `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
+| `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
+| `SelfTest.cs` | The tests in the game (debug builds only) |
+
+[HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
+
+## For modders
+
+### Make your mod work with Rim Slop
+
+Mostly, you do nothing. The AI picks from what is loaded:
+
+- **Events:** any `IncidentDef` with a base chance above 0, that another storyteller lists, that is a disease, or that has its own timing per biome (`mtbDaysByBiome`). For something soon, its `CanFireNow` must say yes. The AI sees its name, label, mod, whether it is a threat or a disease, and the first 90 characters of `letterText`, so make those say what it does.
+- **Quests:** any `QuestScriptDef` the game may pick at random, or that is epic.
+- **Weather and illnesses** are listed too, and the AI can look up **items**. Your **mental breaks and inspirations** work, but the AI mostly hears of them only when the game rolls one.
+- **Incidents your mod starts itself** always go ahead. If they run through `IncidentWorker.TryExecute` or send a letter, the AI is told and plans around them.
+
+Any other event with a base chance of 0 is left out, because its mod normally starts it.
+
+There is no API for adding building blocks from another mod. Add them here, as below.
+
+### Build
+
+You need the .NET 10 SDK, RimWorld 1.7 and Harmony. The result goes to `mod/Assemblies`.
+
+```
+dotnet build src -c Release "-p:RimWorldDir=D:\Games\RimWorld" "-p:HarmonyDir=D:\path\to\Harmony\1.7\Assemblies"
+```
+
+Leave out both options if you use Steam's default folder. `HarmonyDir` is only needed if Harmony is not in the Steam Workshop folder next to the game.
+
+### Test
+
+| Command | What it does |
+|---|---|
+| `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers |
+| `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder |
+| `./test.ps1 -Custom` | About two minutes: a custom event from idea to event, with a real rehearsal |
+| `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
+| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
+
+If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout, so move a copied `RimSlop` folder away first.
+
+### Add something
+
+**A building block** (something new the AI can do):
+1. Add a line to `Blocks` in `Steps.cs` with a check and a run. The check calls `check.Fail(...)` with a message that tells the AI how to fix it. The run returns `Done`, `Later` (tried again every hour, for about half a day) or `Failed`.
+2. Describe it under "Steps" in `Protocol.Rules`.
+3. Add its name to the `do` list in `Protocol.Schema`, and any new field too.
+4. If it can turn out to be impossible later, add it to the `if_not` line in `CheckList` and to the sentences about `if_not` in `Protocol.Rules`.
+5. Test it in `EveryBlock` in `SelfTest.cs`.
+
+**A dice roll:** add it to `Kinds` in `Rolls.cs`, with a Harmony patch that calls `Hold`. It needs a building block with the same name, which runs when the AI lets it happen.
+
+**An AI service:** if it speaks OpenAI's chat completions, add one entry in `Service.cs`. A program on the player's computer also needs its arguments and an answer reader in `Programs.cs`.
+
+**Something the AI should know:** add a `Part` in `Briefing.Write`. For details it can ask for, add a kind to `Briefing.Lookup` and to both halves of `Protocol.cs`.
+
+### Rules to keep
+
+- Never wait for the AI on the game thread.
+- Never trust an answer: check every name, number and type. Read JSON with the `Json` helpers and pass outside text through `Text.Clean`.
+- Check again when a step runs. The colony may have changed since the plan was made.
+- One broken event or hook must never stop the others or the game.
+- Hard-code no events, so other mods' events keep working.
+- Rules and schema together must stay under 25,000 characters, or they don't fit on a Windows command line.
+
+Pull requests are welcome. Run both `dotnet run --project tests` and `./test.ps1` first.
+
+## Legal
+
+This repository has no licence yet, so ask before you reuse its code.
+
+Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.

@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using HarmonyLib;
 using RimWorld;
+using RimWorld.Planet;
 using Verse;
 using Verse.AI;
 
@@ -18,6 +19,8 @@ public class SelfTest(Game game) : GameComponent
 {
     private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
     private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
+    private static readonly bool Custom = Environment.GetCommandLineArgs().Contains("-rimslopcustom");
+    private static readonly string Idea = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_IDEA") ?? "";
     private static readonly string Fake = Environment.GetEnvironmentVariable("RIMSLOP_FAKE");
     private static readonly List<string> Results = [];
     private static IEnumerator<int> script;
@@ -41,7 +44,7 @@ public class SelfTest(Game game) : GameComponent
     {
         if ((!Enabled && !Live) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Live ? LiveScript() : Script()).GetEnumerator();
+        script ??= (Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
@@ -82,7 +85,11 @@ public class SelfTest(Game game) : GameComponent
 
     private static IEnumerable<int> Frames(int count)
     {
-        while (count-- > 0) yield return 0;
+        while (count-- > 0)
+        {
+            Messages.Clear(); // They would cover the screenshots, also the one about the last screenshot.
+            yield return 0;
+        }
     }
 
     // Moves time until the AI starts to think, then waits in real time until it is done.
@@ -179,7 +186,8 @@ public class SelfTest(Game game) : GameComponent
         Check(!RollBreak(three) && !three.InMentalState && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "a mental break is held for the AI");
         Check(!RollBreak(three) && Master.Held.Count == 1, "rolling again does not add a second one");
         string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
-            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick;
+            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick;
+        Master.lastSettlementTick = 123;
         string before = Snapshot();
         GameDataSaveLoader.SaveGame("rimslop");
         GameDataSaveLoader.LoadGame("rimslop");
@@ -353,25 +361,33 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story");
         foreach (int _ in Frames(20)) yield return 0;
+        foreach (bool shown in new[] { false, true })
+        {
+            MainTabWindow_Story.page = MainTabWindow_Story.Page.Plans;
+            MainTabWindow_Story.spoilers = shown;
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot(shown ? "story-spoilers" : "story-coming");
+            foreach (int _ in Frames(20)) yield return 0;
+        }
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         Find.MainTabsRoot.EscapeCurrentTab(false);
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        foreach (int _ in Frames(40)) yield return 0;
-        ScreenshotTaker.TakeNonSteamShot("settings");
-        foreach (int _ in Frames(20)) yield return 0;
-        float Height() => (float)AccessTools.Field(typeof(RimSlopMod), "height").GetValue(RimSlopMod.Instance);
-        float closed = Height();
-        AccessTools.Field(typeof(RimSlopMod), "advanced").SetValue(RimSlopMod.Instance, true);
-        foreach (int _ in Frames(5)) yield return 0;
-        AccessTools.Field(typeof(RimSlopMod), "scroll").SetValue(RimSlopMod.Instance, new UnityEngine.Vector2(0, 2000));
-        foreach (int _ in Frames(40)) yield return 0;
-        ScreenshotTaker.TakeNonSteamShot("settings-advanced");
-        Check(Height() > closed + 80, $"the settings window makes room for the advanced settings: {closed:0} to {Height():0}");
-        foreach (int _ in Frames(20)) yield return 0;
+        foreach (var page in Enum.GetValues<RimSlopMod.Page>())
+        {
+            RimSlopMod.Instance.page = page;
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot("settings-" + page.ToString().ToLowerInvariant());
+            Check(RimSlopMod.Instance.height is > 100 and <= 528, $"the {page} settings fit without scrolling: {RimSlopMod.Instance.height:0}"); // The room a page has in the game's settings window.
+            foreach (int _ in Frames(20)) yield return 0;
+        }
+        RimSlopMod.Instance.page = RimSlopMod.Page.AI;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
         foreach (int _ in EveryBlock()) yield return 0;
 
-        // 7. With another storyteller the mod keeps out of the way.
+        foreach (int _ in WebService()) yield return 0;
+
+        // 8. With another storyteller the mod keeps out of the way.
         Find.Storyteller.def = StorytellerDefOf.Cassandra;
         three.mindState.mentalStateHandler.CurState?.RecoverFromState();
         AccessTools.Field(typeof(MentalBreaker), "ticksUntilCanDoMentalBreak").SetValue(three.mindState.mentalBreaker, 0);
@@ -382,6 +398,61 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in Ticks(600)) yield return 0;
         Check(Asked == asked && !Master.Thinking, "and Claude is not started");
         Find.Storyteller.def = Catalog.Ours;
+    }
+
+    // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
+    private static IEnumerable<int> WebService()
+    {
+        const string Secret = "sk-test-0123456789wxyz";
+        int asked = Asked;
+        (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asked && Master.Problem.Contains("no API key for OpenAI"), "without a key nothing is asked: " + Master.Problem);
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-no-key");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-no-key");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+
+        (Set.Key, Set.program) = (Secret, @"D:\npm\node.exe");
+        Set.Write();
+        // What the game does when it starts.
+        var loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program, "service, model, key and a typed path are still there after a restart");
+
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-openai");
+        foreach (int _ in Frames(20)) yield return 0;
+        (Set.program, Set.service, Set.model, Set.address) = (Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM"), "local", "", "http://localhost:47832");
+        Check(Set.Key == "" && Set.Missing.Contains("No local model"), "another service does not get that key, and a local one needs a model");
+        Check(Set.Address == "http://localhost:47832/v1", "an address without /v1 is completed");
+        Set.model = "qwen3:8b";
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-other");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(Set.Address + "/");
+        server.Start();
+        var body = Task.Run(async () =>
+        {
+            var context = await server.GetContextAsync();
+            string sent = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+            string plan = Answer("""[{"title":"From the web","in_hours":5,"steps":[{"do":"letter","title":"Web","text":"Hello."}]}]""").ToJsonString();
+            context.Response.Close(System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = plan } }) }.ToJsonString()), false);
+            return sent;
+        });
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asked && Master.Problem == "" && Master.Plans.Any(item => item.title == "From the web"), "a web service makes the plan, without Claude Code: " + Master.Problem);
+        Check(body.IsCompletedSuccessfully && JsonNode.Parse(body.Result) is { } request && (string)request["model"] == "qwen3:8b" && ((string)request["messages"][1]["content"]).Contains("CAN HAPPEN NOW"), "it got the model name and the report");
+        (Set.service, Set.model) = ("claude", "sonnet");
     }
 
     // Every building block passes the check and does its thing in the game. Delay and chance are covered by the choice above.
@@ -420,10 +491,38 @@ public class SelfTest(Game game) : GameComponent
         Mood(fresh[2], fresh[2].mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
         string gloom = Steps.BreaksFor(fresh[2]).OrderByDescending(name => name.StartsWith("Wander")).First();
 
+        // The player decides how much the report tells.
+        var (peopleBefore, daysBefore) = (Set.peopleListed, Set.recentDays);
+        var everyone = Colony.People();
+        string PeoplePart(int most)
+        {
+            Set.peopleListed = most;
+            return Briefing.Write(Master, scan, Map, out _).Split("\n--- PEOPLE")[1].Split("\n--- ")[0];
+        }
+        int Listed(string part) => everyone.Count(pawn => part.Contains($"#{pawn.thingIDNumber}:"));
+        string some = PeoplePart(2), full100 = PeoplePart(100);
+        Check(Listed(some) == 2 && some.Contains($"(and {everyone.Count - 2} more") && Listed(full100) == everyone.Count && !full100.Contains("(and "), $"the report lists as many people as the player wants, and counts the rest: {Listed(some)} and {Listed(full100)} of {everyone.Count}");
+        (Set.peopleListed, Set.recentDays, Set.settlementsListed) = (9999, 12, 9999);
+        Set.Write();
+        var saved = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        Check((saved.peopleListed, saved.recentDays, saved.settlementsListed) == (100, 12, 40), $"these settings are saved, and a number that is too high is lowered: {saved.peopleListed}, {saved.recentDays}, {saved.settlementsListed}");
+        Set.settlementsListed = 10;
+        // Fewer recent days make many lines old at once.
+        Set.recentDays = 3;
+        var log = (List<LogLine>)AccessTools.Field(typeof(GameMaster), "log").GetValue(Master);
+        int covered = Master.CondensedUntil;
+        var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = covered + i, text = $"Old news {i}. {new string('x', 80)}" }).ToList();
+        log.InsertRange(0, news);
+        string crowded = Briefing.Write(Master, scan, Map, out int until);
+        log.RemoveRange(0, news.Count);
+        Check(until > covered + 1 && until <= covered + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - covered - 1} of {news.Count} shown");
+        (Set.peopleListed, Set.recentDays) = (peopleBefore, daysBefore);
+        Set.Write();
+
         // Rules for whole events.
         string Problems(string steps, params int[] others)
         {
-            var check = new Check(scan, Map) { At = "test", Threats = [.. others.Select(hours => Find.TickManager.TicksGame + Steps.Hours(hours))] };
+            var check = new Check(scan, Map) { At = "test", Rares = [.. others.Select(hours => (Rare.BigThreat, Find.TickManager.TicksGame + Steps.Hours(hours)))] };
             Steps.CheckList(JsonNode.Parse(steps).AsArray(), check);
             return string.Join("; ", check.Errors);
         }
@@ -439,7 +538,7 @@ public class SelfTest(Game game) : GameComponent
         Check(Problems($"[{Maybe(Wait + "," + Raid)},{Maybe(Wait)},{Raid}]").Contains("too close"), "two chances in a row can bring two big threats together");
         Check(Problems($"[{NoOtherwise},{Raid}]", 5).Contains("too close") && Problems($"[{NoOtherwise},{Raid}]", 105).Contains("too close") && Problems($"[{NoOtherwise},{Raid}]", 200) == "", "after a chance, other big threats count for the earliest and the latest time");
         int from = 0, to = 0;
-        Check(Steps.BigThreatTicks(Json.Array($"[{NoOtherwise},{Raid}]"), ref from, ref to).SequenceEqual([0, Steps.Hours(100)]), "and a planned one is kept in mind for both");
+        Check(Steps.RareTicks(Json.Array($"[{NoOtherwise},{Raid}]"), ref from, ref to).SequenceEqual([(Rare.BigThreat, 0), (Rare.BigThreat, Steps.Hours(100))]), "and a planned one is kept in mind for both");
         int tooEarly = GameMaster.FirstBigThreatTick - GenDate.TicksPerHour;
         var young = new Check(scan, Map) { At = "test", Tick = tooEarly, Latest = tooEarly };
         Steps.CheckList(Json.Array($"[{NoOtherwise},{Raid}]"), young);
@@ -509,6 +608,95 @@ public class SelfTest(Game game) : GameComponent
         Steps.RunList(Json.Array($"[{Breaks},{Breaks}]"), new Scene(Master, Map, new Planned { title = "No deal" }));
         Check((Told("Half a deal"), Told("No deal")) == (0, 1), $"no excuse once something came of the choice, and never the same one twice: {Told("Half a deal")}, {Told("No deal")}");
 
+        // The world map. Two factions of our own, because every test world is different. South keeps the one settlement it starts with.
+        Faction Fresh(string def)
+        {
+            FactionGenerator.CreateFactionAndAddToManager(FactionDef.Named(def));
+            return Find.FactionManager.AllFactionsListForReading.Last();
+        }
+        var (north, south, pirates) = (Fresh("OutlanderCivil"), Fresh("OutlanderCivil"), Fresh("Pirate"));
+        (north.Name, south.Name, pirates.Name) = ("Northern Pact", "Southern League", "Red Knives");
+        north.TryAffectGoodwillWith(south, -north.GoodwillWith(south), canSendMessage: false, canSendHostilityLetter: false);
+        Settlement Build(string name)
+        {
+            TileFinder.TryFindNewSiteTile(out var tile, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
+            var built = SettleUtility.AddNewHome(tile, north);
+            built.Name = name;
+            return built;
+        }
+        var (east, old) = (Build("Eastwatch"), Build("Oldbridge"));
+        var last = Find.WorldObjects.Settlements.First(place => place.Faction == south);
+        last.Name = "Lonely Hill";
+        string World(string fields) => $$"""{{{fields}},"title":"Far away","text":"News from the road."}""";
+        string Change(string action, string name, string owner = "") => World($"\"do\":\"settlement\",\"action\":\"{action}\",\"name\":\"{name}\",\"faction\":\"{owner}\"");
+        string Relate(string one, string other, string to = "hostile") => World($"\"do\":\"relations\",\"name\":\"{one}\",\"faction\":\"{other}\",\"to\":\"{to}\"");
+        string Camp(string name, string kind) => World($"\"do\":\"camp\",\"name\":\"{name}\",\"kind\":\"{kind}\",\"hours\":100");
+        void Refused(string step, string because, string what)
+        {
+            string problems = Problems($"[{step}]");
+            Check(problems.Contains(because), $"{what}: {problems}");
+        }
+        Refused(Change("destroy", "Lonely Hill"), "last one", "the last settlement of a faction is safe");
+        Refused(Change("destroy", "East Wach Hill"), "Did you mean: Eastwatch", "an unknown settlement gives suggestions");
+        Refused(Change("take", "Eastwatch", "Northern Pact"), "already belongs", "a settlement can't be taken by its owner");
+        Refused(Relate("Red Knives", "Northern Pact", "ally"), "nothing can change", "a permanent enemy stays one");
+        Refused(Relate("Northern Pact", Faction.OfPlayer.Name), "goodwill", "relations are not about the player");
+        Refused(Relate("Northern Pact", "Northern Pact"), "two different", "a faction has no relation with itself");
+        Refused(Relate("Northern Pact", "Southern League", "neutral"), "already are neutral", "nothing to change is a mistake");
+        Refused(Relate("Nothern Crowd", "Southern League"), "Northern Pact", "an unknown faction gives suggestions");
+        Refused("""{"do":"relations","name":"Northern Pact","faction":"Southern League","to":7},{"do":"settlement","action":["x"]},{"do":"camp","name":"Red Knives","kind":"castle"}""", "kind must be", "wrong kinds of values are mistakes, not crashes");
+        if (Find.FactionManager.AllFactionsVisible.FirstOrDefault(faction => faction.def.layerWhitelist?.Count > 0) is { } orbital)
+            Refused(Change("found", "", orbital.Name), "on the ground", "who lives in orbit builds nothing on the ground");
+        // What the player would lose something by.
+        var request = east.GetComponent<TradeRequestComp>();
+        request.expiration = Find.TickManager.TicksGame + 1000;
+        Refused(Change("destroy", "Eastwatch"), "waiting for goods", "a settlement that waits for goods stays");
+        request.Disable();
+        var travellers = CaravanMaker.MakeCaravan([PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer)], Faction.OfPlayer, Find.WorldGrid.Surface.GetClosestTile_NewTemp(Map.Tile), true);
+        if (travellers.pather.StartPath(east.Tile, null)) Refused(Change("destroy", "Eastwatch"), "caravan is on its way", "one the player's caravan walks to stays too");
+        var traveller = travellers.PawnsListForReading[0];
+        travellers.Destroy();
+        Find.WorldPawns.RemoveAndDiscardPawnViaGC(traveller); // Left alive without a caravan, the game sometimes fails on it.
+        var wanted = Quest.MakeRaw();
+        wanted.AddPart(new QuestPart_SpawnWorldObject { worldObject = east });
+        Find.QuestManager.Add(wanted);
+        Refused(Change("take", "Eastwatch", "Southern League"), "a quest needs it", "so does one that a quest needs");
+        Find.QuestManager.Remove(wanted);
+        var pods = (TravellingTransporters)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.TravellingTransporters);
+        (pods.Tile, pods.destinationTile) = (Map.Tile, east.Tile);
+        pods.SetFaction(Faction.OfPlayer);
+        Find.WorldObjects.Add(pods);
+        Refused(Change("destroy", "Eastwatch"), "transport pods", "and one that pods are flying to");
+        pods.Destroy();
+        var crowd = Enumerable.Range(1, 12).Select(i => Build("Crowd " + i)).ToList();
+        Refused(Change("found", "", "Southern League"), "enough settlements", "a crowded neighbourhood gets no more settlements");
+        foreach (var place in crowd) place.Destroy();
+        string Two(int hours) => Problems($$"""[{{Change("destroy", "Eastwatch")}},{"do":"delay","hours":{{hours}}},{{Change("take", "Oldbridge", "Southern League")}}]""");
+        Check(Two(5).Contains("too close to another settlement change") && Two(73) == "", $"settlement changes keep their distance: {Two(5)} / {Two(73)}");
+        string MaybeTwo(string chance) => Problems($"[{Change("destroy", "Eastwatch")},{chance},{Change("take", "Oldbridge", "Southern League")}]");
+        Check(MaybeTwo(Maybe(Wait)).Contains("too close to another settlement change") && MaybeTwo(Maybe(Wait, Wait)) == "", "a delay that may not happen doesn't keep them apart either");
+        string chosen = $$"""[{"do":"delay","hours":1},{{Change("destroy", "Eastwatch")}},{"do":"letter","title":"Help?","text":"Well?","choices":[{"label":"Yes","steps":[{{Change("take", "Oldbridge", "Southern League")}}]},{"label":"No","steps":[]}]}]""";
+        int start = 0, end = 0;
+        var planned = Steps.RareTicks(Json.Array(chosen), ref start, ref end).Distinct().ToList();
+        Check(Problems(chosen) == "" && planned.SequenceEqual([(Rare.Settlement, GenDate.TicksPerHour)]), $"what the player chooses is exempt, and only what comes anyway counts as planned: {string.Join(", ", planned)} {Problems(chosen)}");
+        Check(Problems($$"""[{{Relate("Northern Pact", "Southern League")}},{"do":"delay","hours":60},{{Relate("Northern Pact", "Southern League", "neutral")}}]""") == "", "a war and a later peace fit in one event");
+        Check(Problems($$"""[{{Relate("Northern Pact", "Southern League")}},{"do":"letter","title":"Peace?","text":"Well?","choices":[{"label":"Yes","steps":[{{Relate("Northern Pact", "Southern League", "neutral")}}]},{"label":"No","steps":[]}]}]""") == ""
+            && Problems($$"""[{{Change("take", "Eastwatch", "Southern League")}},{"do":"letter","title":"Help?","text":"Well?","choices":[{"label":"Yes","steps":[{{Change("take", "Eastwatch", "Northern Pact")}}]},{"label":"No","steps":[]}]}]""") == "", "the player may end a war or win a settlement back in the same event");
+        Refused(Change("found", "Eastwatch", "Southern League"), "already is a settlement called", "a new settlement needs a name of its own");
+        Refused(Camp("Red Knives", "work site"), "only: ", "a camp a faction can't have tells what it can have");
+        var campDeal = JsonNode.Parse($$"""{"do":"letter","title":"Tip","text":"Pay?","choices":[{"label":"Yes","steps":[{{Pay}},{{Camp("Red Knives", "bandit camp")}}]},{"label":"No","steps":[]}]}""").AsObject();
+        Check(Excuse(Checked(campDeal)) != "", "a paid tip about a camp has a reason ready too");
+        void RunWorld(string step) => Steps.RunList(Json.Array($"[{step}]"), new Scene(Master, Map, new Planned { title = "World" }));
+        RunWorld(Change("destroy", "Lonely Hill"));
+        Check(!last.Destroyed && Letter("Far away") == null && Master.Decisions[^1].text.Contains("last one") && Master.lastSettlementTick < Find.TickManager.TicksGame, "the same is asked again when it happens, and then there is no letter: " + Master.Decisions[^1].text);
+        bool Links(string title, WorldObject place) => place != null && Letter(title) is { } letter && letter.lookTargets.PrimaryTarget.WorldObject == place;
+        float Tiles(WorldObject place) => Find.WorldGrid.ApproxDistanceInTiles(Map.Tile, place.Tile);
+        string Titled(string step, string title) => step.Replace("Far away", title);
+        Site CampOf(Faction owner) => Find.WorldObjects.Sites.FirstOrDefault(site => site.Faction == owner);
+        bool Stays(Site site) => site != null && site.GetComponent<TimeoutComp>().TicksLeft is > 0 and <= 100 * GenDate.TicksPerHour && Tiles(site) is >= 7 and <= 28;
+        var known = Find.WorldObjects.Settlements.ToHashSet();
+        Settlement Founded() => Find.WorldObjects.Settlements.FirstOrDefault(place => !known.Contains(place) && place.Tile != old.Tile);
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -529,6 +717,13 @@ public class SelfTest(Game game) : GameComponent
             ("""{"do":"event","name":"FarmAnimalsWanderIn","title":"Block animals","text":"They look lost."}""", () => Letter("Block animals") is ChoiceLetter letter
                 && letter.Text.Resolve() is var words && words.StartsWith("They look lost.") && words.Length > 20 && !words.Contains("BASETEXT")),
             ("""{"do":"event","name":"ShipChunkDrop","title":"Block chunk","text":"Something burns up."}""", () => Letter("Block chunk") is ChoiceLetter { Text: var words } && words.Resolve() == "Something burns up."),
+            (Titled(Relate("northern pact", "Southern League"), "Block war"), () => north.RelationKindWith(south) == FactionRelationKind.Hostile && south.RelationKindWith(north) == FactionRelationKind.Hostile && Letter("Block war")?.relatedFaction == north),
+            (Titled(Relate("Southern League", "Northern Pact", "ally"), "Block alliance"), () => north.RelationKindWith(south) == FactionRelationKind.Ally && south.RelationKindWith(north) == FactionRelationKind.Ally && Letter("Block alliance") != null),
+            (Titled(Change("destroy", "Eastwatch"), "Block ruins"), () => east.Destroyed && Find.WorldObjects.DestroyedSettlementAt(east.Tile) is { } ruins && ruins.Faction == north && Links("Block ruins", ruins)),
+            (Titled(Change("take", "Oldbridge", "Southern League"), "Block taken"), () => Find.WorldObjects.SettlementAt(old.Tile) is { Name: "Oldbridge" } taken && taken != old && taken.Faction == south && !Find.WorldObjects.AnyDestroyedSettlementAt(old.Tile) && Links("Block taken", taken)),
+            (Titled(Change("found", "New Haven", "Southern League"), "Block founded"), () => Founded() is { Name: "New Haven" } built && built.Faction == south && Tiles(built) is >= 7 and <= 28 && Links("Block founded", built)),
+            (Titled(Camp("Red Knives", "bandit camp"), "Block bandits"), () => Stays(CampOf(pirates)) && CampOf(pirates).ActualThreatPoints > 0 && Links("Block bandits", CampOf(pirates))),
+            (Titled(Camp("Northern Pact", "work site"), "Block work site"), () => Stays(CampOf(north)) && Links("Block work site", CampOf(north))),
             // The weakest raid there is must still bring someone.
             ("""{"do":"event","name":"RaidEnemy","strength":0.3,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
         ];
@@ -546,6 +741,20 @@ public class SelfTest(Game game) : GameComponent
             Check(check.Errors.Count == 0 && (worked == null ? !trouble.Contains("broke and") : trouble == "" && !waits && worked()), $"building block {kind}{(waits ? " (waits for a better moment)" : "")} {trouble}");
             yield return 0;
         }
+        // What the AI then reads about the world.
+        RunWorld(Camp("Southern League", "outpost"));
+        Refused(Camp("Red Knives", "outpost"), "3 camps", "a fourth camp is too many");
+        string world = Briefing.Write(Master, scan, Map, out _);
+        string PartOf(string title) => world.Split("\n--- " + title)[1].Split("\n--- ")[0];
+        Check(PartOf("SETTLEMENTS NEARBY").Contains("Oldbridge: ") && !world.Contains("Eastwatch: ") && PartOf("CAMPS AND").Contains("bandit camp: ") && PartOf("CAMPS AND").Contains("Red Knives, gone in 100 hours"), "the report shows settlements and camps nearby: " + PartOf("SETTLEMENTS NEARBY") + PartOf("CAMPS AND"));
+        Check(PartOf("FACTIONS AMONG").Contains("Northern Pact and Southern League: allies") && PartOf("FACTIONS AMONG").Contains("Red Knives with everyone"), "and how factions stand with each other:" + PartOf("FACTIONS AMONG"));
+        Check(world.Contains("The next settlement change may come 72 hours from now"), "and when the next settlement change is allowed: " + world.Split('\n')[^1]);
+        string league = Briefing.Lookup(JsonNode.Parse("""{"kind":"faction","query":"southern league"}""").AsObject(), Master, scan);
+        Check(league.Contains("Oldbridge: ") && league.Contains("Allies: Northern Pact") && league.Contains("Red Knives"), "a lookup tells the same about one faction: " + league);
+        Set.settlementsListed = 1;
+        world = Briefing.Write(Master, scan, Map, out _);
+        Set.settlementsListed = 10;
+        Check(PartOf("SETTLEMENTS NEARBY").Contains(" more not listed)") && PartOf("SETTLEMENTS NEARBY").Trim().Split('\n').Length == 3, "and lists as many settlements as the player wants");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
 
@@ -761,6 +970,166 @@ public class SelfTest(Game game) : GameComponent
     }
 
     // ---- The test with the real Claude: a few days of real play ----
+
+    // ---- Custom events ----
+
+    private static Workshop Workshop => Master.Workshop;
+
+    // From an idea in a plan to the event itself, with a real rehearsal in a second copy of the game.
+    private static IEnumerable<int> CustomEvents()
+    {
+        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        (Set.callLimit, Set.timeoutSeconds, Set.customModel) = (1000, 5, "claude-haiku-5-5");
+        Set.Key = "sk-not-for-the-copy";
+        void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
+
+        // Switched off, the AI hears nothing of it.
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(!File.ReadAllText(Path.Combine(Fake, "args-01.txt")).Contains("in_days") && !LastReport.Contains("CUSTOM EVENTS"), "switched off, custom events are not offered");
+        Set.customEvents = true;
+
+        Say(Answer("[]", ""","custom":{"missing":"","title":"A raid","in_days":3,"why":"x","idea":"Raiders come."}"""));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Workshop.Drafts.Count == 0, "an idea without a reason why nothing else can do it is not taken");
+
+        Say(Answer("[]", ""","custom":{"missing":"No step can bring in a hurt stranger.","title":"The hunted stranger","in_days":1,"why":"Mercy has a price.","idea":"A hurt stranger asks for shelter.\nThose who hunt them get in touch soon after."}"""));
+        Write("", """["PawnGenerator","ThingDef: steel","Settings"]""");
+        Write("public class Event : StoryEvent { public override void Start() { System.IO.File.Delete(\"x\"); Def<ThingDef>(\"Steeel\"); } }");
+        Write("public class Event : StoryEvent { public override void Start() { Def<ThingDef>(\"Steeel\"); End(); } }");
+        Write("public class Event : StoryEvent { public override void Start() { } public override void EveryHour() { if (HoursPassed > 30) Letter(Kept<Pawn>(\"nobody\").LabelShort, \"x\"); } }");
+        Write("```csharp\nusing System;\n" + Protocol.WriterExample + "\n```");
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].due - Find.TickManager.TicksGame > 2.9f * GenDate.TicksPerDay, "the idea is taken, and never for sooner than three days");
+        Set.callLimit = Set.CallsUsed + 1;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Status.StartsWith("waiting: half") && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "half of the requests are left for planning: " + Workshop.Status);
+        Set.callLimit = 1000;
+        Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
+        foreach (int _ in Frames(5)) yield return 0;
+        var clock = Stopwatch.StartNew();
+        bool shown = false;
+        while (Workshop.Drafts.Count > 0 && clock.Elapsed.TotalMinutes < 12 && !Workshop.Status.StartsWith("waiting:"))
+        {
+            if (!shown && Workshop.Status == "in rehearsal" && !LongEventHandler.AnyEventNowOrWaiting)
+            {
+                shown = true;
+                Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+                AccessTools.Field(typeof(MainTabWindow_Story), "page").SetValue(null, Enum.ToObject(AccessTools.Field(typeof(MainTabWindow_Story), "page").FieldType, 2));
+                AccessTools.Field(typeof(MainTabWindow_Story), "spoilers").SetValue(null, true);
+                foreach (int _ in Frames(40)) yield return 0;
+                ScreenshotTaker.TakeNonSteamShot("custom-rehearsal");
+                foreach (int _ in Frames(20)) yield return 0;
+                Find.MainTabsRoot.EscapeCurrentTab(false);
+                string own = GenFilePaths.ConfigFolderPath, copy = Path.Combine(Path.GetTempPath(), "RimSlop-rehearsal-" + Environment.ProcessId, "Config");
+                bool Has(string folder) => Directory.GetFiles(folder, "Mod_*RimSlop*.xml").Any(file => File.ReadAllText(file).Contains(Set.Key));
+                Check(Has(own) && Directory.GetFiles(copy, "Mod_*RimSlop*.xml").Length == 1 && !Has(copy), "API keys are not copied for the rehearsal");
+            }
+            yield return 0;
+        }
+        var prompts = Directory.GetFiles(Fake, "prompt-*.txt").Order().Skip(1).Select(File.ReadAllText).ToList();
+        Check(prompts[1].Contains("CUSTOM EVENTS") || prompts.Count > 1, "the report has its part");
+        Check(prompts.Count > 3 && prompts[3].Contains("static Pawn GeneratePawn(") && prompts[3].Contains("Steel (steel)") && prompts[3].Contains("not an allowed type"), "lookups show what the game offers, and nothing else");
+        Check(prompts.Count > 4 && prompts[4].Contains("System.IO.File.Delete is not allowed"), "forbidden code is sent back");
+        Check(prompts.Count > 5 && prompts[5].Contains("no ThingDef called") && prompts[5].Contains("Did you mean: Steel"), "a name the game doesn't have is sent back");
+        Check(prompts.Count > 6 && prompts[6].Contains("PROBLEMS IN THE REHEARSAL") && prompts[6].Contains("NullReferenceException"), "a mistake that only shows after hours is found in the rehearsal: " + (prompts.Count > 6 ? prompts[6].Split("PROBLEMS IN THE REHEARSAL").Last().Split('\n').ElementAtOrDefault(1) : ""));
+        var item = Master.Plans.FirstOrDefault(Steps.IsCustom);
+        Check(item != null, $"the good one passes and is planned, after {clock.Elapsed.TotalSeconds:0} s: {item?.steps} {Workshop.Status} {string.Join(" / ", Master.Decisions.TakeLast(2).Select(line => line.text))}");
+        if (item == null) yield break;
+        Check(!Workshop.WantsIdea, "the next idea is a while off");
+        GameDataSaveLoader.SaveGame("rimslop-custom");
+        GameDataSaveLoader.LoadGame("rimslop-custom");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        item = Master.Plans.FirstOrDefault(Steps.IsCustom);
+        Check(item != null, "it is still planned after saving and loading");
+        if (item == null) yield break;
+
+        item.tick = Find.TickManager.TicksGame;
+        foreach (int _ in Ticks(120)) yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Running.Count == 1 && Letter("Someone at the edge") != null, "it begins");
+        Check(!Json.Bool((JsonObject)Json.Array(item.steps)[0], "threat") || Master.RareTicks(Map, []).Any(rare => rare.what == Rare.BigThreat && Math.Abs(rare.tick - Find.TickManager.TicksGame) < 1000), "its enemies count as a big threat, so the next one keeps its distance");
+        Check(File.Exists(GenFilePaths.FilePathForSavedGame("Before a custom event")), "the game was saved just before");
+        GameDataSaveLoader.SaveGame("rimslop-custom");
+        Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("rimslop-custom")).Contains("override void"), "the save holds no code");
+        GameDataSaveLoader.LoadGame("rimslop-custom");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        var run = Workshop.Running.FirstOrDefault();
+        Check(run?.memory.Count == 1, "it goes on after loading");
+        if (run == null) yield break;
+        run.startTick -= GenDate.TicksPerHour;
+        foreach (int _ in Ticks(GenDate.TicksPerHour + 100)) yield return 0;
+        var question = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().FirstOrDefault();
+        Check(question?.Choices.Count() == 3, "its question comes: " + question?.Label.Resolve());
+        question?.OpenLetter();
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-choice");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        question?.Choices.ElementAt(1).action();
+        Check(Letter("They came") != null && Map.mapPawns.AllPawnsSpawned.Any(pawn => pawn.HostileTo(Faction.OfPlayer)), "the answer has its consequence: enemies are here");
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-attack");
+        foreach (int _ in Frames(20)) yield return 0;
+
+        // What can still go wrong at the real moment.
+        Steps.RunList([new JsonObject { ["do"] = "custom", ["name"] = new string('A', 64) }], new Scene(Master, Map, new Planned { title = "Not from here" }));
+        Check(Workshop.Running.All(one => one.title != "Not from here") && Master.Decisions.Last().text.Contains("has not tested it"), "code this computer never tested is not started");
+        foreach (string bad in (string[])["while (true) { }", "Again();", "Letter(Kept<Pawn>(\"x\").LabelShort, \"\");"])
+        {
+            string source = "public class Event : StoryEvent { public override void Start() { " + bad + " } void Again() { Again(); } }";
+            EventBuilder.Approve(source);
+            clock.Restart();
+            Workshop.Start(EventBuilder.Fingerprint(source), "Broken", Map);
+            Check(Workshop.Running.All(one => one.title != "Broken") && clock.Elapsed.TotalSeconds < 8 && Master.Decisions.Last().text.Contains("was stopped"), $"stopped without harm in {clock.Elapsed.TotalSeconds:0.0} s: {bad}");
+        }
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        AccessTools.Field(typeof(MainTabWindow_Story), "page").SetValue(null, Enum.ToObject(AccessTools.Field(typeof(MainTabWindow_Story), "page").FieldType, 0));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-decisions");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        RimSlopMod.Instance.page = RimSlopMod.Page.Story;
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("custom-settings");
+        Check(RimSlopMod.Instance.height <= 528, $"with custom events on, the Story settings still fit: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        Set.customEvents = false;
+        foreach (int _ in Ticks(120)) yield return 0;
+        Check(Workshop.Running.Count == 0, "switching it off ends what is going on");
+    }
+
+    // The real Claude writes one event from the idea in RIMSLOP_LIVE_IDEA. Everything it was told and wrote ends up in live\.
+    private static IEnumerable<int> LiveIdea()
+    {
+        Set.callLimit = 2 * int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_CALLS") ?? "12"); // Custom events get half.
+        Set.customModel = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_MODEL") ?? "opus";
+        Set.customEvents = true;
+        AccessTools.Field(typeof(GameMaster), "nextPlanTick").SetValue(Master, int.MaxValue);
+        Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 12 * GenDate.TicksPerDay);
+        Workshop.Add(new Draft { id = Master.NextId(), title = "Live idea", idea = Idea, due = Find.TickManager.TicksGame + 3 * GenDate.TicksPerDay });
+        var folder = Path.Combine(GenFilePaths.SaveDataFolderPath, "live");
+        Directory.CreateDirectory(folder);
+        var clock = Stopwatch.StartNew();
+        object writer = null;
+        while (Workshop.Drafts.Count > 0 && clock.Elapsed.TotalMinutes < 40)
+        {
+            writer = AccessTools.Field(typeof(Workshop), "writer").GetValue(Workshop) ?? writer;
+            yield return 0;
+        }
+        File.WriteAllText(Path.Combine(folder, "custom.txt"), AccessTools.Field(typeof(EventWriter), "message").GetValue(writer).ToString());
+        File.WriteAllText(Path.Combine(folder, "custom.cs"), ((EventWriter)writer).Source);
+        Check(Master.Plans.Any(Steps.IsCustom), $"{Set.customModel}: {Set.CallsUsed} requests, {clock.Elapsed.TotalMinutes:0.0} minutes. {Master.Decisions.Last().text}");
+    }
 
     private static IEnumerable<int> LiveScript()
     {

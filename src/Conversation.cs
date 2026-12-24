@@ -15,8 +15,11 @@ public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps, 
 public sealed record WeatherChoice(string Name, float Hours);
 public sealed record RollChoice(int Id, string Action, float Hours, JsonObject Step, string Why);
 
+public sealed record CustomIdea(string Title, float InDays, string Idea, string Why);
+
 public sealed class Plan
 {
+    public CustomIdea Custom;
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
     public readonly List<RollChoice> Rolls = [];
@@ -25,7 +28,7 @@ public sealed class Plan
     public int CondensedUntil;
 }
 
-// One planning talk: report -> lookups -> plan -> corrections. Claude runs in the background, the rest runs here on the game thread.
+// One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
 public sealed class Conversation
 {
     private const int MaxLookupRounds = 2;
@@ -44,8 +47,10 @@ public sealed class Conversation
     private JsonObject firstAnswer; // What is fine in it counts if the correction never comes. Read only then, because time goes on meanwhile.
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
-    private readonly string program = Claude.FindProgram(Settings.Current.program), model = Settings.Current.Model, effort = Settings.Current.effort;
-    private readonly TimeSpan timeout = TimeSpan.FromSeconds(Settings.Current.timeoutSeconds);
+    private readonly Service service = Settings.Current.Service;
+    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.Model, effort = Settings.Current.effort;
+    private readonly TimeSpan timeout = Settings.Current.Timeout;
+    private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
 
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
@@ -73,8 +78,8 @@ public sealed class Conversation
         }
         catch (Exception e)
         {
-            Log.Warning("[Rim Slop] Could not use Claude's answer. " + e);
-            Problem = "Claude's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
+            Log.Warning("[Rim Slop] Could not use the AI's answer. " + e);
+            Problem = "The AI's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
         if (Problem != null && firstAnswer != null)
         {
@@ -87,10 +92,12 @@ public sealed class Conversation
     private void Send()
     {
         if (clock.Elapsed > 2.5 * timeout) { Problem = "Planning took too long."; return; }
-        if (program == null) { Problem = "Claude Code was not found. See the settings."; return; }
+        if (missing != null) { Problem = missing + " See the settings."; return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
-        waiting = Task.Run(() => Claude.Ask(program, model, effort, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token));
+        waiting = Task.Run(() => service.Program != null
+            ? Programs.Ask(service, program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token)
+            : WebAi.Ask(service.Name, address, key, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)
@@ -138,8 +145,9 @@ public sealed class Conversation
         };
 
         float horizon = Horizon;
-        var threats = master.BigThreatTicks(map, plan.Cancel);
+        var rares = master.RareTicks(map, plan.Cancel);
         int waiting = master.Plans.Count(item => item.rollKey == "" && !plan.Cancel.Contains(item.id));
+        bool worldMoves = master.Plans.Any(item => !plan.Cancel.Contains(item.id) && Steps.MovesWorld(item.steps));
         int number = 0;
         foreach (var item in Json.List(answer, "events").Take(4))
         {
@@ -148,16 +156,17 @@ public sealed class Conversation
             var check = new Check(scan, map) { At = $"event {++number} \"{title}\"" };
             float hours = Json.Num(item, "in_hours") ?? 0;
             int tick = check.StartTick + Steps.Hours(hours), latest = tick;
-            (check.Tick, check.Latest, check.Threats) = (tick, latest, threats);
+            (check.Tick, check.Latest, check.Rares, check.WorldMoves) = (tick, latest, rares, worldMoves);
             if (waiting + plan.Events.Count >= MaxWaiting) check.Fail($"too many events are already waiting, at most {MaxWaiting}. Cancel some or leave this out");
             if (hours < 0 || hours > horizon) check.Fail($"in_hours must be from 0 to {horizon:0}");
             var steps = (item["steps"] as JsonArray)?.DeepClone() as JsonArray;
             if (steps is not { Count: > 0 }) check.Fail("has no steps");
             else Steps.CheckList(steps, check);
+            worldMoves = check.WorldMoves;
             if (check.Errors.Count == 0)
             {
                 plan.Events.Add(new PlannedEvent(title, hours, steps, Text.Clean(Json.Str(item, "why"), 200)));
-                threats.AddRange(Steps.BigThreatTicks(steps, ref tick, ref latest));
+                rares.AddRange(Steps.RareTicks(steps, ref tick, ref latest));
                 continue;
             }
             errors.AddRange(check.Errors);
@@ -171,6 +180,14 @@ public sealed class Conversation
             var found = Colony.Match(Json.Str(entry, "name"), RimSlop.Rolls.PossibleWeather(map), out string hint);
             if (found != null) plan.Weather.Add(new WeatherChoice(found.defName, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 72)));
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
+        }
+
+        // The last resort: without a reason why events and steps can't do it, there is none.
+        if (custom && answer["custom"] is JsonObject idea && Text.Clean(Json.Str(idea, "idea"), 1000, lines: true) is { Length: > 0 } what && Text.Clean(Json.Str(idea, "missing"), 400) is { Length: > 0 } missing)
+        {
+            Log.Message("[Rim Slop] A custom event is needed: " + missing);
+            string title = Text.Clean(Json.Str(idea, "title"), 60);
+            plan.Custom = new CustomIdea(title == "" ? "Something new" : title, Math.Clamp(Json.Num(idea, "in_days") ?? 5, Workshop.MinDays, Workshop.MaxDays), what, Text.Clean(Json.Str(idea, "why"), 200));
         }
 
         foreach (var entry in Json.List(answer, "rolls").Take(30)) ReadRoll(entry, plan, errors);
