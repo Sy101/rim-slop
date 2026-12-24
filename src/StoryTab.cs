@@ -55,7 +55,7 @@ public class MainTabWindow_Story : MainTabWindow
         Verse.Text.Anchor = TextAnchor.MiddleCenter;
         Widgets.Label(bar, $"Requests, last {settings.callPeriod.ToString().ToLowerInvariant()}: {settings.CallsUsed} / {settings.callLimit}");
         Verse.Text.Anchor = TextAnchor.UpperLeft;
-        TooltipHandler.TipRegion(bar, "How often Claude was asked, and how often it may be. Change it in the settings.");
+        TooltipHandler.TipRegion(bar, "How often the AI was asked, and how often it may be. Change it in the settings.");
 
         var body = new Rect(0, 125, inRect.width, inRect.height - 125);
         Widgets.DrawMenuSection(body);
@@ -78,7 +78,7 @@ public class MainTabWindow_Story : MainTabWindow
     {
         if (!Settings.Current.aiOn) return "Turn it on in the settings.";
         int left = master.NextPlanTick - Find.TickManager.TicksGame;
-        string next = master.Thinking ? "Waiting for Claude." : left <= 0 ? "Next plan: as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
+        string next = master.Thinking ? "Waiting for the AI." : left <= 0 ? "Next plan: as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
         return master.Problem == "" ? next : $"{master.Problem} {next}";
     }
 

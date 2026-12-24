@@ -375,7 +375,9 @@ public class SelfTest(Game game) : GameComponent
 
         foreach (int _ in EveryBlock()) yield return 0;
 
-        // 7. With another storyteller the mod keeps out of the way.
+        foreach (int _ in WebService()) yield return 0;
+
+        // 8. With another storyteller the mod keeps out of the way.
         Find.Storyteller.def = StorytellerDefOf.Cassandra;
         three.mindState.mentalStateHandler.CurState?.RecoverFromState();
         AccessTools.Field(typeof(MentalBreaker), "ticksUntilCanDoMentalBreak").SetValue(three.mindState.mentalBreaker, 0);
@@ -386,6 +388,52 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in Ticks(600)) yield return 0;
         Check(Asked == asked && !Master.Thinking, "and Claude is not started");
         Find.Storyteller.def = Catalog.Ours;
+    }
+
+    // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
+    private static IEnumerable<int> WebService()
+    {
+        const string Secret = "sk-test-0123456789wxyz";
+        int asked = Asked;
+        (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asked && Master.Problem.Contains("no API key for OpenAI"), "without a key nothing is asked: " + Master.Problem);
+
+        (Set.Key, Set.program) = (Secret, @"D:\npm\node.exe");
+        Set.Write();
+        // What the game does when it starts.
+        var loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program, "service, model, key and a typed path are still there after a restart");
+
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        AccessTools.Field(typeof(RimSlopMod), "scroll").SetValue(RimSlopMod.Instance, UnityEngine.Vector2.zero);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-openai");
+        foreach (int _ in Frames(20)) yield return 0;
+        (Set.program, Set.service, Set.model, Set.address) = (Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM"), "local", "", "http://localhost:47832");
+        Check(Set.Key == "" && Set.Missing.Contains("No local model"), "another service does not get that key, and a local one needs a model");
+        Check(Set.Address == "http://localhost:47832/v1", "an address without /v1 is completed");
+        Set.model = "qwen3:8b";
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-other");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(Set.Address + "/");
+        server.Start();
+        var body = Task.Run(async () =>
+        {
+            var context = await server.GetContextAsync();
+            string sent = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+            string plan = Answer("""[{"title":"From the web","in_hours":5,"steps":[{"do":"letter","title":"Web","text":"Hello."}]}]""").ToJsonString();
+            context.Response.Close(System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = plan } }) }.ToJsonString()), false);
+            return sent;
+        });
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asked && Master.Problem == "" && Master.Plans.Any(item => item.title == "From the web"), "a web service makes the plan, without Claude Code: " + Master.Problem);
+        Check(body.IsCompletedSuccessfully && JsonNode.Parse(body.Result) is { } request && (string)request["model"] == "qwen3:8b" && ((string)request["messages"][1]["content"]).Contains("CAN HAPPEN NOW"), "it got the model name and the report");
+        (Set.service, Set.model) = ("claude", "sonnet");
     }
 
     // Every building block passes the check and does its thing in the game. Delay and chance are covered by the choice above.
@@ -911,6 +959,7 @@ public class SelfTest(Game game) : GameComponent
     {
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
         (Set.callLimit, Set.timeoutSeconds, Set.customModel) = (1000, 5, "claude-haiku-5-5");
+        Set.Key = "sk-not-for-the-copy";
         void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
 
         // Switched off, the AI hears nothing of it.
@@ -951,6 +1000,9 @@ public class SelfTest(Game game) : GameComponent
                 ScreenshotTaker.TakeNonSteamShot("custom-rehearsal");
                 foreach (int _ in Frames(20)) yield return 0;
                 Find.MainTabsRoot.EscapeCurrentTab(false);
+                string own = GenFilePaths.ConfigFolderPath, copy = Path.Combine(Path.GetTempPath(), "RimSlop-rehearsal-" + Environment.ProcessId, "Config");
+                bool Has(string folder) => Directory.GetFiles(folder, "Mod_*RimSlop*.xml").Any(file => File.ReadAllText(file).Contains(Set.Key));
+                Check(Has(own) && Directory.GetFiles(copy, "Mod_*RimSlop*.xml").Length == 1 && !Has(copy), "API keys are not copied for the rehearsal");
             }
             yield return 0;
         }

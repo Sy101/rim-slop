@@ -3,7 +3,7 @@
   <StorytellerDef ParentName="BaseStoryteller">
     <defName>RimSlop</defName>
     <label>Rim Slop</label>
-    <description>An AI that reads your colony's story and decides what happens next: raids, traders, quests, weather, breakdowns of all kinds, and events it makes up itself.\n\nIt uses the Claude Code installed on this computer. When Claude is not available, a normal storyteller stands in until it is back.</description>
+    <description>An AI that reads your colony's story and decides what happens next: raids, traders, quests, weather, breakdowns of all kinds, and events it makes up itself.\n\nIt uses your own AI plan, a model on your computer or an API key. Choose which in the mod settings. When the AI is not available, a normal storyteller stands in until it is back.</description>
     <portraitLarge>RimSlop/Storyteller</portraitLarge>
     <portraitTiny>RimSlop/Storyteller</portraitTiny>
     <listOrder>60</listOrder>

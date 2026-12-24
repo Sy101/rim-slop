@@ -28,7 +28,7 @@ public sealed class Plan
     public int CondensedUntil;
 }
 
-// One planning talk: report -> lookups -> plan -> corrections. Claude runs in the background, the rest runs here on the game thread.
+// One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
 public sealed class Conversation
 {
     private const int MaxLookupRounds = 2;
@@ -47,9 +47,10 @@ public sealed class Conversation
     private JsonObject firstAnswer; // What is fine in it counts if the correction never comes. Read only then, because time goes on meanwhile.
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
-    private readonly string program = Claude.FindProgram(Settings.Current.program), model = Settings.Current.Model, effort = Settings.Current.effort;
+    private readonly Service service = Settings.Current.Service;
+    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.Model, effort = Settings.Current.effort;
+    private readonly TimeSpan timeout = Settings.Current.Timeout;
     private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
-    private readonly TimeSpan timeout = TimeSpan.FromSeconds(Settings.Current.timeoutSeconds);
 
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
@@ -77,8 +78,8 @@ public sealed class Conversation
         }
         catch (Exception e)
         {
-            Log.Warning("[Rim Slop] Could not use Claude's answer. " + e);
-            Problem = "Claude's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
+            Log.Warning("[Rim Slop] Could not use the AI's answer. " + e);
+            Problem = "The AI's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
         if (Problem != null && firstAnswer != null)
         {
@@ -91,10 +92,12 @@ public sealed class Conversation
     private void Send()
     {
         if (clock.Elapsed > 2.5 * timeout) { Problem = "Planning took too long."; return; }
-        if (program == null) { Problem = "Claude Code was not found. See the settings."; return; }
+        if (missing != null) { Problem = missing; return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
-        waiting = Task.Run(() => Claude.Ask(program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
+        waiting = Task.Run(() => service.Program != null
+            ? Programs.Ask(service, program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token)
+            : WebAi.Ask(service.Name, address, key, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)

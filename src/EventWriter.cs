@@ -11,7 +11,7 @@ using Verse;
 
 namespace RimSlop;
 
-// Has one custom event written: idea -> code -> compile and check -> rehearse in a hidden copy of the game. Mistakes go back to Claude until it works.
+// Has one custom event written: idea -> code -> compile and check -> rehearse in a hidden copy of the game. Mistakes go back to the AI until it works.
 public sealed class EventWriter
 {
     private const int MaxLookups = 5, MaxFixes = 6;
@@ -19,7 +19,8 @@ public sealed class EventWriter
 
     private readonly StringBuilder message = new();
     private readonly CancellationTokenSource cancel = new();
-    private readonly string program = Claude.FindProgram(Settings.Current.program), model = Settings.Current.CustomModel, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
+    private readonly Service service = Settings.Current.Service;
+    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.CustomModel, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
     private readonly string title;
     private Task<AiReply> asking;
     private Task<Built> building;
@@ -124,11 +125,13 @@ public sealed class EventWriter
 
     private void Send()
     {
-        if (program == null) { Problem = "Claude Code was not found"; return; }
+        if (missing != null) { Problem = missing.TrimEnd('.'); return; }
         // The other half is for planning the days, which can't wait.
         if (Settings.Current.CallsUsed * 2 >= Settings.Current.callLimit || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
         string text = message.ToString();
-        asking = Task.Run(() => Claude.Ask(program, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token));
+        asking = Task.Run(() => service.Program != null
+            ? Programs.Ask(service, program, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token)
+            : WebAi.Ask(service.Name, address, key, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)
@@ -140,7 +143,7 @@ public sealed class EventWriter
             message.Append("\n\n=== YOU LOOKED UP ===\n").Append(string.Join("\n", wanted.Select(query => EventReference.Look(query))));
             Send();
         }
-        else if (code == "") Problem = "Claude sent no code";
+        else if (code == "") Problem = "the AI sent no code";
         else
         {
             Source = Regex.Replace(code, @"^```\w*\s*|\s*```$|^using [\w.]+;\s*$", "", RegexOptions.Multiline).Trim();
