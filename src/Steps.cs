@@ -595,15 +595,19 @@ public static class Steps
     private static Outcome RunBreak(JsonObject step, Scene scene)
     {
         var def = Def<MentalBreakDef>(step);
-        var pawn = Someone(step, _ => true);
+        bool random = Json.Str(step, "who") == "random";
+        bool Unhappy(Pawn pawn) => Colony.MoodAllows(pawn) != MentalBreakIntensity.None;
+        bool Busy(Pawn pawn) => !pawn.Awake() || pawn.InMentalState || pawn.Downed;
+        var pawn = Someone(step, pawn => !random || (Unhappy(pawn) && Rolls.CanBreak(pawn)));
+        if (pawn == null && random) return Someone(step, pawn => Unhappy(pawn) && Busy(pawn)) != null ? Outcome.Later : scene.Fail("nobody could have a breakdown");
         if (pawn == null) return Outcome.Failed;
-        if (Colony.MoodAllows(pawn) == MentalBreakIntensity.None)
+        if (!Unhappy(pawn))
         {
             scene.Master.Note($"{pawn.LabelShort} feels better, so there is no breakdown.");
             scene.Master.ForgetHold(pawn);
             return Outcome.Done;
         }
-        if (!pawn.Awake() || pawn.InMentalState || pawn.Downed) return Outcome.Later;
+        if (Busy(pawn)) return Outcome.Later;
         // Hours may have passed since this was chosen, for example nobody is near to insult any more. Then a similar one takes its place.
         if (!BreakFits(pawn, def))
             def = DefDatabase<MentalBreakDef>.AllDefs.Where(other => BreakFits(pawn, other)).OrderBy(other => Math.Abs(other.intensity - def.intensity))
@@ -748,6 +752,7 @@ public class Thought_Story : Thought_Memory
 
     public override string LabelCap => reason.CapitalizeFirst();
     public override float MoodOffset() => offset;
+    public override bool GroupsWith(Thought other) => base.GroupsWith(other) && LabelCap == other.LabelCap;
 
     public override void ExposeData()
     {

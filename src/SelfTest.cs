@@ -533,6 +533,47 @@ public class SelfTest(Game game) : GameComponent
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
 
+        // Each reason for a mood counts on its own, however many there are. Only the same one stacks, as in the game.
+        var sad = fresh[2];
+        var feelings = sad.needs.mood.thoughts;
+        void Feel(string reason, int amount) => Steps.RunList([new JsonObject { ["do"] = "mood", ["who"] = Id(2), ["amount"] = amount, ["hours"] = 10, ["text"] = reason }], new Scene(Master, Map, new Planned { title = "Moods" }));
+        string Rows()
+        {
+            var rows = new List<Thought>();
+            feelings.GetDistinctMoodThoughtGroups(rows);
+            return string.Join(", ", rows.OfType<Thought_Story>().Select(row => $"{row.LabelCap} x{feelings.memories.NumMemoriesInGroup(row)} {feelings.MoodOffsetOfGroup(row):0}"));
+        }
+        Feel("helped a stranger", 6);
+        float moodBefore = feelings.TotalMoodOffset();
+        Feel("bad omen", -10);
+        Check(Rows() == "Helped a stranger x1 6, Bad omen x1 -10" && Math.Abs(feelings.TotalMoodOffset() - moodBefore + 10) < 0.01f, "two story moods are two rows with their full effect: " + Rows());
+        for (int i = 0; i < 6; i++) Feel("bad omen", -10);
+        for (int i = 1; i <= 5; i++) Feel("reason " + i, i);
+        Check(Rows().StartsWith("Helped a stranger x1 6, Bad omen x5 ") && Rows().EndsWith(", Reason 1 x1 1, Reason 2 x1 2, Reason 3 x1 3, Reason 4 x1 4, Reason 5 x1 5"), "no reason pushes out another: " + Rows());
+        feelings.memories.RemoveMemoriesOfDef(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
+
+        // A random breakdown finds the one unhappy person. A single hit could be luck, so it has to work every time.
+        var moods = Colony.People().Where(pawn => pawn.needs?.mood != null).ToDictionary(pawn => pawn, pawn => pawn.needs.mood.CurLevel);
+        foreach (var pawn in moods.Keys) Mood(pawn, 1);
+        Mood(sad, sad.mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
+        void RandomBreak() => Steps.RunList([new JsonObject { ["do"] = "mental_break", ["who"] = "random", ["name"] = gloom }], new Scene(Master, Map, new Planned { title = "Random break", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
+        int hits = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            sad.mindState.mentalStateHandler.CurState?.RecoverFromState();
+            WakeAll();
+            RandomBreak();
+            if (sad.InMentalState) hits++;
+        }
+        Check(hits == 10 && moods.Count > 3, $"a random breakdown hits the one unhappy person of {moods.Count}: {hits} of 10 times");
+        RandomBreak();
+        Check(((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Random break") == 1, "and waits while that person already has one");
+        sad.mindState.mentalStateHandler.CurState?.RecoverFromState();
+        Mood(sad, 1);
+        RandomBreak();
+        Check(!sad.InMentalState && Master.Decisions.Any(line => line.text == "\"Random break\": nobody could have a breakdown"), "with nobody unhappy the player can read that it did not happen");
+        foreach (var (pawn, level) in moods) Mood(pawn, level);
+
         // Someone dies while there are stories about them.
         fresh[1].Name = new NameTriple("Rose", "Rose", "Smith");
         Say(Answer($$"""
