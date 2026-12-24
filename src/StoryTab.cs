@@ -97,29 +97,30 @@ public class MainTabWindow_Story : MainTabWindow
         return string.Join(" ", new[] { master.Thinking ? "" : master.Problem, next, master.AiInCharge ? "" : standIn + " until then." }.Where(part => part != ""));
     }
 
-    private static IEnumerable<(string when, string text, bool quiet)> Lines(GameMaster master)
+    // A line has the tick it is from, or in words when it is. Turning a tick into a date takes long, so that is left until the line is drawn.
+    private static IEnumerable<(int tick, string when, string text, bool quiet)> Lines(GameMaster master)
     {
         switch (page)
         {
             case Page.Decisions:
-                foreach (var line in master.Decisions.Reverse()) yield return (When(line.tick), line.text, line.problem);
+                foreach (var line in master.Decisions.Reverse()) yield return (line.tick, null, line.text, line.problem);
                 break;
             case Page.Chronicle:
-                foreach (var line in master.Chronicle.Reverse()) yield return (When(line.tick), line.text, false);
+                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, line.text, false);
                 break;
             case Page.Plans when spoilers:
-                foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return ("in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title), false);
-                foreach (var draft in master.Workshop.Drafts) yield return ("custom event", $"{Text.ForPlayer(draft.title)} ({master.Workshop.Status}): {Text.ForPlayer(draft.idea)}", false);
-                foreach (var roll in master.Held) yield return ("undecided", Text.ForPlayer(roll.what), false);
-                foreach (var entry in master.Sky) yield return ("weather", $"{DefDatabase<WeatherDef>.GetNamedSilentFail(entry.weather)?.LabelCap ?? entry.weather} for {entry.ticks.ToStringTicksToPeriod()}", false);
-                if (master.Notes != "") yield return ("AI's notes", Text.ForPlayer(master.Notes), false);
+                foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return (0, "in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title), false);
+                foreach (var draft in master.Workshop.Drafts) yield return (0, "custom event", $"{Text.ForPlayer(draft.title)} ({master.Workshop.Status}): {Text.ForPlayer(draft.idea)}", false);
+                foreach (var roll in master.Held) yield return (0, "undecided", Text.ForPlayer(roll.what), false);
+                foreach (var entry in master.Sky) yield return (0, "weather", $"{DefDatabase<WeatherDef>.GetNamedSilentFail(entry.weather)?.LabelCap ?? entry.weather} for {entry.ticks.ToStringTicksToPeriod()}", false);
+                if (master.Notes != "") yield return (0, "AI's notes", Text.ForPlayer(master.Notes), false);
                 break;
         }
     }
 
     private static string When(int tick) => GenDate.DateShortStringAt(GenDate.TickGameToAbs(tick), Find.CurrentMap != null ? Find.WorldGrid.LongLatOf(Find.CurrentMap.Tile) : Vector2.zero);
 
-    private void DrawLines(Rect rect, List<(string when, string text, bool quiet)> lines, string none)
+    private void DrawLines(Rect rect, List<(int tick, string when, string text, bool quiet)> lines, string none)
     {
         if (lines.Count == 0) { Widgets.NoneLabel(rect.y + 10, rect.width, none); return; }
         const float WhenWidth = 110;
@@ -130,16 +131,21 @@ public class MainTabWindow_Story : MainTabWindow
         {
             float rowHeight = Mathf.Max(28, Verse.Text.CalcHeight(lines[i].text, view.width - WhenWidth) + 8);
             var row = new Rect(0, y, view.width, rowHeight);
+            y += rowHeight;
+            // Out of view. Not to the pixel, because a long date can be taller than its row.
+            if (row.yMax < scroll.y - 100 || row.y > scroll.y + rect.height) continue;
             if (i % 2 == 1) Widgets.DrawLightHighlight(row);
             GUI.color = ColoredText.SubtleGrayColor;
-            if (i == 0 || lines[i].when != lines[i - 1].when) Widgets.Label(new Rect(4, y + 4, WhenWidth - 8, rowHeight), lines[i].when);
+            string when = WhenOf(lines[i]);
+            if (i == 0 || when != WhenOf(lines[i - 1])) Widgets.Label(new Rect(4, row.y + 4, WhenWidth - 8, rowHeight), when);
             if (!lines[i].quiet) GUI.color = Color.white;
-            Widgets.Label(new Rect(WhenWidth, y + 4, view.width - WhenWidth, rowHeight), lines[i].text);
+            Widgets.Label(new Rect(WhenWidth, row.y + 4, view.width - WhenWidth, rowHeight), lines[i].text);
             GUI.color = Color.white;
-            y += rowHeight;
         }
         height = y;
         Widgets.EndScrollView();
+
+        static string WhenOf((int tick, string when, string text, bool quiet) line) => line.when ?? When(line.tick);
     }
 }
 
