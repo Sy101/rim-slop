@@ -77,12 +77,14 @@ public static class Rolls
 
     private static readonly FieldInfo Duration = AccessTools.Field(typeof(WeatherDecider), "curWeatherDuration");
 
+    public static int WeatherHoursLeft(Map map) => Math.Max(0, (int)Duration.GetValue(map.weatherDecider) - map.weatherManager.curWeatherAge) / GenDate.TicksPerHour;
+
     // Turns the sky now. A flashstorm or similar still wins.
     public static bool StartWeather(Map map, WeatherDef def, int ticks)
     {
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
         var sky = map.weatherManager;
-        // What is already there only lasts longer. A transition would end what came with it, such as the flood of a torrential rain, and draw it twice.
+        // What is already there goes on. A transition would end what came with it, such as the flood of a torrential rain, and draw it twice.
         if (sky.curWeather != def) sky.TransitionTo(def);
         Duration.SetValue(map.weatherDecider, sky.curWeatherAge + ticks);
         return true;

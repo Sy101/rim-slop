@@ -50,7 +50,7 @@ public static class Briefing
         var places = scan.Events.Select(option => option.place).Distinct().ToList();
         Part(text, "CAN HAPPEN NOW", EventList(scan, places.Count > 1), Math.Max(9000, 60 * settings.eventsListed), count: settings.eventsListed);
         Part(text, "QUESTS", InFairOrder(scan.Quests).Select(Catalog.Describe), Math.Max(3000, 50 * settings.questsListed), count: settings.questsListed);
-        Part(text, "WEATHER (now: " + map.weatherManager.curWeather.defName + ")", Rolls.PossibleWeather(map).Select(def => def.defName), 1000);
+        Part(text, $"WEATHER (now: {map.weatherManager.curWeather.defName}, for {Rolls.WeatherHoursLeft(map)} more hours)", Rolls.PossibleWeather(map).Select(def => def.defName), 1000);
         Part(text, "ILLNESSES", Catalog.Illnesses.Keys.Select(def => def.defName), 3000);
 
         int bigThreat = master.AllowedTick(map, Rare.BigThreat) - Find.TickManager.TicksGame, settlement = master.AllowedTick(map, Rare.Settlement) - Find.TickManager.TicksGame;
