@@ -121,7 +121,7 @@ public static class Colony
         hint = "";
         var all = pool.ToList();
         string plain = Text.Plain(name);
-        var found = plain == "" ? null : all.Find(def => Text.Plain(def.defName) == plain) ?? all.Find(def => Text.Plain(def.label) == plain);
+        var found = plain == "" ? null : all.Find(def => Text.IsPlain(def.defName, plain)) ?? all.Find(def => Text.IsPlain(def.label, plain));
         if (found != null) return found;
         var near = all.Select(def => (def, like: System.Math.Max(Text.Likeness(def.defName, name), Text.Likeness(def.label, name))))
             .Where(pair => pair.like > 0.3f).OrderByDescending(pair => pair.like).Take(5).Select(pair => pair.def.defName).ToList();
