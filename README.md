@@ -36,7 +36,7 @@ Open **Options > Mod options > Rim Slop** and pick an AI service:
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in |
 | Google AI plan | [Antigravity](https://antigravity.google), signed in. Run `agy` once in a terminal to do that |
 | Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. Then pick the model under **Model** |
-| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then choose **API key > Change > Paste** |
+| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then click **Paste from the clipboard** next to **API key** |
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
 

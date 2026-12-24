@@ -23,7 +23,7 @@ public static class Rolls
         ("prison_break", "Prison breaks"),
         ("slave_rebellion", "Slave rebellions"),
         ("social_fight", "Social fights"),
-        ("illness", "Illness, such as heart attacks"),
+        ("illness", "Random illness"),
         ("breakdown", "Machine breakdowns"),
     ];
 
