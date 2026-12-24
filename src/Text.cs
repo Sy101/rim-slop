@@ -77,6 +77,17 @@ public static class Json
     public static IEnumerable<JsonObject> List(JsonObject obj, string key) =>
         obj[key] is JsonArray array ? array.OfType<JsonObject>() : [];
 
+    // The object in an answer written as text, or null. Some models put their thoughts or a code fence around it.
+    public static JsonObject Inside(string text)
+    {
+        int thoughts = text.LastIndexOf("</think>", StringComparison.Ordinal);
+        if (thoughts >= 0) text = text[thoughts..];
+        int from = text.IndexOf('{'), to = text.LastIndexOf('}');
+        // A repeated field would otherwise only break when it is read.
+        try { return from < 0 || to < from ? null : JsonNode.Parse(text[from..(to + 1)], null, new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
+
     public static JsonArray Array(string json)
     {
         try { return JsonNode.Parse(json ?? "") as JsonArray ?? []; }

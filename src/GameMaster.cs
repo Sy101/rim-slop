@@ -116,7 +116,7 @@ public class GameMaster : GameComponent
     private StandIn standIn;
     private bool fighting;
     private bool atLimit;
-    private readonly List<Pawn> goneMeanwhile = []; // Since Claude got the report, so the coming plan may still speak of them.
+    private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
 
     public GameMaster(Game game)
@@ -175,7 +175,7 @@ public class GameMaster : GameComponent
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
-        if (Claude.FindProgram(Settings.Current.program) == null) { PlanningFailed("Claude Code was not found. See the settings."); return; }
+        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
         scan = new Scan();
@@ -228,7 +228,7 @@ public class GameMaster : GameComponent
         if (plan.Reason != "") Decide(plan.Reason);
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
         foreach (var item in plan.Events)
-            // From now, not from when Claude was asked: a long think at full speed can take a day, and then everything would come at once.
+            // From now, not from when the AI was asked: a long think at full speed can take a day, and then everything would come at once.
             Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours)).why = item.Why;
         if (plan.Weather.Count > 0)
         {
