@@ -74,13 +74,14 @@ All C#, inside the mod, with no helper program:
 
 - `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format.
 - `Conversation.cs` runs one planning talk. `Service.cs` lists the AI services, `Programs.cs` starts Claude Code, Codex or Antigravity in the background, `WebAi.cs` asks local models and API services.
-- `Steps.cs` checks and runs the building blocks. `Catalog.cs` finds every event and quest, also from other mods.
+- `Steps.cs` checks and runs the building blocks, `World.cs` those for the world map. `Catalog.cs` finds every event and quest, also from other mods.
 - `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls and brings in the stand-in storyteller.
 - `Rolls.cs` catches the game's own dice. `Settings.cs` and `StoryTab.cs` are what the player sees.
 
 ### Rules the checker enforces
 - What comes within a day must be possible now. Later steps and consequences of a choice only need to exist.
 - Big threats keep their distance, delays counted. What the player chooses themselves is exempt.
+- Settlement changes do the same: 3 days apart. A settlement stays if it is its faction's last one, if a quest, a trade request, pods or a player's caravan on their way need it, or if it has a map open. No new one closer than 7 tiles, or with 12 already within 27 tiles. At most 3 camps within 27 tiles. This holds for later steps too, and is asked again when the step runs.
 - The last choice of a letter is always free. Its window can't be put off forever, so a colony with nothing would be stuck.
 - When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
@@ -88,6 +89,7 @@ All C#, inside the mod, with no helper program:
 - **AI service and model:** a list of models for each service, plus a free text field for others. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Request limit:** a number per real hour, day or week, counted back from now.
 - **Reasoning level (advanced):** `--effort`. Each level has its own time limit. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
+- **Report size (advanced):** the most people, factions, settlements nearby, active quests, days of recent events, events and new quests the report lists. The size limit of each part grows with its setting. With everything at the maximum the report stays under about 100,000 characters.
 
 ### Who controls what
 Decided: the AI controls everything that can happen, unless a mod or quest forces an event at that moment.
@@ -95,6 +97,7 @@ Decided: the AI controls everything that can happen, unless a mod or quest force
 - **Storyteller events and new quests:** only the AI starts them. Keep inheriting `BaseStoryteller` for the game endings, one-time story quests and direct consequences such as drilling infestations. Its randomly timed components (work sites, epic quests, beggars, pilgrims, Gauranlen pods, Polux trees, noxious haze) should be removed from our storyteller, so the AI decides those too.
 - **The game's own random rolls:** mental breaks, weather, inspirations, parties, prison breaks, slave rebellions, social fights, random illness and breakdowns. These don't go through the storyteller, so each kind needs its own Harmony hook. A roll becomes a proposal that the AI can release, delay, change or drop. The AI can also start one itself.
 - **Mental breaks can't be held forever:** the AI can delay one by up to two in-game days. After that the game's normal roll takes over, so bad mood still matters.
+- **The world map:** the AI can make two other factions hostile, neutral or allied, destroy a settlement, let another faction take it, found a new one near the colony, and set up a camp the player can raid. The game does all of this silently, so each step sends its own letter with a link to the place. Relations with the player stay with the goodwill step. Raid sources and condition causers are left out, because they attack outside our threat spacing.
 - **Forced events:** anything a mod, scenario or accepted quest starts directly goes ahead. One hook on `IncidentWorker.TryExecute` records most of them, and the AI plans around them. We can't tell a mod's scripted event from its private random timer, so both count as forced.
 - **Direct consequences** such as wounds, starvation and fire spreading stay with the game.
 - **AI unavailable:** a normal storyteller and the game's own rolls take over.
@@ -103,7 +106,7 @@ Decided: the AI controls everything that can happen, unless a mod or quest force
 Read every `IncidentDef` and `QuestScriptDef` when the game loads and hard-code none. In a library of 1,416 installed mods, 64 add about 278 events on top of the 91 in the base game and DLCs. Almost none have a description, so send name, letter text, category and source mod. Leave out events with a base chance of 0 by default, because their mod normally starts them itself.
 
 ### Custom events: recipes
-Decided: the AI writes events as data, not code. A recipe is a list of steps made from building blocks we write and test (letter with choices, any event, items, illness, faction relations, weather, delay). The consequences sit inside each choice.
+Decided: the AI writes events as data, not code. A recipe is a list of steps made from building blocks we write and test (letter with choices, any event, items, illness, faction relations, settlements, camps, weather, delay). The consequences sit inside each choice.
 
 - **Check:** all names exist, strength is within limits, it fits the current colony.
 - **Repair:** on failure, send the errors back once, then fall back to a normal event.
@@ -119,10 +122,10 @@ Claude Code is used only as "text in, JSON out", with its own tools switched off
 Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none.
 
 ### Memory
-Each part has a fixed size limit, so the briefing doesn't grow with the colony's age:
+Each part has a size limit, so the briefing doesn't grow with the colony's age. What is left out is counted:
 
 - **Chronicle:** the whole game in brief. The mod itself records deaths, births and marriages.
-- **Recent days:** detailed events from about the last 5 to 10 days. The AI condenses older ones into the chronicle during its normal planning call.
+- **Recent days:** detailed events from the last 7 days (a setting). The AI condenses older ones into the chronicle during its normal planning call. What doesn't fit waits for the next one.
 - **Colony now:** people, mood, food, wealth and threats.
 - **Story notes:** the AI's open plot threads.
 
