@@ -32,7 +32,7 @@ The plan:
 Steps ("do" picks the kind, other fields as listed):
 - event: name from CAN HAPPEN NOW (a step more than a day away, or inside a choice, may use any event you find by lookup), optional strength (1 = normal for this colony), optional title and text for the letter. Optional target, if the list shows more than one place.
 - quest: name from QUESTS, optional strength.
-- letter: title, text, tone (good, neutral, bad, threat). Add choices to let the player decide: 2 to 4 choices, each with a label and its own steps that run only if picked. steps may be empty. The last choice must be free, without take_items, so there is always a way out. Everything that follows from a choice goes inside that choice. A letter with choices must be the last step in its list. Optional hours the player has to answer (1 to 72, default 24).
+- letter: title, text, tone (good, neutral, bad, threat). Add choices to let the player decide: 2 to 4 choices, each with a label, its own steps that run only if picked, and if_not. steps may be empty. An event or quest among those steps can turn out to be impossible when its time comes: if_not is what the player reads then, one or two sentences with a reason from the story, for example why the caravan never made it. What they paid is lost: never write that it was, or will be, sent back. Leave if_not empty if the choice has no event or quest. The last choice must be free, without take_items, so there is always a way out. Everything that follows from a choice goes inside that choice. A letter with choices must be the last step in its list. Optional hours the player has to answer (1 to 72, default 24).
 - items: name, amount. Falls from the sky in pods. Item names in plain English are fine, for example "herbal medicine".
 - take_items: name, amount. Takes them from the colony. Only inside a choice, so the player agrees to it, and not inside chance. The cost is shown on the choice.
 - illness: name from ILLNESSES, who.
@@ -64,7 +64,7 @@ Use names exactly as listed. Only use what is listed or found by a lookup. The g
 "do":{"type":"string","enum":["event","quest","letter","items","take_items","illness","goodwill","mood","weather","mental_break","inspiration","party","prison_break","slave_rebellion","social_fight","breakdown","delay","chance"]},
 "name":{"type":"string"},"who":{"type":"string"},"with":{"type":"string"},"target":{"type":"string"},"amount":{"type":"number"},"strength":{"type":"number"},"hours":{"type":"number"},"percent":{"type":"number"},
 "title":{"type":"string"},"text":{"type":"string"},"tone":{"type":"string","enum":["good","neutral","bad","threat"]},
-"choices":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["label","steps"],"properties":{"label":{"type":"string"},"steps":{"$ref":"#/$defs/steps"}}}},
+"choices":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["label","steps","if_not"],"properties":{"label":{"type":"string"},"if_not":{"type":"string"},"steps":{"$ref":"#/$defs/steps"}}}},
 "steps":{"$ref":"#/$defs/steps"},"otherwise":{"$ref":"#/$defs/steps"}}}}}}
 """;
 }

@@ -465,6 +465,27 @@ public class SelfTest(Game game) : GameComponent
         Check(IncidentWorker_Picky.Fired.SequenceEqual([full, low]), $"a weak event that has to wait for another reason stays weak: {waiting}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
         Find.Storyteller.difficulty.threatScale = scale;
 
+        // The player paid for something that then can't happen: they hear why.
+        JsonObject Offer(string price, string more = "") => JsonNode.Parse($$"""{"do":"letter","title":"Offer","text":"Pay?","choices":[{"label":"Yes","steps":[{{price}}{"do":"event","name":"RimSlopTest_Picky"}]{{more}}},{"label":"No","steps":[]}]}""").AsObject();
+        JsonArray Checked(JsonObject offer)
+        {
+            Steps.CheckList([offer], new Check(scan, Map) { At = "test" });
+            return (JsonArray)Json.List(offer, "choices").First()["steps"];
+        }
+        string Excuse(JsonArray steps) => Json.Str((JsonObject)steps[^1], "if_not");
+        var promised = Checked(Offer(Pay + ",", ""","if_not":"The <b>bridge</b> was out, Rose says." """));
+        Check(Excuse(promised) == "The bridge was out, Rose says." && Excuse(Checked(Offer(Pay + ","))) != "" && Excuse(Checked(Offer(""))) == "", "what the player pays for always has a reason ready, in case it can't come");
+        IncidentWorker_Picky.Needs = float.MaxValue;
+        var late = new Planned { title = "Caravan", giveUpTick = Find.TickManager.TicksGame };
+        Steps.RunList([promised[^1].DeepClone()], new Scene(Master, Map, late));
+        Check(Letter("Caravan") is ChoiceLetter { Text: var reason } && reason.Resolve() == "The bridge was out, Rose says." && !Master.Plans.Any(item => item.title == "Caravan"), "and the player reads it when the right moment never came");
+        late = new Planned { title = "Patient", giveUpTick = Find.TickManager.TicksGame + 60_000 };
+        Steps.RunList([promised[^1].DeepClone()], new Scene(Master, Map, late));
+        Check(Letter("Patient") == null && ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Patient") == 1, "but not while it can still come");
+        Steps.RunList([JsonNode.Parse("""{"do":"event","name":"RimSlopTest_Throws","target":"home","if_not":"They turned back."}""")], new Scene(Master, Map, new Planned { title = "Broken deal" }));
+        Check(Letter("Broken deal") != null, "nor is it silent when the event breaks");
+        IncidentWorker_Picky.Needs = 0;
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -518,6 +539,8 @@ public class SelfTest(Game game) : GameComponent
         fresh[1].Kill(null);
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";
         Check(Letter("A drawing") == null && !Master.Plans.Any(item => item.title == "Only Rose"), "stories about the dead are withdrawn");
+        var trade = Json.Array("""[{"do":"event","name":"TraderCaravanArrival","if_not":"Rose scared them off."}]""");
+        Check(Steps.Strip(trade, fresh[1]) && trade.Count == 1 && !trade.ToJsonString().Contains("Rose"), "a reason that names the dead is replaced, and the event still comes");
         Check(rest.Contains("Steel") && rest.Contains("sun rose") && !rest.Contains("Rose"), "but the gift still comes: " + rest);
 
         // The same while Claude is still thinking about a report in which she lived.

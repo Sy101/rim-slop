@@ -287,7 +287,12 @@ public class GameMaster : GameComponent
     {
         string why = retry ? item.why : "";
         if (retry) item.why = ""; // It has not happened yet.
-        if (retry && Now + ticks > item.giveUpTick) { Note($"\"{item.title}\" was dropped: the right moment never came."); return; }
+        if (retry && Now + ticks > item.giveUpTick)
+        {
+            Note($"\"{item.title}\" was dropped: the right moment never came.");
+            Steps.TellWhyNot(item.title, left.OfType<JsonObject>());
+            return;
+        }
         Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey).why = why;
     }
 

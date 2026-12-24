@@ -21,6 +21,7 @@ public sealed class Check(Scan scan, Map map)
     public string At = "";
     public int Steps;
     public bool InChoice, InChance;
+    public string WhyNot = ""; // What the player hears if what they chose can't happen.
     public float GiftValue;
     public int StartTick = Find.TickManager.TicksGame;
     public int Tick = Find.TickManager.TicksGame; // When the step being checked would run.
@@ -91,6 +92,8 @@ public static class Steps
             if (!Blocks.TryGetValue(kind, out var block)) { check.Fail($"unknown step \"{Text.Clean(kind, 30)}\""); continue; }
             check.At += $" ({kind})";
             block.Check(step, check);
+            step.Remove("if_not");
+            if (check.WhyNot != "" && kind is "event" or "quest") step["if_not"] = check.WhyNot; // Kept on the step, because the rest of the choice may be long gone by then.
             if (kind == "letter" && step["choices"] is JsonArray && i < steps.Count - 1)
                 check.Fail("a letter with choices must be the last step in its list. Move the later steps into the choices");
             if (kind == "delay") check.Tick += Hours(Json.Num(step, "hours") ?? 6);
@@ -113,10 +116,12 @@ public static class Steps
                 {
                     check.At = $"{at} step {i + 1} choice \"{Json.Str(choice, "label")}\"";
                     // What the player brings on themselves may come on top of other threats, but not several at once.
-                    var before = (check.InChoice, check.InChance, check.Tick, check.Threats);
+                    var before = (check.InChoice, check.InChance, check.Tick, check.Threats, check.WhyNot);
+                    string whyNot = Text.Clean(Json.Str(choice, "if_not"), 400, lines: true);
+                    if (whyNot != "" || Costs(choice).Any()) check.WhyNot = whyNot != "" ? whyNot : WhyNot;
                     (check.InChoice, check.InChance, check.Threats, check.GiftValue) = (true, false, [], gifts);
                     if (choice["steps"] is JsonArray list) CheckList(list, check, depth + 1);
-                    (check.InChoice, check.InChance, check.Tick, check.Threats) = before;
+                    (check.InChoice, check.InChance, check.Tick, check.Threats, check.WhyNot) = before;
                     mostGifts = Math.Max(mostGifts, check.GiftValue);
                 }
             check.GiftValue = mostGifts;
@@ -154,11 +159,21 @@ public static class Steps
                 Log.Warning($"[Rim Slop] The step \"{kind} {Json.Str(step, "name")}\" failed and was skipped. {e}");
                 outcome = scene.Fail($"{kind} {Json.Str(step, "name")} broke and was skipped ({Text.Clean(e.GetBaseException().Message, 100)})");
             }
+            if (outcome == Outcome.Failed) TellWhyNot(scene.Item.title, [step]);
             if (outcome != Outcome.Later) continue;
             left.Insert(0, step);
             scene.Master.PlanRest(scene.Item, left, Hours(1), retry: true);
             return;
         }
+    }
+
+    private const string WhyNot = "What was agreed never came. Something must have happened on the way, and nobody out there can say what.";
+
+    // What was promised can't happen. The player hears the reason the AI thought of for this case, as part of the story.
+    public static void TellWhyNot(string title, IEnumerable<JsonObject> steps)
+    {
+        string text = steps.Select(step => Json.Str(step, "if_not")).FirstOrDefault(text => text != "");
+        if (text != null) SendLetter(title, text, LetterDefOf.NegativeEvent);
     }
 
     public static int Hours(float hours) => (int)(hours * GenDate.TicksPerHour);
@@ -193,6 +208,7 @@ public static class Steps
         foreach (var step in steps.OfType<JsonObject>().ToList())
         {
             if (((string[])["title", "text", "who", "with"]).Any(key => Names(Json.Str(step, key), gone))) { steps.Remove(step); changed = true; continue; }
+            if (Names(Json.Str(step, "if_not"), gone)) (step["if_not"], changed) = (WhyNot, true);
             foreach (string inner in (string[])["steps", "otherwise"]) if (step[inner] is JsonArray list) changed |= Strip(list, gone);
             foreach (var choice in Json.List(step, "choices")) if (choice["steps"] is JsonArray list) changed |= Strip(list, gone);
         }
