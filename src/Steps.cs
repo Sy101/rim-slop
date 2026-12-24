@@ -160,7 +160,12 @@ public static class Steps
                 outcome = scene.Fail($"{kind} {Json.Str(step, "name")} broke and was skipped ({Text.Clean(e.GetBaseException().Message, 100)})");
             }
             if (outcome == Outcome.Failed) TellWhyNot(scene.Item.title, [step]);
-            if (outcome != Outcome.Later) continue;
+            if (outcome != Outcome.Later)
+            {
+                // The reason is for the choice as a whole. Once something came of it, or the player was told, it would be wrong or a repeat.
+                if (Json.Str(step, "if_not") != "") ForgetWhyNot(left);
+                continue;
+            }
             left.Insert(0, step);
             scene.Master.PlanRest(scene.Item, left, Hours(1), retry: true);
             return;
@@ -172,9 +177,23 @@ public static class Steps
     // What was promised can't happen. The player hears the reason the AI thought of for this case, as part of the story.
     public static void TellWhyNot(string title, IEnumerable<JsonObject> steps)
     {
-        string text = steps.Select(step => Json.Str(step, "if_not")).FirstOrDefault(text => text != "");
-        if (text != null) SendLetter(title, text, LetterDefOf.NegativeEvent);
+        if (WhyNotOf(steps) is { } text) SendLetter(title, text, LetterDefOf.NegativeEvent);
     }
+
+    // The reason these steps hold ready, or null. Only what the player picked has one.
+    public static string WhyNotOf(IEnumerable<JsonObject> steps) =>
+        steps.Select(step => Json.Str(step, "if_not") is var text && text != "" ? text : WhyNotOf(Branches(step))).FirstOrDefault(text => text != null);
+
+    private static void ForgetWhyNot(IEnumerable<JsonObject> steps)
+    {
+        foreach (var step in steps)
+        {
+            step.Remove("if_not");
+            ForgetWhyNot(Branches(step));
+        }
+    }
+
+    private static IEnumerable<JsonObject> Branches(JsonObject step) => Json.List(step, "steps").Concat(Json.List(step, "otherwise"));
 
     public static int Hours(float hours) => (int)(hours * GenDate.TicksPerHour);
 

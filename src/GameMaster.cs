@@ -18,6 +18,9 @@ public class Planned : IExposable
     public string rollKey = ""; // Set when this began as one of the game's own dice rolls.
     public string why = ""; // The AI's reason. Told to the player once it has happened.
 
+    // The player picked this, and may have paid for it, so the AI can't cancel it any more.
+    public bool Promised => Steps.WhyNotOf(Json.Array(steps).OfType<JsonObject>()) != null;
+
     public void ExposeData()
     {
         Scribe_Values.Look(ref id, "id");

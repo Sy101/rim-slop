@@ -134,7 +134,8 @@ public sealed class Conversation
             ChronicleAdd = Text.Clean(Json.Str(answer, "chronicle_add"), 400),
             ChronicleRewrite = Text.Clean(Json.Str(answer, "chronicle_rewrite"), 2000, lines: true),
             CondensedUntil = condensedUntil,
-            Cancel = (answer["cancel"] as JsonArray ?? []).Select(node => node is JsonValue v && v.TryGetValue(out int id) ? id : -1).ToHashSet(),
+            Cancel = (answer["cancel"] as JsonArray ?? []).Select(node => node is JsonValue v && v.TryGetValue(out int id) ? id : -1)
+                .Where(id => !master.Plans.Any(item => item.id == id && item.Promised)).ToHashSet(),
         };
 
         float horizon = Horizon;

@@ -484,7 +484,12 @@ public class SelfTest(Game game) : GameComponent
         Check(Letter("Patient") == null && ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Patient") == 1, "but not while it can still come");
         Steps.RunList([JsonNode.Parse("""{"do":"event","name":"RimSlopTest_Throws","target":"home","if_not":"They turned back."}""")], new Scene(Master, Map, new Planned { title = "Broken deal" }));
         Check(Letter("Broken deal") != null, "nor is it silent when the event breaks");
+        int Told(string title) => Find.LetterStack.LettersListForReading.Count(letter => letter.Label.Resolve() == title);
+        const string Breaks = """{"do":"event","name":"RimSlopTest_Throws","target":"home","if_not":"They turned back."}""", Comes = """{"do":"event","name":"RimSlopTest_Picky","target":"home","if_not":"They turned back."}""";
         IncidentWorker_Picky.Needs = 0;
+        Steps.RunList(Json.Array($$"""[{{Comes}},{"do":"chance","percent":99,"steps":[{{Breaks}}],"otherwise":[{{Breaks}}]}]"""), new Scene(Master, Map, new Planned { title = "Half a deal" }));
+        Steps.RunList(Json.Array($"[{Breaks},{Breaks}]"), new Scene(Master, Map, new Planned { title = "No deal" }));
+        Check((Told("Half a deal"), Told("No deal")) == (0, 1), $"no excuse once something came of the choice, and never the same one twice: {Told("Half a deal")}, {Told("No deal")}");
 
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
@@ -560,6 +565,15 @@ public class SelfTest(Game game) : GameComponent
         int before = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == before + 2 && Master.Problem == "" && Master.Plans.Any(item => item.title == "Good part") && !Master.Plans.Any(item => item.title == "Bad part"), "without a correction the good part of a plan is used: " + Master.Problem);
+
+        // The AI may drop its own ideas, but not what the player picked.
+        int day = Find.TickManager.TicksGame + GenDate.TicksPerDay;
+        var plans = (List<Planned>)Master.Plans;
+        plans.Add(new Planned { id = -7, title = "Own idea", tick = day, giveUpTick = day, steps = """[{"do":"letter","title":"Idea","text":"x"}]""" });
+        plans.Add(new Planned { id = -8, title = "Paid deal", tick = day, giveUpTick = day, steps = """[{"do":"chance","percent":50,"steps":[{"do":"event","name":"TraderCaravanArrival","if_not":"Lost."}]}]""" });
+        Say(Answer("[]", ""","cancel":[-7,-8]"""));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(!plans.Any(item => item.id == -7) && plans.RemoveAll(item => item.id == -8) == 1 && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
 
         // Two letters, and enough for only one of them. No time passes from here on.
         var gold = ThingMaker.MakeThing(ThingDefOf.Gold);
