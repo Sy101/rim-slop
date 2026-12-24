@@ -45,7 +45,7 @@ public partial class SelfTest
         for (int i = 0; i < 5000; i++) Master.Record($"Line {i}: {words}");
         for (int i = 0; i < 200; i++) Master.Decide($"Decision {i}: {words}");
         for (int i = 0; i < 60; i++) Master.Milestone($"Moment {i}: {words}");
-        for (int i = 0; i < 1000; i++) ((List<string>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set)).Add(DateTime.UtcNow.AddDays(-3).Ticks.ToString());
+        for (int i = 0; i < 1000; i++) ((List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set)).Add(DateTime.UtcNow.AddDays(-3).Ticks);
 
         var harmony = new Harmony("Sy101.RimSlop.Bench");
         MethodBase[] parts =

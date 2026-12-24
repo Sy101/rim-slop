@@ -317,10 +317,10 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.Decisions.Count == lines, "the limit is written down once, not every hour");
         (Set.callLimit, Set.callPeriod) = (1000, Period.Hour);
-        var times = (List<string>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set);
+        var times = (List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set);
         int hour = Set.CallsUsed;
-        times.Add(DateTime.UtcNow.AddHours(-2).Ticks.ToString());
-        times.Add(DateTime.UtcNow.AddDays(-2).Ticks.ToString());
+        times.Add(DateTime.UtcNow.AddHours(-2).Ticks);
+        times.Add(DateTime.UtcNow.AddDays(-2).Ticks);
         int Used(Period period) { Set.callPeriod = period; return Set.CallsUsed - hour; }
         Check((Used(Period.Week), Used(Period.Day), Used(Period.Hour)) == (2, 1, 0), "requests are counted per hour, day or week");
         Check(new[] { "sonnet", "claude-opus-5-6", "us.anthropic.x-v1:0", "opus[1m]" }.All(Settings.ModelName.IsMatch) && !new[] { "", "--tools", "a b" }.Any(Settings.ModelName.IsMatch), "a model name can't be an option");
@@ -383,6 +383,19 @@ public partial class SelfTest(Game game) : GameComponent
         RimSlopMod.Instance.page = RimSlopMod.Page.AI;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
+        // A program that is installed while the settings are open.
+        string typed = Set.program;
+        Set.program = Path.Combine(Path.GetTempPath(), "RimSlop-late.exe");
+        File.Delete(Set.program);
+        bool early = RimSlopMod.ShownPath(Set) != null;
+        File.WriteAllText(Set.program, "");
+        bool planning = Set.Missing == null;
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 1.2;) yield return 0;
+        Check(!early && planning && RimSlopMod.ShownPath(Set) == Set.program, "planning finds a new program at once, the settings within a second");
+        File.Delete(Set.program);
+        Set.program = typed;
+        Check(RimSlopMod.ShownPath(Set) == typed, "and a typed location counts at once");
+
         foreach (int _ in EveryBlock()) yield return 0;
 
         foreach (int _ in WebService()) yield return 0;
@@ -423,7 +436,7 @@ public partial class SelfTest(Game game) : GameComponent
         Set.Write();
         // What the game does when it starts.
         var loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
-        Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program, "service, model, key and a typed path are still there after a restart");
+        Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program && loaded.CallsUsed == Set.CallsUsed && Set.CallsUsed > 0, "service, model, key, a typed path and the requests used are still there after a restart");
 
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
