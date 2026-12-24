@@ -135,7 +135,7 @@ public class SelfTest(Game game) : GameComponent
         Say(Answer($$"""
             [{"title":"Pods","in_hours":1,"steps":[{"do":"event","name":"resource pod crash","title":"A <i>gift</i> {0}","text":"Someone up {there} likes you."}]},
              {"title":"Stranger","in_hours":2,"steps":[{"do":"letter","title":"A stranger asks","text":"He wants steel.","tone":"neutral","hours":10,"choices":[
-                {"label":"Pay him","steps":[{"do":"take_items","name":"steel","amount":30},{"do":"delay","hours":1},{"do":"items","name":"herbal medicine","amount":7},{"do":"mood","who":"all","amount":4,"hours":24,"text":"helped a stranger"},{"do":"chance","percent":99,"steps":[{"do":"letter","title":"He was grateful","text":"He waves.","tone":"good"}],"otherwise":[{"do":"letter","title":"He was grateful","text":"He nods."}]}]},
+                {"label":"Pay him","steps":[{"do":"take_items","name":"steel","amount":30},{"do":"delay","hours":1},{"do":"items","name":"herbal medicine","amount":7},{"do":"mood","who":"all","amount":4,"hours":24,"text":"helped a stranger"},{"do":"chance","percent":99,"steps":[{"do":"letter","title":"He was grateful","text":"He waves.\nThen he leaves.","tone":"good"}],"otherwise":[{"do":"letter","title":"He was grateful","text":"He nods."}]}]},
                 {"label":"Pay with gold","steps":[{"do":"take_items","name":"gold","amount":4999}]},
                 {"label":"Send him away","steps":[]}]}]},
              {"title":"Broken mod event","in_hours":1,"steps":[{"do":"event","name":"RimSlopTest_Throws"},{"do":"letter","title":"After the crash","text":"The story goes on."}]}]

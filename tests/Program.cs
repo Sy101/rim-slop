@@ -64,6 +64,8 @@ static async Task<int> Checks()
     Check(Text.Mentions("For Rose.", "Rose") && Text.Mentions("x #12, y", "#12") && !Text.Mentions("the sun rose, Rosemary, #123", "Rose") && !Text.Mentions("#123", "#12") && !Text.Mentions("a", ""), "names are found as whole words");
     var odd = JsonNode.Parse("""{"a":"x","b":3,"c":[1,{"d":true}]}""").AsObject();
     Check(Json.Str(odd, "b") == "" && Json.Num(odd, "a") == null && Json.Num(odd, "b") == 3 && Json.List(odd, "c").Count() == 1 && !Json.List(odd, "a").Any(), "wrong JSON types never throw");
+    var saved = new JsonArray("a\nb", "c\\name");
+    Check(Json.Array(saved.ToJsonString().Replace("\\n", "\n")).ToJsonString() == saved.ToJsonString(), "line breaks survive what the game does to them in a save");
     var ours = new JsonObject { ["f"] = 2.5f, ["i"] = 7 };
     Check(Json.Num(ours, "f") == 2.5f && Json.Num(ours, "i") == 7 && Json.Num(JsonNode.Parse("""{"n":1e999}""").AsObject(), "n") == null, "numbers we wrote ourselves can be read back");
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && Protocol.Rules.Length + Protocol.Schema.Length < 25_000, "the schema is valid and fits on a Windows command line");
