@@ -3,17 +3,82 @@
   <StorytellerDef ParentName="BaseStoryteller">
     <defName>RimSlop</defName>
     <label>Rim Slop</label>
-    <description>An AI that decides what happens to your colony. Early development: for now it only drops one supply pod.</description>
+    <description>An AI that reads your colony's story and decides what happens next: raids, traders, quests, weather, breakdowns of all kinds, and events it makes up itself.\n\nIt uses the Claude Code installed on this computer. When Claude is not available, a normal storyteller stands in until it is back.</description>
     <portraitLarge>RimSlop/Storyteller</portraitLarge>
     <portraitTiny>RimSlop/Storyteller</portraitTiny>
     <listOrder>60</listOrder>
-    <comps>
-      <!-- BaseStoryteller adds the game endings and DLC quests. The usual raids, diseases and traders are left out on purpose. -->
-      <li Class="RimSlop.StorytellerCompProperties_RimSlop">
+    <!-- BaseStoryteller's list, minus everything on a random timer: the AI starts those. What stays is the game endings, one-time story quests and direct consequences. -->
+    <comps Inherit="False">
+      <li Class="StorytellerCompProperties_SingleOnceFixed">
+        <fireAfterDaysPassed>20</fireAfterDaysPassed>
+        <incident>GiveQuest_EndGame_ShipEscape</incident>
+        <allowedTargetTags><li>World</li></allowedTargetTags>
+      </li>
+      <li Class="StorytellerCompProperties_RefiringUniqueQuest">
+        <minColonyWealth>150000</minColonyWealth>
+        <minDaysPassed>0</minDaysPassed>
+        <incident MayRequire="Ludeon.RimWorld.Ideology">GiveQuest_EndGame_ArchonexusVictory</incident>
+        <allowedTargetTags><li>World</li></allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Ideology</li></enableIfAnyModActive>
+      </li>
+      <li Class="StorytellerCompProperties_RefiringUniqueQuest">
+        <minDaysPassed>35</minDaysPassed>
+        <refireEveryDays>22</refireEveryDays>
+        <incident MayRequire="Ludeon.RimWorld.Royalty">GiveQuest_EndGame_RoyalAscent</incident>
+        <allowedTargetTags><li>World</li></allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Royalty</li></enableIfAnyModActive>
+      </li>
+      <li Class="StorytellerCompProperties_DeepDrillInfestation">
+        <baseMtbDaysPerDrill>20</baseMtbDaysPerDrill>
         <allowedTargetTags>
           <li>Map_PlayerHome</li>
+          <li>Map_TempIncident</li>
+          <li>Map_Misc</li>
+          <li>Map_RaidBeacon</li>
         </allowedTargetTags>
       </li>
+      <li Class="StorytellerCompProperties_SingleOnceFixed">
+        <fireAfterDaysPassed>8</fireAfterDaysPassed>
+        <incident MayRequire="Ludeon.RimWorld.Royalty">GiveQuest_Intro_Wimp</incident>
+        <skipIfColonistHasMinTitle MayRequire="Ludeon.RimWorld.Royalty">Yeoman</skipIfColonistHasMinTitle>
+        <skipIfOnExtremeBiome>true</skipIfOnExtremeBiome>
+        <minColonistCount>3</minColonistCount>
+        <allowedTargetTags><li>World</li></allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Royalty</li></enableIfAnyModActive>
+      </li>
+      <li Class="StorytellerCompProperties_SingleOnceFixed">
+        <fireAfterDaysPassed>26</fireAfterDaysPassed>
+        <incident MayRequire="Ludeon.RimWorld.Royalty">GiveQuest_Intro_Deserter</incident>
+        <skipIfOnExtremeBiome>true</skipIfOnExtremeBiome>
+        <allowedTargetTags><li>World</li></allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Royalty</li></enableIfAnyModActive>
+      </li>
+      <li Class="StorytellerCompProperties_ImportantQuest">
+        <fireAfterDaysPassed>6</fireAfterDaysPassed>
+        <questIncident MayRequire="Ludeon.RimWorld.Odyssey">GiveQuest_MechanoidSignal</questIncident>
+        <questDef MayRequire="Ludeon.RimWorld.Odyssey">MechanoidSignal</questDef>
+        <allowedTargetTags><li>Map_PlayerHome</li></allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Odyssey</li></enableIfAnyModActive>
+      </li>
+      <!-- Random timer, but Anomaly's main story stops without it. -->
+      <li Class="StorytellerCompProperties_MonolithMigration" MayRequire="Ludeon.RimWorld.Anomaly">
+        <incident MayRequire="Ludeon.RimWorld.Anomaly">MonolithMigration</incident>
+        <mtbDays>4</mtbDays>
+        <allowedTargetTags><li>Map_PlayerHome</li></allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Anomaly</li></enableIfAnyModActive>
+      </li>
+      <li Class="StorytellerCompProperties_DissolutionTriggered" MayRequire="Ludeon.RimWorld.Biotech">
+        <incident>WastepackInfestation</incident>
+        <thing>Wastepack</thing>
+        <delayTicks>120</delayTicks>
+        <allowedTargetTags>
+          <li>Map_PlayerHome</li>
+          <li>Map_Misc</li>
+        </allowedTargetTags>
+        <enableIfAnyModActive><li>Ludeon.RimWorld.Biotech</li></enableIfAnyModActive>
+      </li>
+      <!-- Only listens: tells the mod when a colonist is lost. -->
+      <li Class="RimSlop.StorytellerCompProperties_RimSlop" />
     </comps>
   </StorytellerDef>
 </Defs>

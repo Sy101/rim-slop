@@ -1,19 +1,30 @@
 # Builds the mod, runs it in a small muted RimWorld window with its own save folder, and checks the result.
 # Your normal saves, settings and mod list are not used.
-param([string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld', [int]$TimeoutSeconds = 420)
+#   ./test.ps1          uses a fake Claude with fixed answers
+#   ./test.ps1 -Live    plays a few days with the real Claude Code (uses your plan)
+param(
+    [string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld',
+    [int]$TimeoutSeconds = 420,
+    [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
+    [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6
+)
 $ErrorActionPreference = 'Stop'
 
-if (Get-Process RimWorld -ErrorAction SilentlyContinue) { throw 'RimWorld is already running. Close it first.' }
-
 $link = Join-Path $RimWorldDir 'Mods\RimSlop'
-if (-not (Test-Path $link)) {
+$modFolder = Join-Path $PSScriptRoot 'mod'
+$old = Get-Item $link -Force -ErrorAction SilentlyContinue
+if ($old -and $old.LinkType -ne 'Junction') { throw "$link is a real folder, not a link made by this script. Move it away first." }
+if (-not $old -or $old.Target -ne $modFolder) {
+    # The game loads the checkout that was tested last.
+    if ($old) { [IO.Directory]::Delete($link) } # Deletes only the link.
     New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
-    New-Item -ItemType Junction -Path $link -Target (Join-Path $PSScriptRoot 'mod') | Out-Null
+    New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
 }
 
 $data = Join-Path $env:TEMP 'rimslop-test'
-New-Item -ItemType Directory -Force "$data\Config" | Out-Null
-Remove-Item "$data\Screenshots\*.png" -ErrorAction SilentlyContinue
+$fake = "$data\fake"
+New-Item -ItemType Directory -Force "$data\Config", $fake | Out-Null
+Remove-Item $(if ($Live) { "$data\Screenshots\live-*.png" } else { "$data\Screenshots\*.png" }), "$fake\*", "$data\Config\Mod_*RimSlop*" -ErrorAction SilentlyContinue
 @'
 <?xml version="1.0" encoding="utf-8"?>
 <PrefsData>
@@ -25,21 +36,67 @@ Remove-Item "$data\Screenshots\*.png" -ErrorAction SilentlyContinue
 </PrefsData>
 '@ | Set-Content "$data\Config\Prefs.xml" -Encoding utf8
 
-function Build($configuration) {
-    dotnet build "$PSScriptRoot\src" -c $configuration "-p:RimWorldDir=$RimWorldDir" -nologo -v quiet
-    if ($LASTEXITCODE) { throw "$configuration build failed" }
+$expansions = 'royalty', 'ideology', 'biotech', 'anomaly', 'odyssey' | Where-Object { Test-Path "$RimWorldDir\Data\$_" } | ForEach-Object { "ludeon.rimworld.$_" }
+$workshop = foreach ($id in $WorkshopMods) {
+    $folder = [IO.Path]::GetFullPath("$RimWorldDir\..\..\workshop\content\294100\$id")
+    if (-not (Test-Path "$folder\About\About.xml")) { throw "Workshop mod $id is not on this computer." }
+    [pscustomobject]@{ Folder = $folder; Link = "$RimWorldDir\Mods\RimSlop-test-$id"; Name = ([xml](Get-Content "$folder\About\About.xml" -Raw -Encoding utf8)).ModMetaData.packageId.ToLower() }
+}
+$mods = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
+$version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
+@"
+<?xml version="1.0" encoding="utf-8"?>
+<ModsConfigData>
+  <version>$version</version>
+  <activeMods>$(($mods | ForEach-Object { "<li>$_</li>" }) -join '')</activeMods>
+  <knownExpansions>$(($expansions | ForEach-Object { "<li>$_</li>" }) -join '')</knownExpansions>
+</ModsConfigData>
+"@ | Set-Content "$data\Config\ModsConfig.xml" -Encoding utf8
+
+function Build($project, $configuration) {
+    dotnet build "$PSScriptRoot\$project" -c $configuration "-p:RimWorldDir=$RimWorldDir" -nologo -v quiet
+    if ($LASTEXITCODE) { throw "$project $configuration build failed" }
 }
 
-Build Debug
+Build src Debug
+Build tests Debug
+$env:RIMSLOP_FAKE = $fake
+$env:RIMSLOP_PROGRAM = "$PSScriptRoot\tests\bin\Debug\net10.0\FakeClaude.exe"
+$env:RIMSLOP_LIVE_MODEL = $Model
+$env:RIMSLOP_LIVE_EFFORT = $Effort
+$env:RIMSLOP_LIVE_PLANS = $Plans
+$env:RIMSLOP_LIVE_CALLS = $MaxCalls
+# Started from inside a Claude Code session, the game would pass these on to the player's Claude Code.
+Get-ChildItem env: | Where-Object Name -Match '^CLAUDE' | ForEach-Object { Remove-Item "env:$($_.Name)" }
+
+# The test needs these mods even when Steam doesn't list them, so it links them into the Mods folder while it runs.
+function Remove-TestLinks {
+    foreach ($mod in $workshop) { if (Test-Path $mod.Link) { [IO.Directory]::Delete($mod.Link) } } # Deletes only the link: this call refuses a real folder with files in it.
+}
+
 $resultFile = "$data\selftest.txt"
 Remove-Item $resultFile -ErrorAction SilentlyContinue
-try {
-    $game = Start-Process "$RimWorldDir\RimWorld.exe" -PassThru -WorkingDirectory $RimWorldDir -ArgumentList `
-        '-quicktest', '-rimsloptest', '-mod=Sy101.RimSlop', "`"-savedatafolder=$data`""
-    if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); Write-Warning 'Timed out.' }
-}
-finally { Build Release }
 
-$result = if (Test-Path $resultFile) { Get-Content $resultFile -Raw } else { 'FAIL no result, see Player.log' }
+# Only one test may run the game at a time, and never next to the player's own game.
+$turn = New-Object System.Threading.Mutex($false, 'Global\RimSlopTest')
+try { [void]$turn.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+try {
+    while (Get-Process RimWorld -ErrorAction SilentlyContinue) { Start-Sleep 5 }
+    Remove-TestLinks
+    foreach ($mod in $workshop) { New-Item -ItemType Junction -Path $mod.Link -Target $mod.Folder | Out-Null }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $game = Start-Process "$RimWorldDir\RimWorld.exe" -PassThru -WorkingDirectory $RimWorldDir -ArgumentList `
+        '-quicktest', $(if ($Live) { '-rimsloplive' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
+    if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
+    "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds."
+    Copy-Item "$env:USERPROFILE\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs\Player.log" "$data\Player.log" -ErrorAction SilentlyContinue
+}
+finally {
+    Remove-TestLinks
+    $turn.ReleaseMutex()
+    Build src Release
+}
+
+$result = if (Test-Path $resultFile) { Get-Content $resultFile -Raw -Encoding utf8 } else { "FAIL no result, see $data\Player.log" }
 $result
 if ($result -notlike 'PASS*') { exit 1 }

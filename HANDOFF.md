@@ -2,14 +2,14 @@
 
 **Goal:** a RimWorld 1.7 mod where an LLM is the storyteller (game master), running on the player's own AI subscription.
 
-**Status (24 December 2026):** step 1 works in the game: our storyteller appears in the list and fires one fixed event with its own letter. No AI yet.
+**Status (24 December 2026):** Claude Code runs the whole story in the game (build order steps 1 to 6). Three separate attempts were built and compared (pull requests 4, 5 and 6). This is the combined version: attempt A with the best parts of B and C. Not proven yet: long games and balance.
 
 ## What we found
 
 ### RimWorld 1.7
 - It replaced Unity with Ludeon's own engine, Waylith, on .NET 10. Many older modding guides are out of date.
 - Mods target `net10.0` and reference `Assembly-CSharp.dll`, `UnityStubs.dll` and `Waylith.dll`. Building needs the .NET 10 **SDK**, not just the runtime.
-- Harmony 3 is needed only if we patch existing game code.
+- Harmony 3 is needed to catch the game's own dice rolls. Without it the whole mod stays off (`LoadFolders.xml`).
 - A storyteller is a `StorytellerDef` (XML) with a list of components. A custom `StorytellerComp` overrides `MakeIntervalIncidents` and returns `FiringIncident`s. Check `incident.Worker.CanFireNow(parms)` first.
 
 ### RimAgent, for inspiration only
@@ -44,7 +44,8 @@ Checked in the 1.7.5041 game code.
 - **Regular checks.** The game calls each component every 1,000 ticks, 60 times per in-game day.
 - **Don't use the game's event queue.** If an event in `Find.Storyteller.incidentQueue` throws, it is never removed: it throws again every tick and stops the rest of `StorytellerTick`. We need our own small scheduler that runs each event in its own try/catch.
 - **`CanFireNow` is cached per tick.** It ignores the parameters on a second call in the same tick, so checking one event for two targets can give a wrong answer. Spread checks over ticks and catch errors from modded events.
-- **AI-written letters.** `IncidentParms.customLetterLabel` and `customLetterText` replace the text on events that use the standard letter. The text is treated as a format string, so handle `{` and `}` in AI output.
+- **AI-written letters.** `IncidentParms.customLetterText` only works on some events, and others show its `{BASETEXT}` mark to the player. So we put the AI's words on the first letter that arrives while the event runs (`Recorder.cs`).
+- **Raid strength has a floor.** Below `StorytellerUtility.GlobalPointsMin()` a raid can't pay for one raider and silently fails, which hits young colonies.
 - **Reacting to disasters.** Components receive `Notify_PawnEvent`, for example when a colonist is hurt or lost.
 - **Fallback.** `Storyteller.MakeIncidentsForInterval(comp, targets)` is public, so we should be able to run a normal storyteller's components when the AI is unavailable. Not tested.
 
@@ -53,11 +54,22 @@ Components don't save their own data, so our memory of the story belongs in a `G
 ### Structure
 All C#, inside the mod, with no helper program:
 
-1. **Recorder:** notes what happens in the colony.
-2. **Briefing:** turns that into a size-limited summary.
-3. **Harness:** runs the conversation with the AI on a background thread.
-4. **Checker:** rejects invalid or too harsh plans.
-5. **Director:** schedules events, runs them and handles failures.
+- `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format.
+- `Conversation.cs` runs one planning talk, `Claude.cs` starts Claude Code in the background.
+- `Steps.cs` checks and runs the building blocks. `Catalog.cs` finds every event and quest, also from other mods.
+- `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls and brings in the stand-in storyteller.
+- `Rolls.cs` catches the game's own dice. `Settings.cs` and `StoryTab.cs` are what the player sees.
+
+### Rules the checker enforces
+- What comes within a day must be possible now. Later steps and consequences of a choice only need to exist.
+- Big threats keep their distance, delays counted. What the player chooses themselves is exempt.
+- The last choice of a letter is always free. Its window can't be put off forever, so a colony with nothing would be stuck.
+- When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay.
+
+### Settings
+- **Model:** a list of names Claude Code accepts, plus a free text field for others. All ten in the list were tried on 24 December 2026 (Claude Code 2.1.358).
+- **Request limit:** a number per real hour, day or week, counted back from now.
+- **Reasoning level (advanced):** `--effort`. Each level has its own time limit. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
 
 ### Who controls what
 Decided: the AI controls everything that can happen, unless a mod or quest forces an event at that moment.
@@ -99,7 +111,9 @@ Each part has a fixed size limit, so the briefing doesn't grow with the colony's
 Keep the full log in the save, but never send it. The game's own archive keeps only the last 200 unpinned messages.
 
 ### Build order
-1. **Hello storyteller (done):** our own entry in the storyteller list that fires one fixed event. This proves building, loading and firing.
+Steps 1 to 6 are done.
+
+1. **Hello storyteller:** our own entry in the storyteller list that fires one fixed event. This proves building, loading and firing.
 2. **Claude picks one event:** send a colony summary to `claude -p` in the background, check the answer, schedule the event and show the AI's letter. Never wait for the AI on the game thread.
 3. **Safety:** fall back to a normal storyteller on errors or timeouts, limit how often the AI is called and show that to the player.
 4. **Real game master:** add memory and the lookup loop, plan about a day ahead and re-plan after big moments.
@@ -109,7 +123,10 @@ Keep the full log in the save, but never send it. The game's own archive keeps o
 
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
-Run `./test.ps1` to test in the real game. It builds the mod, opens a small muted window with only our mod loaded and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots`. It links `mod/` into the game's `Mods` folder the first time.
+Tests:
+- `dotnet run --project tests`: a few seconds, without the game.
+- `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
+- `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
 
 ## Before publishing
 - **Claude:** Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) don't let third-party developers offer Claude login or route requests through users' plans without approval. Starting the player's own unmodified Claude Code is a grey area, so ask Anthropic first. Never read or store login tokens.
@@ -118,5 +135,5 @@ Run `./test.ps1` to test in the real game. It builds the mod, opens a small mute
 - **RimWorld [licence](https://rimworldgame.com/eula/):** the mod must be free, contain no substantial part of the game's code or art, and show Ludeon's disclaimer.
 
 ## Open decisions
-- How often should the AI plan, and how harsh can it be?
+- Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 20 requests per hour)? Needs real play.
 - Should the storyteller have a personality or a chat window?
