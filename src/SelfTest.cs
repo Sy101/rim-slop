@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -312,6 +313,31 @@ public class SelfTest(Game game) : GameComponent
         int Used(Period period) { Set.callPeriod = period; return Set.CallsUsed - hour; }
         Check((Used(Period.Week), Used(Period.Day), Used(Period.Hour)) == (2, 1, 0), "requests are counted per hour, day or week");
         Check(new[] { "sonnet", "claude-opus-5-6", "us.anthropic.x-v1:0", "opus[1m]" }.All(Settings.ModelName.IsMatch) && !new[] { "", "--tools", "a b" }.Any(Settings.ModelName.IsMatch), "a model name can't be an option");
+
+        // Switched off in the middle of a plan. No Say here: a cancelled talk may or may not take its answer, and a leftover would reach the next check.
+        var paid = new Planned { id = -6, title = "Paid for", tick = Find.TickManager.TicksGame + GenDate.TicksPerDay, giveUpTick = Find.TickManager.TicksGame + 2 * GenDate.TicksPerDay, steps = """[{"do":"letter","title":"Paid for","text":"As agreed."}]""" };
+        ((List<Planned>)AccessTools.Field(typeof(GameMaster), "plans").GetValue(Master)).Add(paid);
+        var talk = AccessTools.Field(typeof(GameMaster), "talk");
+        Master.PlanNow();
+        for (int i = 0; i < 6000 && talk.GetValue(Master) == null; i++) Find.TickManager.DoSingleTick();
+        var asking = (Task)AccessTools.Field(typeof(Conversation), "waiting").GetValue(talk.GetValue(Master));
+        string State() => $"{AccessTools.Field(typeof(GameMaster), "failures").GetValue(Master)} failures, {Master.Decisions.Count} decisions, {Master.Problem}";
+        string state = State();
+        Set.aiOn = false;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(!Master.Thinking && State() == state && Master.Plans.Contains(paid), $"switching the AI off stops a plan at once, also while paused, and keeps what was planned: {state} / {State()}");
+        while (!asking.IsCompleted) yield return 0; // Until then the old fake Claude could still take the next answer.
+        paid.tick = Find.TickManager.TicksGame;
+        foreach (int _ in Ticks(120)) yield return 0;
+        Check(Letter("Paid for") != null, "what was planned still happens while the AI is off");
+        Set.aiOn = true;
+        for (int i = 0; i < 600 && !Master.Thinking; i++) Find.TickManager.DoSingleTick();
+        bool again = Master.Thinking;
+        Set.aiOn = false;
+        for (int i = 0; i < 6000 && Master.Thinking; i++) Find.TickManager.DoSingleTick(); // All in one frame, so the report is finished and not just dropped.
+        Check(again && !Master.Thinking, "switched on again it plans soon, and a report finished after switching off is not sent");
+        Set.aiOn = true;
+
         Say(Answer("""[{"title":"Rain of gifts","in_hours":3,"steps":[{"do":"event","name":"ResourcePodCrash"}]}]""", ""","weather":[{"name":"Clear","hours":20}]"""));
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.AiInCharge && Master.Problem == "", "one good answer puts the AI back in charge");
@@ -417,6 +443,28 @@ public class SelfTest(Game game) : GameComponent
         var weak = JsonNode.Parse("""{"strength":0.5}""").AsObject();
         Check((Steps.Points(500, weak, 400), Steps.Points(500, weak), Steps.Points(300, weak, 400)) == (400, 250, 300), "a weak event still gets the least it needs, but never more than normal");
 
+        // An event that works out for itself how many points it needs. More threat, so that weak and normal are far apart.
+        var picky = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Picky");
+        float scale = Find.Storyteller.difficulty.threatScale;
+        Find.Storyteller.difficulty.threatScale = 5;
+        float usual = StorytellerUtility.DefaultThreatPointsNow(Map);
+        var (low, full) = (Steps.Points(usual, weak), Steps.Points(usual, new JsonObject()));
+        void RunPicky(string steps) => Steps.RunList(Json.Array(steps), new Scene(Master, Map, new Planned { title = "Picky", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
+        IncidentWorker_Picky.Needs = (low + full) / 2;
+        IncidentWorker_Picky.Dice.Clear();
+        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home","strength":0.5}]""");
+        Check(low < full && IncidentWorker_Picky.Fired.SequenceEqual([full]), $"an event that is only too weak happens at normal strength: {low:0} to {full:0}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
+        Check(IncidentWorker_Picky.Dice.Count == 2 && IncidentWorker_Picky.Dice.Distinct().Count() == 1, "weak and normal are compared with the same dice: " + string.Join(", ", IncidentWorker_Picky.Dice));
+        // Now it happened too recently as well.
+        picky.minRefireDays = 1;
+        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home","strength":0.5}]""");
+        string waiting = Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]";
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky");
+        (picky.minRefireDays, IncidentWorker_Picky.Needs) = (0, 0);
+        RunPicky(waiting);
+        Check(IncidentWorker_Picky.Fired.SequenceEqual([full, low]), $"a weak event that has to wait for another reason stays weak: {waiting}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
+        Find.Storyteller.difficulty.threatScale = scale;
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -489,6 +537,32 @@ public class SelfTest(Game game) : GameComponent
         int before = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == before + 2 && Master.Problem == "" && Master.Plans.Any(item => item.title == "Good part") && !Master.Plans.Any(item => item.title == "Bad part"), "without a correction the good part of a plan is used: " + Master.Problem);
+
+        // Two letters, and enough for only one of them. No time passes from here on.
+        var gold = ThingMaker.MakeThing(ThingDefOf.Gold);
+        gold.stackCount = 60;
+        GenPlace.TryPlaceThing(gold, Map.mapPawns.FreeColonistsSpawned.First().Position, Map, ThingPlaceMode.Near);
+        int Gold() => Colony.Stock(Map, ThingDefOf.Gold).Sum(thing => thing.stackCount);
+        int had = Gold();
+        foreach (string title in (string[])["First deal", "Second deal"])
+            Steps.RunList([JsonNode.Parse($$"""
+                {"do":"letter","title":"{{title}}","text":"Pay?","choices":[
+                    {"label":"Yes","steps":[{"do":"take_items","name":"Gold","amount":{{had - 20}}},{"do":"delay","hours":1},{"do":"take_items","name":"Gold","amount":10},{"do":"letter","title":"Thanks","text":"Done."}]},
+                    {"label":"No","steps":[]}]}
+                """)], new Scene(Master, Map, new Planned { title = title }));
+        var (first, second) = ((ChoiceLetter_Story)Letter("First deal"), (ChoiceLetter_Story)Letter("Second deal"));
+        var early = second.Choices.ToList(); // As if the window had been open all along.
+        Check(!early[0].disabled && !first.Choices.First().disabled, "each of two letters can be paid on its own");
+        first.Choices.First().action();
+        string after = Master.Plans.LastOrDefault(item => item.title == "First deal")?.steps ?? "";
+        Check(Gold() == 10 && after.Contains("Thanks") && !after.Contains("take_items"), $"the whole price is taken at once and only once: gold {had} to {Gold()}, still to come {after}");
+        Check(second.Choices.First().disabled, "what paid for the first letter can't pay for the second");
+        early[0].action();
+        Check(Gold() == 10 && Letter("Second deal") != null && !Master.Plans.Any(item => item.title == "Second deal") && Find.WindowStack.IsOpen<Dialog_NodeTreeWithFactionInfo>(), "an option that can't be paid any more gives nothing, and the letter opens again");
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        second.Choices.ElementAt(1).action();
+        Check(Letter("Second deal") == null && Gold() == 10 && Master.Log.Any(line => line.text.Contains("\"Second deal\" with: No")), "the free choice still works");
+        foreach (var thing in Colony.Stock(Map, ThingDefOf.Gold).ToList()) thing.Destroy();
     }
 
     // Makes the game's own code roll each kind for real.
@@ -576,10 +650,10 @@ public static class TestEvents
     static TestEvents()
     {
         if (!GenCommandLine.CommandLineArgPassed("rimsloptest")) return;
-        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck"])
+        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck", "RimSlopTest_Picky"])
             DefDatabase<IncidentDef>.Add(new IncidentDef
             {
-                defName = name, label = name, category = IncidentCategoryDefOf.Misc, workerClass = typeof(IncidentWorker_Broken), baseChance = 0.0001f,
+                defName = name, label = name, category = IncidentCategoryDefOf.Misc, workerClass = name == "RimSlopTest_Picky" ? typeof(IncidentWorker_Picky) : typeof(IncidentWorker_Broken), baseChance = 0.0001f,
                 targetTags = [IncidentTargetTagDefOf.Map_PlayerHome],
             });
     }
@@ -590,5 +664,23 @@ public class IncidentWorker_Broken : IncidentWorker
     public static bool CheckBreaks = true;
     protected override bool CanFireNowSub(IncidentParms parms) => def.defName != "RimSlopTest_BadCheck" || !CheckBreaks ? true : throw new InvalidOperationException("broken check");
     protected override bool TryExecuteWorker(IncidentParms parms) => throw new InvalidOperationException("broken event");
+}
+
+public class IncidentWorker_Picky : IncidentWorker
+{
+    public static float Needs;
+    public static readonly List<float> Dice = [], Fired = [];
+
+    protected override bool CanFireNowSub(IncidentParms parms)
+    {
+        Dice.Add(Rand.Value);
+        return parms.points >= Needs;
+    }
+
+    protected override bool TryExecuteWorker(IncidentParms parms)
+    {
+        Fired.Add(parms.points);
+        return true;
+    }
 }
 #endif

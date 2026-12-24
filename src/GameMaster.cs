@@ -161,9 +161,8 @@ public class GameMaster : GameComponent
     // Every frame, also while the game is paused, so an answer never waits.
     public override void GameComponentUpdate()
     {
-        if (talk == null) return;
-        if (!Active) { talk.Cancel(); talk = null; return; }
-        if (!talk.Poll()) return;
+        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; return; }
+        if (talk == null || !talk.Poll()) return;
         var done = talk;
         talk = null;
         if (done.Result != null) Accept(done.Result);
@@ -184,7 +183,7 @@ public class GameMaster : GameComponent
         if (!scan.Tick()) return;
         var done = scan;
         scan = null;
-        if (Colony.Home == null) return;
+        if (Colony.Home == null || !Settings.Current.aiOn) return; // Ticks run before GameComponentUpdate, so the switch has to count here too.
         goneMeanwhile.Clear();
         planAgainSoon = false;
         talk = new Conversation(this, done, Colony.Home);

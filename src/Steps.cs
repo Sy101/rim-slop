@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json.Nodes;
+using HarmonyLib;
 using RimWorld;
 using Verse;
 using Verse.AI;
@@ -287,6 +289,16 @@ public static class Steps
     private static void Strength(JsonObject step) =>
         step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, 0.3f, Settings.Current.MaxStrength);
 
+    private static readonly FieldInfo LastCheck = AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick");
+
+    // Asks afresh, because the game repeats its last answer for the rest of the tick, whatever the points. Always with the same dice,
+    // because some events look for a random spot: two answers in one tick then differ only because of the points.
+    private static bool CanFire(IncidentWorker worker, IncidentParms parms)
+    {
+        LastCheck.SetValue(worker, -1);
+        using (new RandBlock(Find.TickManager.TicksGame)) return worker.CanFireNow(parms);
+    }
+
     private static Outcome RunEvent(JsonObject step, Scene scene)
     {
         var incident = Def<IncidentDef>(step);
@@ -296,9 +308,17 @@ public static class Steps
         if (Catalog.IsBigThreat(incident) && target is Map { dangerWatcher.DangerRating: StoryDanger.High }) return Outcome.Later;
 
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
-        if (parms.points > 0) parms.points = Points(parms.points, step, incident.minThreatPoints);
+        float normal = parms.points;
+        if (normal > 0) parms.points = Points(normal, step, incident.minThreatPoints);
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
-        if (!incident.Worker.CanFireNow(parms)) return Outcome.Later;
+        if (!CanFire(incident.Worker, parms))
+        {
+            // Some events work out for themselves how many points they need. If only that is in the way, normal strength is better than nothing.
+            float full = Points(normal, new JsonObject(), incident.minThreatPoints);
+            if (normal <= 0 || full <= parms.points) return Outcome.Later;
+            parms.points = full;
+            if (!CanFire(incident.Worker, parms)) return Outcome.Later;
+        }
 
         using (Recorder.Watch("AI", title, text))
         {
@@ -440,6 +460,17 @@ public static class Steps
             .Where(cost => cost.def != null).GroupBy(cost => cost.def).Select(group => (def: group.Key, amount: group.Sum(cost => cost.amount))).ToList();
         return (string.Join(", ", costs.Select(cost => $"{cost.amount} {cost.def.label}")),
             costs.All(cost => map != null && Colony.Stock(map, cost.def).Sum(thing => thing.stackCount) >= cost.amount));
+    }
+
+    // Takes the whole price at once, or two letters could be paid with the same silver. The steps left in the choice are free.
+    // False, and nothing is taken, if the colony can't pay any more.
+    public static bool Pay(JsonObject choice, Scene scene)
+    {
+        if (!Price(choice, scene.Map).canPay) return false;
+        var costs = Costs(choice).ToList();
+        foreach (var cost in costs) ((JsonArray)choice["steps"]).Remove(cost);
+        RunList(new JsonArray([.. costs]), scene);
+        return true;
     }
 
     // ---- People ----
@@ -638,6 +669,8 @@ public class ChoiceLetter_Story : ChoiceLetter
 
     public void Pick(string label, JsonObject choice)
     {
+        // The prices were checked when the window opened. If that no longer holds, the player chooses again from what is still possible.
+        if (!Steps.Pay(choice, new Scene(GameMaster.Current, Colony.Home, new Planned { title = title }))) { OpenLetter(); return; }
         answered = true;
         Find.LetterStack.RemoveLetter(this);
         GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray);

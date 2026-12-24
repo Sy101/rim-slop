@@ -124,7 +124,7 @@ public class RimSlopMod : Mod
         var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Otherwise it starts a second column, out of sight, whenever the content grows.
         list.Begin(view);
 
-        list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, the stand-in storyteller runs the game and Claude is never started.");
+        list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, the stand-in storyteller runs the game and Claude is never started. What is already planned still happens.");
         string program = Claude.FindProgram(settings.program);
         list.Label(program != null ? "Claude Code found: " + program : "Claude Code was not found on this computer. Install it and sign in, or enter where it is under \"Show advanced settings\".");
         list.GapLine();
