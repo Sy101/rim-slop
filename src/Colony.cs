@@ -52,6 +52,52 @@ public static class Colony
         Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
             .OrderByDescending(faction => Text.Likeness(faction.Name, name)).FirstOrDefault(faction => Text.Likeness(faction.Name, name) >= 0.8f);
 
+    // The same, or what is wrong with the name.
+    public static Faction Faction(string name, out string problem)
+    {
+        var found = Faction(name);
+        problem = found != null ? null
+            : Text.Likeness(RimWorld.Faction.OfPlayer.Name, name) >= 0.8f ? "that is the player's own faction. What others think of the player only changes with goodwill"
+            : $"no faction is called \"{Text.Clean(name, 40)}\".{Alike(name, Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName).Select(faction => faction.Name))}";
+        return found;
+    }
+
+    // The most alike ones first. The rest keep their order.
+    private static string Alike(string name, IEnumerable<string> names)
+    {
+        string found = string.Join(", ", names.OrderByDescending(each => Text.Likeness(each, name) is var like && like > 0.3f ? like : 0).Take(5).Select(each => Text.Clean(each, 40)));
+        return found == "" ? "" : $" Did you mean: {found}?";
+    }
+
+    // ---- The world map ----
+
+    public const int NearTiles = 27; // As far as the game itself puts places for the player to visit.
+
+    // Where distances start: the colony, or the land below it if it is in space. Can be invalid, if there is no land.
+    public static PlanetTile Ground(Map home) => Find.WorldGrid.Surface.GetClosestTile_NewTemp(home.Tile);
+
+    // Those on the ground, with their distance. Empty if there is no land below the colony.
+    public static List<(T place, float tiles)> Nearest<T>(Map home, IEnumerable<T> places) where T : WorldObject
+    {
+        var ground = Ground(home);
+        return !ground.Valid ? [] : places.Where(place => place.Tile.Valid && place.Tile.Layer == ground.Layer)
+            .Select(place => (place, tiles: Find.WorldGrid.ApproxDistanceInTiles(ground, place.Tile))).OrderBy(near => near.tiles).ToList();
+    }
+
+    // Other factions' settlements on the ground. A new list, so the world may change meanwhile.
+    public static List<Settlement> Settlements => Find.WorldObjects.Settlements
+        .Where(place => place.Faction is { IsPlayer: false, Hidden: false, temporary: false, HasName: true } && place.HasName && place.Tile.Layer == Find.WorldGrid.Surface).ToList();
+
+    public static Settlement Settlement(string name, Map home, out string problem)
+    {
+        var all = Settlements;
+        float best = all.Select(place => Text.Likeness(place.Name, name)).Append(0.8f).Max();
+        var found = all.Where(place => Text.Likeness(place.Name, name) >= best).ToList();
+        problem = found.Count == 1 ? null : $"{(found.Count > 1 ? "several settlements are" : "no other faction's settlement on the ground is")} called \"{Text.Clean(name, 40)}\"."
+            + Alike(name, Nearest(home, all).Select(near => near.place.Name));
+        return found.Count == 1 ? found[0] : null;
+    }
+
     // Best mood break the game itself would allow right now, or None when the mood is fine.
     public static MentalBreakIntensity MoodAllows(Pawn pawn)
     {

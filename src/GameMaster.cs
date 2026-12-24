@@ -110,6 +110,7 @@ public class GameMaster : GameComponent
     private int condensedUntil;
     private int failures;
     private Workshop workshop = new();
+    public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
 
     private Scan scan;
     private Conversation talk;
@@ -456,23 +457,27 @@ public class GameMaster : GameComponent
 
     public static int FirstBigThreatTick => Find.TickManager.SettleTick + (int)(Settings.Current.FirstBigThreatDay * GenDate.TicksPerDay);
 
-    // The last big threat and the planned ones.
-    public List<int> BigThreatTicks(Map map, HashSet<int> cancelled)
+    // How far two of a kind must be apart.
+    public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? Settings.Current.DaysBetweenBigThreats : 3) * GenDate.TicksPerDay);
+
+    // The last big threat, the last settlement change and the planned ones.
+    public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)
     {
-        var found = new List<int>();
-        if (map.StoryState.LastThreatBigTick >= 0) found.Add(map.StoryState.LastThreatBigTick);
-        if (workshop.LastThreatTick >= 0) found.Add(workshop.LastThreatTick);
+        var found = new List<(Rare, int)>();
+        if (map.StoryState.LastThreatBigTick >= 0) found.Add((Rare.BigThreat, map.StoryState.LastThreatBigTick));
+        if (lastSettlementTick >= 0) found.Add((Rare.Settlement, lastSettlementTick));
+        if (workshop.LastThreatTick >= 0) found.Add((Rare.BigThreat, workshop.LastThreatTick));
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))
         {
             int tick = item.tick, latest = tick;
-            found.AddRange(Steps.BigThreatTicks(Json.Array(item.steps), ref tick, ref latest));
+            found.AddRange(Steps.RareTicks(Json.Array(item.steps), ref tick, ref latest));
         }
         return found;
     }
 
-    // From when on a big threat is fine, for the report.
-    public int BigThreatAllowedTick(Map map) =>
-        BigThreatTicks(map, []).Select(tick => tick + (int)(Settings.Current.DaysBetweenBigThreats * GenDate.TicksPerDay)).Append(FirstBigThreatTick).Max();
+    // From when on another one is fine, for the report.
+    public int AllowedTick(Map map, Rare what) =>
+        RareTicks(map, []).Where(rare => rare.what == what).Select(rare => rare.tick + Gap(what)).Append(what == Rare.BigThreat ? FirstBigThreatTick : 0).Max();
 
     public override void ExposeData()
     {
@@ -492,6 +497,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
         Scribe_Values.Look(ref failures, "failures");
         Scribe_Deep.Look(ref workshop, "workshop");
+        Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
         plans = Whole(plans);
         held = Whole(held);

@@ -119,9 +119,9 @@ public class Workshop : IExposable
         int tick = Math.Max(draft.due, Now + GenDate.TicksPerHour);
         if (done.Threat && Colony.Home is { } map)
         {
-            int gap = (int)(Settings.Current.DaysBetweenBigThreats * GenDate.TicksPerDay);
+            int gap = GameMaster.Gap(Rare.BigThreat);
             tick = Math.Max(tick, GameMaster.FirstBigThreatTick);
-            foreach (int other in Master.BigThreatTicks(map, []).Order()) if (Math.Abs(other - tick) < gap) tick = other + gap;
+            foreach (int other in Master.RareTicks(map, []).Where(rare => rare.what == Rare.BigThreat).Select(rare => rare.tick).Order()) if (Math.Abs(other - tick) < gap) tick = other + gap;
         }
         EventBuilder.Approve(done.Source);
         // The idea goes along as text, so that the event is withdrawn if someone it is about dies.

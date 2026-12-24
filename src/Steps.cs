@@ -12,6 +12,9 @@ namespace RimSlop;
 
 public enum Outcome { Done, Later, Failed }
 
+// What has to keep its distance in time from others of its kind.
+public enum Rare { BigThreat, Settlement }
+
 // What a step needs to know while it is being checked. Problems go back to the AI, so they say how to fix it.
 public sealed class Check(Scan scan, Map map)
 {
@@ -25,9 +28,10 @@ public sealed class Check(Scan scan, Map map)
     public float GiftValue;
     public readonly int StartTick = Find.TickManager.TicksGame;
     public int Tick = Find.TickManager.TicksGame, Latest = Find.TickManager.TicksGame; // When the step being checked would run at the earliest and at the latest. A chance before it can make them differ.
-    public List<int> Threats = []; // When other big threats come: the last one, the planned ones, and those of earlier events in this plan.
-    public int SinceThreat = LongAgo; // The least time since the last big threat of this event.
+    public List<(Rare what, int tick)> Rares = []; // When others come: the last one of each kind, the planned ones, and those of earlier events in this plan.
+    public (int threat, int settlement) Since = (LongAgo, LongAgo); // The least time since the last one of each kind in this event.
     public const int LongAgo = int.MaxValue / 2; // Half, so that delays can be added.
+    public bool WorldMoves; // An earlier or a waiting step changes the world map, so who owns what and who is at war may differ by then.
 
     // Later steps and consequences of a choice meet a changed colony, so only what comes soon has to be possible now.
     public bool Soon => !InChoice && Tick < StartTick + GenDate.TicksPerDay;
@@ -50,7 +54,7 @@ public sealed class Scene(GameMaster master, Map map, Planned item)
 }
 
 // The tested building blocks. Each has a check, which may also tidy the step, and a run. Nothing the AI writes is ever run as code.
-public static class Steps
+public static partial class Steps
 {
     private const int MaxSteps = 20;
     private const int MaxDepth = 6;
@@ -66,6 +70,9 @@ public static class Steps
         ["take_items"] = new(CheckTakeItems, RunTakeItems),
         ["illness"] = new(CheckIllness, RunIllness),
         ["goodwill"] = new(CheckGoodwill, RunGoodwill),
+        ["relations"] = new(CheckRelations, RunRelations),
+        ["settlement"] = new(CheckSettlement, RunSettlement),
+        ["camp"] = new(CheckCamp, RunCamp),
         ["mood"] = new(CheckMood, RunMood),
         ["weather"] = new(CheckWeather, RunWeather),
         ["mental_break"] = new(CheckBreak, RunBreak),
@@ -96,39 +103,39 @@ public static class Steps
             check.At += $" ({kind})";
             block.Check(step, check);
             step.Remove("if_not");
-            if (check.WhyNot != "" && kind is "event" or "quest") step["if_not"] = check.WhyNot; // Kept on the step, because the rest of the choice may be long gone by then.
+            if (check.WhyNot != "" && kind is "event" or "quest" or "relations" or "settlement" or "camp") step["if_not"] = check.WhyNot; // Kept on the step, because the rest of the choice may be long gone by then.
             if (kind == "letter" && step["choices"] is JsonArray && i < steps.Count - 1)
                 check.Fail("a letter with choices must be the last step in its list. Move the later steps into the choices");
             if (kind == "delay")
             {
                 int wait = Hours(Json.Num(step, "hours") ?? 6);
-                (check.Tick, check.Latest, check.SinceThreat) = (check.Tick + wait, check.Latest + wait, check.SinceThreat + wait);
+                (check.Tick, check.Latest, check.Since) = (check.Tick + wait, check.Latest + wait, (check.Since.threat + wait, check.Since.settlement + wait));
             }
             // Only one of the two branches happens, so they don't count against each other. The steps after them have to be fine after either.
-            var (tick, latest, since, inChance) = (check.Tick, check.Latest, check.SinceThreat, check.InChance);
-            var (first, last, least) = (int.MaxValue, latest, int.MaxValue);
+            var (tick, latest, since, inChance) = (check.Tick, check.Latest, check.Since, check.InChance);
+            var (first, last, least) = (int.MaxValue, latest, (threat: int.MaxValue, settlement: int.MaxValue));
             var (gifts, mostGifts) = (check.GiftValue, check.GiftValue); // The same goes for gifts, here and in the choices.
             check.InChance = true;
             foreach (string inner in (string[])["steps", "otherwise"])
             {
-                (check.At, check.Tick, check.Latest, check.SinceThreat, check.GiftValue) = ($"{at} step {i + 1} {inner}", tick, latest, since, gifts);
+                (check.At, check.Tick, check.Latest, check.Since, check.GiftValue) = ($"{at} step {i + 1} {inner}", tick, latest, since, gifts);
                 if (kind == "chance" && step[inner] is JsonArray list) CheckList(list, check, depth + 1);
                 else step.Remove(inner); // And no time passes.
-                (first, last, least) = (Math.Min(first, check.Tick), Math.Max(last, check.Latest), Math.Min(least, check.SinceThreat));
+                (first, last, least) = (Math.Min(first, check.Tick), Math.Max(last, check.Latest), (Math.Min(least.threat, check.Since.threat), Math.Min(least.settlement, check.Since.settlement)));
                 mostGifts = Math.Max(mostGifts, check.GiftValue);
             }
-            (check.Tick, check.Latest, check.SinceThreat, check.InChance) = (first, last, least, inChance);
+            (check.Tick, check.Latest, check.Since, check.InChance) = (first, last, least, inChance);
             if (kind == "letter")
                 foreach (var choice in Json.List(step, "choices"))
                 {
                     check.At = $"{at} step {i + 1} choice \"{Json.Str(choice, "label")}\"";
-                    // What the player brings on themselves may come on top of other threats, but not several at once.
-                    var before = (check.InChoice, check.InChance, check.Tick, check.Latest, check.SinceThreat, check.Threats, check.WhyNot);
+                    // What the player brings on themselves may come on top of others, but not several at once.
+                    var before = (check.InChoice, check.InChance, check.Tick, check.Latest, check.Since, check.Rares, check.WhyNot);
                     string whyNot = Text.Clean(Json.Str(choice, "if_not"), 400, lines: true);
                     check.WhyNot = whyNot != "" ? whyNot : Costs(choice).Any() ? WhyNot : "";
-                    (check.InChoice, check.InChance, check.SinceThreat, check.Threats, check.GiftValue) = (true, false, RimSlop.Check.LongAgo, [], gifts);
+                    (check.InChoice, check.InChance, check.Since, check.Rares, check.GiftValue) = (true, false, (RimSlop.Check.LongAgo, RimSlop.Check.LongAgo), [], gifts);
                     if (choice["steps"] is JsonArray list) CheckList(list, check, depth + 1);
-                    (check.InChoice, check.InChance, check.Tick, check.Latest, check.SinceThreat, check.Threats, check.WhyNot) = before;
+                    (check.InChoice, check.InChance, check.Tick, check.Latest, check.Since, check.Rares, check.WhyNot) = before;
                     mostGifts = Math.Max(mostGifts, check.GiftValue);
                 }
             check.GiftValue = mostGifts;
@@ -206,23 +213,24 @@ public static class Steps
 
     public static int Hours(float hours) => (int)(hours * GenDate.TicksPerHour);
 
-    // When these steps would bring big threats, at the earliest and at the latest, not counting what depends on a choice of the player.
-    public static List<int> BigThreatTicks(JsonArray steps, ref int tick, ref int latest)
+    // When these steps would bring big threats and settlement changes, at the earliest and at the latest, not counting what depends on a choice of the player.
+    public static List<(Rare what, int tick)> RareTicks(JsonArray steps, ref int tick, ref int latest)
     {
-        var found = new List<int>();
+        var found = new List<(Rare, int)>();
         foreach (var step in steps.OfType<JsonObject>())
         {
             string kind = Json.Str(step, "do");
             int wait = kind == "delay" ? Hours(Json.Num(step, "hours") ?? 6) : 0;
             (tick, latest) = (tick + wait, latest + wait);
-            if (kind == "event" && DefDatabase<IncidentDef>.GetNamedSilentFail(Json.Str(step, "name")) is { } def && Catalog.IsBigThreat(def)) found.AddRange([tick, latest]);
-            if (kind == "custom" && Json.Bool(step, "threat")) found.AddRange([tick, latest]);
+            if (kind == "event" && DefDatabase<IncidentDef>.GetNamedSilentFail(Json.Str(step, "name")) is { } def && Catalog.IsBigThreat(def)) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
+            if (kind == "settlement") found.AddRange([(Rare.Settlement, tick), (Rare.Settlement, latest)]);
+            if (kind == "custom" && Json.Bool(step, "threat")) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
             if (kind != "chance") continue;
             var (first, last) = (int.MaxValue, latest);
             foreach (string inner in (string[])["steps", "otherwise"])
             {
                 var (from, to) = (tick, latest);
-                found.AddRange(BigThreatTicks(step[inner] as JsonArray ?? [], ref from, ref to));
+                found.AddRange(RareTicks(step[inner] as JsonArray ?? [], ref from, ref to));
                 (first, last) = (Math.Min(first, from), Math.Max(last, to));
             }
             (tick, latest) = (first, last);
@@ -332,13 +340,19 @@ public static class Steps
 
     private static void CheckBigThreat(Check check)
     {
-        int gap = (int)(Settings.Current.DaysBetweenBigThreats * GenDate.TicksPerDay);
         if (!Find.Storyteller.difficulty.allowBigThreats) check.Fail("big threats are switched off");
         else if (check.Tick < GameMaster.FirstBigThreatTick)
             check.Fail($"a big threat, and the first one may come {Conversation.Hours(GameMaster.FirstBigThreatTick - check.StartTick)} hours from now at the earliest");
-        else if (check.SinceThreat < gap || check.Threats.Any(other => Math.Abs(other - check.Tick) < gap || Math.Abs(other - check.Latest) < gap))
-            check.Fail($"too close to another big threat. They must be {Conversation.Hours(gap)} hours apart, so choose another time or something smaller");
-        else check.SinceThreat = 0;
+        else CheckRare(check, Rare.BigThreat);
+    }
+
+    private static void CheckRare(Check check, Rare what)
+    {
+        int gap = GameMaster.Gap(what);
+        bool threat = what == Rare.BigThreat;
+        if ((threat ? check.Since.threat : check.Since.settlement) < gap || check.Rares.Any(other => other.what == what && (Math.Abs(other.tick - check.Tick) < gap || Math.Abs(other.tick - check.Latest) < gap)))
+            check.Fail($"too close to another {(threat ? "big threat" : "settlement change")}. They must be {Conversation.Hours(gap)} hours apart, so choose another time or something smaller");
+        else check.Since = threat ? (0, check.Since.settlement) : (check.Since.threat, 0);
     }
 
     // Never below what the game itself uses at the least: with fewer points a raid can't pay for a single raider and silently fails.
@@ -426,7 +440,7 @@ public static class Steps
 
     private static Outcome RunLetter(JsonObject step, Scene scene)
     {
-        string title = Json.Str(step, "title"), text = Json.Str(step, "text"), tone = Json.Str(step, "tone");
+        string title = Json.Str(step, "title"), text = Json.Str(step, "text");
         if (step["choices"] is JsonArray choices)
         {
             var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(title, text, DefDatabase<LetterDef>.GetNamed("RimSlop_Choice"));
@@ -435,14 +449,17 @@ public static class Steps
             letter.StartTimeout(Hours(Json.Num(step, "hours") ?? 24));
             Find.LetterStack.ReceiveLetter(letter);
         }
-        else SendLetter(title, text, tone switch
-        {
-            "good" => LetterDefOf.PositiveEvent, "bad" => LetterDefOf.NegativeEvent, "threat" => LetterDefOf.ThreatSmall, _ => LetterDefOf.NeutralEvent,
-        });
+        else SendLetter(title, text, Tone(step));
         return Outcome.Done;
     }
 
-    private static void SendLetter(string title, string text, LetterDef def) => Find.LetterStack.ReceiveLetter(title, text, def);
+    private static LetterDef Tone(JsonObject step) => Json.Str(step, "tone") switch
+    {
+        "good" => LetterDefOf.PositiveEvent, "bad" => LetterDefOf.NegativeEvent, "threat" => LetterDefOf.ThreatSmall, _ => LetterDefOf.NeutralEvent,
+    };
+
+    private static void SendLetter(string title, string text, LetterDef def, LookTargets where = null, Faction about = null) =>
+        Find.LetterStack.ReceiveLetter(title, text, def, where, about);
 
     private static void CheckChance(JsonObject step, Check check)
     {
@@ -557,8 +574,8 @@ public static class Steps
 
     private static void CheckGoodwill(JsonObject step, Check check)
     {
-        var faction = Colony.Faction(Json.Str(step, "name"));
-        if (faction == null) check.Fail($"no faction is called \"{Text.Clean(Json.Str(step, "name"), 40)}\"");
+        var faction = Colony.Faction(Json.Str(step, "name"), out string problem);
+        if (faction == null) check.Fail(problem);
         else if (!faction.CanEverGiveGoodwillRewards) check.Fail($"{Text.Clean(faction.Name, 40)} never changes its mind about anyone");
         else step["name"] = faction.Name;
         Range(step, check, "amount", -25, 25, 5);
