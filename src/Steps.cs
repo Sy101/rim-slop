@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json.Nodes;
+using HarmonyLib;
 using RimWorld;
 using Verse;
 using Verse.AI;
@@ -287,6 +289,16 @@ public static class Steps
     private static void Strength(JsonObject step) =>
         step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, 0.3f, Settings.Current.MaxStrength);
 
+    private static readonly FieldInfo LastCheck = AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick");
+
+    // Asks afresh, because the game repeats its last answer for the rest of the tick, whatever the points. Always with the same dice,
+    // because some events look for a random spot: two answers in one tick then differ only because of the points.
+    private static bool CanFire(IncidentWorker worker, IncidentParms parms)
+    {
+        LastCheck.SetValue(worker, -1);
+        using (new RandBlock(Find.TickManager.TicksGame)) return worker.CanFireNow(parms);
+    }
+
     private static Outcome RunEvent(JsonObject step, Scene scene)
     {
         var incident = Def<IncidentDef>(step);
@@ -296,9 +308,17 @@ public static class Steps
         if (Catalog.IsBigThreat(incident) && target is Map { dangerWatcher.DangerRating: StoryDanger.High }) return Outcome.Later;
 
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
-        if (parms.points > 0) parms.points = Points(parms.points, step, incident.minThreatPoints);
+        float normal = parms.points;
+        if (normal > 0) parms.points = Points(normal, step, incident.minThreatPoints);
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
-        if (!incident.Worker.CanFireNow(parms)) return Outcome.Later;
+        if (!CanFire(incident.Worker, parms))
+        {
+            // Some events work out for themselves how many points they need. If only that is in the way, normal strength is better than nothing.
+            float full = Points(normal, new JsonObject(), incident.minThreatPoints);
+            if (normal <= 0 || full <= parms.points) return Outcome.Later;
+            parms.points = full;
+            if (!CanFire(incident.Worker, parms)) return Outcome.Later;
+        }
 
         using (Recorder.Watch("AI", title, text))
         {

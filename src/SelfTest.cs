@@ -443,6 +443,28 @@ public class SelfTest(Game game) : GameComponent
         var weak = JsonNode.Parse("""{"strength":0.5}""").AsObject();
         Check((Steps.Points(500, weak, 400), Steps.Points(500, weak), Steps.Points(300, weak, 400)) == (400, 250, 300), "a weak event still gets the least it needs, but never more than normal");
 
+        // An event that works out for itself how many points it needs. More threat, so that weak and normal are far apart.
+        var picky = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Picky");
+        float scale = Find.Storyteller.difficulty.threatScale;
+        Find.Storyteller.difficulty.threatScale = 5;
+        float usual = StorytellerUtility.DefaultThreatPointsNow(Map);
+        var (low, full) = (Steps.Points(usual, weak), Steps.Points(usual, new JsonObject()));
+        void RunPicky(string steps) => Steps.RunList(Json.Array(steps), new Scene(Master, Map, new Planned { title = "Picky", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
+        IncidentWorker_Picky.Needs = (low + full) / 2;
+        IncidentWorker_Picky.Dice.Clear();
+        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home","strength":0.5}]""");
+        Check(low < full && IncidentWorker_Picky.Fired.SequenceEqual([full]), $"an event that is only too weak happens at normal strength: {low:0} to {full:0}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
+        Check(IncidentWorker_Picky.Dice.Count == 2 && IncidentWorker_Picky.Dice.Distinct().Count() == 1, "weak and normal are compared with the same dice: " + string.Join(", ", IncidentWorker_Picky.Dice));
+        // Now it happened too recently as well.
+        picky.minRefireDays = 1;
+        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home","strength":0.5}]""");
+        string waiting = Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]";
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky");
+        (picky.minRefireDays, IncidentWorker_Picky.Needs) = (0, 0);
+        RunPicky(waiting);
+        Check(IncidentWorker_Picky.Fired.SequenceEqual([full, low]), $"a weak event that has to wait for another reason stays weak: {waiting}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
+        Find.Storyteller.difficulty.threatScale = scale;
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -628,10 +650,10 @@ public static class TestEvents
     static TestEvents()
     {
         if (!GenCommandLine.CommandLineArgPassed("rimsloptest")) return;
-        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck"])
+        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck", "RimSlopTest_Picky"])
             DefDatabase<IncidentDef>.Add(new IncidentDef
             {
-                defName = name, label = name, category = IncidentCategoryDefOf.Misc, workerClass = typeof(IncidentWorker_Broken), baseChance = 0.0001f,
+                defName = name, label = name, category = IncidentCategoryDefOf.Misc, workerClass = name == "RimSlopTest_Picky" ? typeof(IncidentWorker_Picky) : typeof(IncidentWorker_Broken), baseChance = 0.0001f,
                 targetTags = [IncidentTargetTagDefOf.Map_PlayerHome],
             });
     }
@@ -642,5 +664,23 @@ public class IncidentWorker_Broken : IncidentWorker
     public static bool CheckBreaks = true;
     protected override bool CanFireNowSub(IncidentParms parms) => def.defName != "RimSlopTest_BadCheck" || !CheckBreaks ? true : throw new InvalidOperationException("broken check");
     protected override bool TryExecuteWorker(IncidentParms parms) => throw new InvalidOperationException("broken event");
+}
+
+public class IncidentWorker_Picky : IncidentWorker
+{
+    public static float Needs;
+    public static readonly List<float> Dice = [], Fired = [];
+
+    protected override bool CanFireNowSub(IncidentParms parms)
+    {
+        Dice.Add(Rand.Value);
+        return parms.points >= Needs;
+    }
+
+    protected override bool TryExecuteWorker(IncidentParms parms)
+    {
+        Fired.Add(parms.points);
+        return true;
+    }
 }
 #endif
