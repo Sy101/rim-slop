@@ -781,7 +781,11 @@ public class SelfTest(Game game) : GameComponent
         Check(!File.ReadAllText(Path.Combine(Fake, "args-01.txt")).Contains("in_days") && !LastReport.Contains("CUSTOM EVENTS"), "switched off, custom events are not offered");
         Set.customEvents = true;
 
-        Say(Answer("[]", ""","custom":{"title":"The hunted stranger","in_days":1,"why":"Mercy has a price.","idea":"A hurt stranger asks for shelter. Those who hunt them get in touch soon after."}"""));
+        Say(Answer("[]", ""","custom":{"missing":"","title":"A raid","in_days":3,"why":"x","idea":"Raiders come."}"""));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Workshop.Drafts.Count == 0, "an idea without a reason why nothing else can do it is not taken");
+
+        Say(Answer("[]", ""","custom":{"missing":"No step can bring in a hurt stranger.","title":"The hunted stranger","in_days":1,"why":"Mercy has a price.","idea":"A hurt stranger asks for shelter. Those who hunt them get in touch soon after."}"""));
         Write("", """["PawnGenerator","ThingDef: steel","Settings"]""");
         Write("public class Event : StoryEvent { public override void Start() { System.IO.File.Delete(\"x\"); Def<ThingDef>(\"Steeel\"); } }");
         Write("public class Event : StoryEvent { public override void Start() { Def<ThingDef>(\"Steeel\"); End(); } }");
@@ -791,7 +795,7 @@ public class SelfTest(Game game) : GameComponent
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].due - Find.TickManager.TicksGame > 2.9f * GenDate.TicksPerDay, "the idea is taken, and never for sooner than three days");
         Set.callLimit = Set.CallsUsed + 1;
         foreach (int _ in Frames(5)) yield return 0;
-        Check(Workshop.Status.StartsWith("waiting: half") && Directory.GetFiles(Fake, "prompt-*.txt").Length == 2, "half of the requests are left for planning: " + Workshop.Status);
+        Check(Workshop.Status.StartsWith("waiting: half") && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "half of the requests are left for planning: " + Workshop.Status);
         Set.callLimit = 1000;
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
         foreach (int _ in Frames(5)) yield return 0;
@@ -812,7 +816,7 @@ public class SelfTest(Game game) : GameComponent
             }
             yield return 0;
         }
-        var prompts = Directory.GetFiles(Fake, "prompt-*.txt").Order().Select(File.ReadAllText).ToList();
+        var prompts = Directory.GetFiles(Fake, "prompt-*.txt").Order().Skip(1).Select(File.ReadAllText).ToList();
         Check(prompts[1].Contains("CUSTOM EVENTS") || prompts.Count > 1, "the report has its part");
         Check(prompts.Count > 3 && prompts[3].Contains("static Pawn GeneratePawn(") && prompts[3].Contains("Steel (steel)") && prompts[3].Contains("not an allowed type"), "lookups show what the game offers, and nothing else");
         Check(prompts.Count > 4 && prompts[4].Contains("System.IO.File.Delete is not allowed"), "forbidden code is sent back");

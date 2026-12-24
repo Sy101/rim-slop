@@ -9,14 +9,14 @@ using System.Threading.Tasks;
 using RimSlop;
 
 if (args.Length > 0 && args[0] == "-p") return FakeClaude(args);
-if (args.Length == 4 && args[0] == "ask") return await AskRealClaude(args[1], args[2], args[3]);
+if (args.Length == 4 && args[0] is "ask" or "ask-custom") return await AskRealClaude(args[1], args[2], args[3], args[0] == "ask-custom");
 return await Checks();
 
-// dotnet run --project tests -- ask haiku low report.txt    One real call, to try out the rules on a saved report.
-static async Task<int> AskRealClaude(string model, string effort, string report)
+// dotnet run --project tests -- ask haiku low report.txt    One real call, to try out the rules on a saved report. ask-custom also offers custom events.
+static async Task<int> AskRealClaude(string model, string effort, string report, bool custom)
 {
     var clock = Stopwatch.StartNew();
-    var reply = await Claude.Ask(Claude.FindProgram(""), model, effort, Protocol.Rules, Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default);
+    var reply = await Claude.Ask(Claude.FindProgram(""), model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default);
     Console.OutputEncoding = new UTF8Encoding(false);
     Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s\n{reply.Error}{reply.Answer}");
     return reply.Error == null ? 0 : 1;

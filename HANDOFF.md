@@ -94,9 +94,9 @@ Decided: the AI writes events as data, not code. A recipe is a list of steps mad
 Tested outside the game on a made-up colony: linking steps by ID gave 2 of 6 valid recipes, nesting them inside choices gave 4 of 6. The checker caught every bad one.
 
 ### Custom events written as code (experimental, off by default)
-Recipes only combine what we built. For the long run the AI may also invent an event of its own, which is real C# code. Made at least 3 days ahead, so there is time to test it:
+Recipes only combine what we built. As a last resort the AI may also invent an event of its own, which is real C# code. Decided order: events and quests of the game, then recipes, and code only if the heart of the idea is impossible with both. Made at least 3 days ahead, so there is time to test it:
 
-1. **Idea:** a plan may contain `custom`: title, in_days (3 to 15) and the idea in words.
+1. **Idea:** a plan may contain `custom`: missing (what events and recipes can't do, no idea is taken without it), title, in_days (3 to 15) and the idea in words.
 2. **Writing** (`EventWriter.cs`): a second talk, with its own rules and model. Claude looks up what the game offers (`EventReference.cs` reads it from the running game, because models remember older versions) and sends one class, `Event : StoryEvent`.
 3. **Check** (`compiler/`, `Allowed.cs`): compiled with Roslyn in memory. The reference tables of the finished library may only name what is on the allow list: no files, network, processes, reflection or threads. This is the part that protects the computer, so read a type's members before adding it.
 4. **Rehearsal** (`Rehearsal.cs`): a hidden second copy of the game (`-headless`) loads a copy of the colony with the same mods, runs the event, saves and loads in the middle, tries every answer to the first question and looks for new errors, too many enemies or gifts, direct kills and slowdowns.

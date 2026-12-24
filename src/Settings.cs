@@ -151,7 +151,7 @@ public class RimSlopMod : Mod
             def => def.LabelCap, def => settings.standIn = def.defName, "Takes over whenever Claude is not available.");
         list.GapLine();
 
-        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "Now and then the AI invents an event of its own, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
+        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
         if (settings.customEvents)
         {
             Choose(list, "Claude model that writes them", ModelLabel(settings.customModel), Settings.Models.Select(each => each.id), ModelLabel, value => settings.customModel = value,

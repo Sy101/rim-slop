@@ -56,10 +56,15 @@ Use names exactly as listed. Only use what is listed or found by a lookup. The g
     public const string CustomRules = """
 
 
-Custom events: you may also fill "custom" with an idea for an event that no step and no game event can do. A programmer writes it as code for you and it is rehearsed in a copy of the colony, which takes time. So it is only for the long run: in_days from 3 to 15.
+Custom events are the last resort. For everything you want to happen, take the first of these that can do it:
+1. An event or quest of the game, with your own title and text if that helps. Look up more events if none of the listed ones fits.
+2. Your own event out of several steps: letters with choices, delay, chance, events, items and so on. It may lose a detail of what you had in mind.
+3. Only if the heart of the idea is impossible with both: fill "custom". A programmer writes it as code for you and it is rehearsed in a copy of the colony, which is slow and costs the player many requests. That something should happen later is no reason: a delay step can do that. in_days from 3 to 15.
+Most plans have no custom event, and most colonies need one rarely. If you leave it out, nothing is lost.
+- missing: first name the event or the steps that come closest, and then what exactly they can't do that the idea can't live without. If you find nothing essential, leave custom out and use those steps.
 - title, in_days, why (one short sentence the player can read after it happened) and idea: up to 900 characters on what happens, stage by stage, over at most 5 days: who or what appears, what they do, which choices the player gets and what follows from each, and how it ends. People and creatures arriving, fighting, trading, falling ill or changing sides, things built, dropped or destroyed, conditions on the map and passing time are all possible. New graphics, items or creatures that the game doesn't have are not.
 - Write of people as name #number. The colony will have changed by then, so build on what is likely to last.
-- Make it count: a turning point for one of your open plot threads, not something a normal event could do. Do not hint in letters at details that could still change. Leave it out if you have no good idea; one every week or two is plenty.
+- Make it count: a turning point for one of your open plot threads. Do not hint in letters at details that could still change.
 - It shows up under CUSTOM EVENTS and, once it is ready, under ALREADY PLANNED. Both can be cancelled by id.
 """;
 
@@ -80,7 +85,7 @@ Custom events: you may also fill "custom" with an idea for an event that no step
 """;
 
     public static readonly string SchemaWithCustom = Schema.Replace("\"cancel\":", """
-"custom":{"type":"object","additionalProperties":false,"required":["title","in_days","idea","why"],"properties":{"title":{"type":"string"},"in_days":{"type":"number"},"idea":{"type":"string"},"why":{"type":"string"}}},
+"custom":{"type":"object","additionalProperties":false,"required":["missing","title","in_days","idea","why"],"properties":{"missing":{"type":"string"},"title":{"type":"string"},"in_days":{"type":"number"},"idea":{"type":"string"},"why":{"type":"string"}}},
 "cancel":
 """);
 

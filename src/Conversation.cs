@@ -177,8 +177,10 @@ public sealed class Conversation
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
         }
 
-        if (custom && answer["custom"] is JsonObject idea && Text.Clean(Json.Str(idea, "idea"), 1000, lines: true) is { Length: > 0 } what)
+        // The last resort: without a reason why events and steps can't do it, there is none.
+        if (custom && answer["custom"] is JsonObject idea && Text.Clean(Json.Str(idea, "idea"), 1000, lines: true) is { Length: > 0 } what && Text.Clean(Json.Str(idea, "missing"), 400) is { Length: > 0 } missing)
         {
+            Log.Message("[Rim Slop] A custom event is needed: " + missing);
             string title = Text.Clean(Json.Str(idea, "title"), 60);
             plan.Custom = new CustomIdea(title == "" ? "Something new" : title, Math.Clamp(Json.Num(idea, "in_days") ?? 5, Workshop.MinDays, Workshop.MaxDays), what, Text.Clean(Json.Str(idea, "why"), 200));
         }
