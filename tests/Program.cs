@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using RimSlop;
 
 if (args is ["login", "--status"]) return Environment.GetEnvironmentVariable("RIMSLOP_SIGNED_OUT") == "1" ? 1 : 0;
@@ -80,8 +81,23 @@ static async Task<int> Checks()
     Check(Text.Mentions("For Rose.", "Rose") && Text.Mentions("x #12, y", "#12") && !Text.Mentions("the sun rose, Rosemary, #123", "Rose") && !Text.Mentions("#123", "#12") && !Text.Mentions("a", ""), "names are found as whole words");
     var odd = JsonNode.Parse("""{"a":"x","b":3,"c":[1,{"d":true}]}""").AsObject();
     Check(Json.Str(odd, "b") == "" && Json.Num(odd, "a") == null && Json.Num(odd, "b") == 3 && Json.List(odd, "c").Count() == 1 && !Json.List(odd, "a").Any(), "wrong JSON types never throw");
+    // The game's own way to write and read a text in a save, on Windows.
+    static string SaveAndLoad(string text)
+    {
+        var file = new MemoryStream();
+        using (var writer = XmlWriter.Create(file, new XmlWriterSettings { Indent = true, NewLineChars = "\r\n" })) writer.WriteElementString("steps", text);
+        file.Position = 0;
+        var document = new XmlDocument();
+        document.Load(new XmlTextReader(new StreamReader(file)));
+        return document.DocumentElement.InnerText.Replace("\\n", "\n");
+    }
     var saved = new JsonArray("a\nb", "c\\name");
-    Check(Json.Array(saved.ToJsonString().Replace("\\n", "\n")).ToJsonString() == saved.ToJsonString(), "line breaks survive what the game does to them in a save");
+    string loaded = saved.ToJsonString();
+    for (int round = 1; round <= 3; round++)
+    {
+        loaded = SaveAndLoad(loaded);
+        Check(Json.Array(loaded).ToJsonString() == saved.ToJsonString(), $"line breaks survive saving and loading, round {round}");
+    }
     var ours = new JsonObject { ["f"] = 2.5f, ["i"] = 7 };
     Check(Json.Num(ours, "f") == 2.5f && Json.Num(ours, "i") == 7 && Json.Num(JsonNode.Parse("""{"n":1e999}""").AsObject(), "n") == null, "numbers we wrote ourselves can be read back");
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && Protocol.Rules.Length + Protocol.CustomRules.Length + Protocol.SchemaWithCustom.Length < 25_000 && Protocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");

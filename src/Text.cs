@@ -90,8 +90,8 @@ public static class Json
 
     public static JsonArray Array(string json)
     {
-        // In a save, the game turns every \n inside a text into a real line break, which JSON does not allow.
-        try { return JsonNode.Parse((json ?? "").Replace("\n", "\\n")) as JsonArray ?? []; }
+        // In a save, the game turns every \n inside a text into a real line break, which JSON does not allow. After the next save it comes back as \r\n.
+        try { return JsonNode.Parse((json ?? "").Replace("\r", "").Replace("\n", "\\n")) as JsonArray ?? []; }
         catch (JsonException) { return []; }
     }
 }

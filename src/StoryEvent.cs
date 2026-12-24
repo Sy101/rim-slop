@@ -35,10 +35,12 @@ public abstract class StoryEvent
 
     protected void Ask(string title, string text, params string[] options)
     {
+        var usable = options.Select(RunningEvent.Savable).Where(option => Text.Clean(option, 120) != "").Take(4).ToList();
+        if (usable.Count == 0) throw new ArgumentException("Ask needs at least one option with a text.");
         var letter = (ChoiceLetter_Custom)LetterMaker.MakeLetter(Text.Clean(title, 60), Text.Clean(text, 900, lines: true), DefDatabase<LetterDef>.GetNamed("RimSlop_CustomChoice"));
         letter.title = Text.Clean(title, 60);
         letter.run = run.id;
-        letter.options = options.Select(RunningEvent.Savable).Where(option => option != "").Take(4).ToList();
+        letter.options = usable;
         letter.StartTimeout(GenDate.TicksPerDay);
         Find.LetterStack.ReceiveLetter(letter);
     }
@@ -168,6 +170,7 @@ public class ChoiceLetter_Custom : ChoiceLetter
             if (ArchivedOnly) { yield return Option_Close; yield break; }
             foreach (string option in options) yield return new DiaOption(RimSlop.Text.Clean(option, 120)) { resolveTree = true, action = () => Pick(option) };
             yield return Option_Postpone;
+            if (options.Count == 0) yield return Option_Close; // Or the player would be stuck with it when its time runs out.
         }
     }
 
@@ -177,6 +180,13 @@ public class ChoiceLetter_Custom : ChoiceLetter
         answered = true;
         Find.LetterStack.RemoveLetter(this);
         GameMaster.Current?.Workshop.Answer(run, title, option);
+    }
+
+    // Its event is over, so nobody is waiting for the answer.
+    public void Withdraw()
+    {
+        answered = true;
+        Find.LetterStack.RemoveLetter(this);
     }
 
     // Timed out.
