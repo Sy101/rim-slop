@@ -2,7 +2,7 @@
 
 **Goal:** a RimWorld 1.7 mod where an LLM is the storyteller (game master), running on the player's own AI subscription.
 
-**Status (24 December 2026):** research done and the .NET 10 SDK works. No mod code yet, and nothing has been tested in the game.
+**Status (24 December 2026):** step 1 works in the game: our storyteller appears in the list and fires one fixed event with its own letter. No AI yet.
 
 ## What we found
 
@@ -38,9 +38,9 @@ The answer is in the `structured_output` field.
 We write our own mod from scratch. RimAgent is only a source of ideas: we don't copy or build on its code.
 
 ### What the game already gives us
-Checked in the 1.7.5041 game code. A small test storyteller also compiled against it, but has not been run.
+Checked in the 1.7.5041 game code.
 
-- **The AI can be in charge.** A storyteller runs only the components listed in its `StorytellerDef`. If ours lists just our component, the normal random events don't run. Active quests can still trigger their own events.
+- **The AI can be in charge.** The usual raids, diseases and traders only run if a storyteller lists them, so ours doesn't. We still inherit `BaseStoryteller`, which adds the game endings, DLC quests and a few special events such as infestations from deep drilling. `<comps Inherit="False">` would remove those too, including the endings. Active quests can also trigger their own events.
 - **Regular checks.** The game calls each component every 1,000 ticks, 60 times per in-game day.
 - **Delayed events.** `Find.Storyteller.incidentQueue.Add(def, fireTick, parms, retryDurationTicks)` schedules an event, saves it with the colony and checks it again when it fires. We don't need our own scheduler.
 - **AI-written letters.** `IncidentParms.customLetterLabel` and `customLetterText` replace the text on events that use the standard letter. The text is treated as a format string, so handle `{` and `}` in AI output.
@@ -50,7 +50,7 @@ Checked in the 1.7.5041 game code. A small test storyteller also compiled agains
 Components don't save their own data, so our memory of the story belongs in a `GameComponent`.
 
 ### Build order
-1. **Hello storyteller:** our own entry in the storyteller list that fires one fixed event. This proves building, loading and firing.
+1. **Hello storyteller (done):** our own entry in the storyteller list that fires one fixed event. This proves building, loading and firing.
 2. **Claude picks one event:** send a colony summary to `claude -p` in the background, check the answer, queue the event and show the AI's letter. Never wait for the AI on the game thread.
 3. **Safety:** fall back to a normal storyteller on errors or timeouts, limit how often the AI is called and show that to the player.
 4. **Real game master:** remember past events, plan several ahead and re-plan after big moments.
@@ -58,7 +58,7 @@ Components don't save their own data, so our memory of the story belongs in a `G
 
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
-For testing, `-quicktest` starts a small map, `-mod=` loads chosen mods only, and `-savedatafolder=` keeps test saves separate from real ones.
+Run `./test.ps1` to test in the real game. It builds the mod, opens a small muted window with only our mod loaded and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots`. It links `mod/` into the game's `Mods` folder the first time.
 
 ## Before publishing
 - **Claude:** Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) don't let third-party developers offer Claude login or route requests through users' plans without approval. Starting the player's own unmodified Claude Code is a grey area, so ask Anthropic first. Never read or store login tokens.
