@@ -41,7 +41,7 @@ public static class Briefing
         }
         Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).Select(line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}"), Math.Max(4500, 640 * settings.recentDays), newest: true);
         Part(text, "YOUR NOTES", [master.Notes], 1000);
-        Part(text, "ALREADY PLANNED (id: hours from now, title)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}"), 1200);
+        Part(text, "ALREADY PLANNED (id: hours from now, title)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}{(item.promised ? " (the player chose this, so it can't be cancelled)" : "")}"), 1200);
         Part(text, "HELD (id: what is waiting for your decision)", master.Held.Select(roll => $"{roll.id}: {roll.what}"
             + (roll.kind == "mental_break" ? $". Can wait {Conversation.Hours(roll.since + GameMaster.MaxHoldTicks - Find.TickManager.TicksGame)} more hours" : "")), 2000);
 

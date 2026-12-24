@@ -108,17 +108,21 @@ public static class Rolls
 
     // ---- Mental breaks ----
 
+    private static readonly MethodInfo CanHaveBreak = AccessTools.Method(typeof(MentalBreaker), "CanHaveMentalBreak");
+
+    // The game's own test. It looks at everything but the mood of a colonist.
+    public static bool CanBreak(Pawn pawn) => (bool)CanHaveBreak.Invoke(pawn.mindState.mentalBreaker, null);
+
     [HarmonyPatch(typeof(MentalBreaker), nameof(MentalBreaker.TryDoRandomMoodCausedMentalBreak))]
     private static class MentalBreakHook
     {
-        private static readonly MethodInfo CanBreak = AccessTools.Method(typeof(MentalBreaker), "CanHaveMentalBreak");
         private static readonly MethodInfo Intensity = AccessTools.PropertyGetter(typeof(MentalBreaker), "CurrentDesiredMoodBreakIntensity");
 
         private static bool Prefix(MentalBreaker __instance, Pawn ___pawn, ref bool __result)
         {
             bool held = HoldPerson("mental_break", ___pawn, () =>
             {
-                if (!(bool)CanBreak.Invoke(__instance, null)) return null;
+                if (!CanBreak(___pawn)) return null;
                 if (!__instance.TryGetRandomMentalBreak((MentalBreakIntensity)Intensity.Invoke(__instance, null), out var def)) return null;
                 var step = Who(___pawn);
                 step["name"] = def.defName;

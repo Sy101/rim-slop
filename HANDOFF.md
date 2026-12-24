@@ -65,7 +65,7 @@ All C#, inside the mod, with no helper program:
 - Big threats keep their distance, delays counted. What the player chooses themselves is exempt.
 - Settlement changes do the same: 3 days apart. A settlement stays if it is its faction's last one, if a quest, a trade request, pods or a player's caravan on their way need it, or if it has a map open. No new one closer than 7 tiles, or with 12 already within 27 tiles. At most 3 camps within 27 tiles. This holds for later steps too, and is asked again when the step runs.
 - The last choice of a letter is always free. Its window can't be put off forever, so a colony with nothing would be stuck.
-- When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay.
+- When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
 ### Settings
 - **Model:** a list of names Claude Code accepts, plus a free text field for others. All ten in the list were tried on 24 December 2026 (Claude Code 2.1.358).
