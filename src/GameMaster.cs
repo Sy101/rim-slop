@@ -382,8 +382,9 @@ public class GameMaster : GameComponent
     private static string NewBreak(RollChoice choice) =>
         DefDatabase<MentalBreakDef>.GetNamedSilentFail(Json.Str(choice.Step, "name")) is { } def ? Colony.NameOf(def, def.mentalState) : "something else";
 
+    // A mental break ends with its two days. Anything else still gets the usual time to find its moment.
     private void Release(HeldRoll roll, int when) =>
-        Schedule(roll.what, [JsonNode.Parse(roll.step)], when, Math.Max(when, roll.since + MaxHoldTicks), roll.kind + ":" + roll.key);
+        Schedule(roll.what, [JsonNode.Parse(roll.step)], when, Math.Max(roll.kind == "mental_break" ? when : when + GenDate.TicksPerDay / 2, roll.since + MaxHoldTicks), roll.kind + ":" + roll.key);
 
     private void TendHeldRolls()
     {
@@ -462,15 +463,16 @@ public class GameMaster : GameComponent
     // How far two of a kind must be apart.
     public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? Settings.Current.DaysBetweenBigThreats : 3) * GenDate.TicksPerDay);
 
-    // The last big threat, the last settlement change and the planned ones.
+    // The last big threat at any colony, the last settlement change and the planned ones.
     public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)
     {
         var found = new List<(Rare, int)>();
-        if (map.StoryState.LastThreatBigTick >= 0) found.Add((Rare.BigThreat, map.StoryState.LastThreatBigTick));
-        if (Catalog.ShipSiege(map))
+        var maps = Find.Maps.Where(other => other == map || other.IsPlayerHome).ToList();
+        found.AddRange(maps.Select(other => other.StoryState.LastThreatBigTick).Where(tick => tick >= 0).Select(tick => (Rare.BigThreat, tick)));
+        foreach (var other in maps.Where(Catalog.ShipSiege))
         {
             // Nothing fits in before the ship is ready. The game doesn't count the raids of that time itself.
-            int end = Math.Max(Now, Catalog.SiegeEnd(map));
+            int end = Math.Max(Now, Catalog.SiegeEnd(other));
             for (int tick = Now; tick < end; tick += GenDate.TicksPerDay) found.Add((Rare.BigThreat, tick));
             found.Add((Rare.BigThreat, end));
         }
