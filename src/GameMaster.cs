@@ -467,7 +467,13 @@ public class GameMaster : GameComponent
     {
         var found = new List<(Rare, int)>();
         if (map.StoryState.LastThreatBigTick >= 0) found.Add((Rare.BigThreat, map.StoryState.LastThreatBigTick));
-        if (Catalog.ShipSiege(map)) found.Add((Rare.BigThreat, Now)); // The game doesn't count those raids.
+        if (Catalog.ShipSiege(map))
+        {
+            // Nothing fits in before the ship is ready. The game doesn't count the raids of that time itself.
+            int end = Math.Max(Now, Catalog.SiegeEnd(map));
+            for (int tick = Now; tick < end; tick += GenDate.TicksPerDay) found.Add((Rare.BigThreat, tick));
+            found.Add((Rare.BigThreat, end));
+        }
         if (lastSettlementTick >= 0) found.Add((Rare.Settlement, lastSettlementTick));
         if (workshop.LastThreatTick >= 0) found.Add((Rare.BigThreat, workshop.LastThreatTick));
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))

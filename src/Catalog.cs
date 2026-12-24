@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using HarmonyLib;
 using RimWorld;
 using Verse;
 
@@ -76,6 +77,9 @@ public static class Catalog
 
     // While the ship starts up, the game sends raids of its own, and no storyteller adds other big threats to them.
     public static bool ShipSiege(Map map) => map.IncidentTargetTags().Contains(IncidentTargetTagDefOf.Map_RaidBeacon);
+
+    public static int SiegeEnd(Map map) => map.listerThings.ThingsOfDef(ThingDefOf.Ship_Reactor).Select(reactor => reactor.TryGetComp<CompHibernatable>())
+        .Where(ship => ship?.State == HibernatableStateDefOf.Starting).Select(ship => (int)AccessTools.Field(typeof(CompHibernatable), "endStartupTick").GetValue(ship)).DefaultIfEmpty().Max();
 
     // Never pile a big threat on top of a fight that is still going on, or on that siege.
     public static bool NoBigThreatNow(IIncidentTarget target) => target is Map map && (map.dangerWatcher.DangerRating == StoryDanger.High || ShipSiege(map));

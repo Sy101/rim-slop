@@ -324,7 +324,7 @@ public partial class SelfTest(Game game) : GameComponent
         reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
         int siege = Raids();
         reactor.Destroy();
-        Check(calm == 0 && siege >= 8, $"in the 15 days the ship needs to start there are {siege} raids, and {calm} without it");
+        Check(calm == 0 && siege >= 8, $"in 15 days with the ship starting up there are {siege} raids, and {calm} without it");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Frames(40)) yield return 0;
@@ -636,15 +636,17 @@ public partial class SelfTest(Game game) : GameComponent
         IncidentWorker_Picky.Fired.Clear();
         var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), new IntVec3(10, 0, 10), Map, WipeMode.Vanish);
         reactor.SetFaction(Faction.OfPlayer);
-        reactor.TryGetComp<CompHibernatable>().State = HibernatableStateDefOf.Starting;
+        reactor.TryGetComp<CompHibernatable>().Startup();
         RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""");
         int during = IncidentWorker_Picky.Fired.Count;
         string held = Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]";
         ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky"); // Or it would count as the next big threat itself.
         int away = Master.AllowedTick(Map, Rare.BigThreat) - Find.TickManager.TicksGame;
+        var taken = Master.RareTicks(Map, []).Where(rare => rare.what == Rare.BigThreat).Select(rare => rare.tick - Find.TickManager.TicksGame).ToList();
+        bool gapless = Enumerable.Range(0, 14 * 24).All(hour => taken.Any(tick => Math.Abs(tick - Steps.Hours(hour)) < GameMaster.Gap(Rare.BigThreat)));
         reactor.Destroy();
         RunPicky(held);
-        Check(during == 0 && away >= GameMaster.Gap(Rare.BigThreat) && IncidentWorker_Picky.Fired.Count == 1, $"no big threat is added while the ship starts up: {during}, the next one is {away} ticks away. Afterwards it comes: {IncidentWorker_Picky.Fired.Count}");
+        Check(during == 0 && gapless && away >= 14 * GenDate.TicksPerDay + GameMaster.Gap(Rare.BigThreat) && IncidentWorker_Picky.Fired.Count == 1, $"no big threat is added while the ship starts up: {during}, the next one is {away} ticks away. Afterwards it comes: {IncidentWorker_Picky.Fired.Count}");
         picky.category = category;
 
         // The player paid for something that then can't happen: they hear why.
