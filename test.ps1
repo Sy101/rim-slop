@@ -65,7 +65,8 @@ $version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
 "@ | Set-Content "$data\Config\ModsConfig.xml" -Encoding utf8
 
 function Build($project, $configuration, $optimize = $configuration -eq 'Release') {
-    dotnet build "$PSScriptRoot\$project" -c $configuration "-p:RimWorldDir=$RimWorldDir" "-p:Optimize=$optimize" -nologo -v quiet
+    # From scratch: the build doesn't notice when only Optimize changes, and would test or measure the wrong one.
+    dotnet build "$PSScriptRoot\$project" -c $configuration "-p:RimWorldDir=$RimWorldDir" "-p:Optimize=$optimize" --no-incremental -nologo -v quiet
     if ($LASTEXITCODE) { throw "$project $configuration build failed" }
 }
 
