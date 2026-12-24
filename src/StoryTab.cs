@@ -5,7 +5,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 public class MainButtonWorker_Story : MainButtonWorker_ToggleTab
 {
@@ -44,18 +44,18 @@ public class MainTabWindow_Story : MainTabWindow
         Widgets.Label(new Rect(0, 36, inRect.width - 270, 48), Details(master));
 
         if (Widgets.ButtonText(new Rect(inRect.width - 125, 0, 125, 32), "Settings")) Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        bool canPlan = settings.aiOn && !master.Thinking && settings.CallsUsed < settings.callsPerHour;
+        bool canPlan = settings.aiOn && !master.Thinking && !settings.AtLimit;
         if (Widgets.ButtonText(new Rect(inRect.width - 260, 0, 125, 32), "Plan now", active: canPlan))
         {
             master.PlanNow();
             Messages.Message("The AI will make a new plan as soon as time runs.", MessageTypeDefOf.NeutralEvent, historical: false);
         }
         var bar = new Rect(inRect.width - 260, 40, 260, 22);
-        Widgets.FillableBar(bar, Mathf.Clamp01(settings.CallsUsed / (float)settings.callsPerHour));
+        Widgets.FillableBar(bar, Mathf.Clamp01(settings.CallsUsed / (float)settings.callLimit));
         Verse.Text.Anchor = TextAnchor.MiddleCenter;
-        Widgets.Label(bar, $"Claude calls this hour: {settings.CallsUsed} / {settings.callsPerHour}");
+        Widgets.Label(bar, $"Requests, last {settings.callPeriod.ToString().ToLowerInvariant()}: {settings.CallsUsed} / {settings.callLimit}");
         Verse.Text.Anchor = TextAnchor.UpperLeft;
-        TooltipHandler.TipRegion(bar, "The most calls to Claude per real hour. Change it in the settings.");
+        TooltipHandler.TipRegion(bar, "How often Claude was asked, and how often it may be. Change it in the settings.");
 
         var body = new Rect(0, 125, inRect.width, inRect.height - 125);
         Widgets.DrawMenuSection(body);
@@ -143,5 +143,5 @@ public class Alert_StandIn : Alert
 
     public override AlertReport GetReport() => GameMaster.Current is { Active: true, AiInCharge: false, Problem: not "" } && Settings.Current.aiOn;
 
-    protected override void OnClick() => Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlopA_Story"));
+    protected override void OnClick() => Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
 }

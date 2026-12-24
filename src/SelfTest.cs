@@ -10,7 +10,7 @@ using RimWorld;
 using Verse;
 using Verse.AI;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 // Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude) or -rimsloplive (the real one) and reads selftest.txt.
 public class SelfTest(Game game) : GameComponent
@@ -115,8 +115,8 @@ public class SelfTest(Game game) : GameComponent
     private static IEnumerable<int> Script()
     {
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
-        Set.timeoutSeconds = 5;
-        Set.callsPerHour = 60;
+        (Set.model, Set.effort, Set.timeoutSeconds) = ("claude-opus-5-5", "high", 5);
+        Set.callLimit = 1000;
         var people = Map.mapPawns.FreeColonistsSpawned.ToList();
         var (one, two, three) = (people[0], people[1], people[2]);
         one.Name = new NameTriple("Ann", "<b>Ann</b> {0}", "Smith"); // A name that tries to break things.
@@ -143,10 +143,12 @@ public class SelfTest(Game game) : GameComponent
 
         var reports = Directory.GetFiles(Fake, "prompt-*.txt").Order().Select(File.ReadAllText).ToList();
         Check(reports.Count == 3 && Master.AiInCharge, $"lookup, plan and correction took 3 calls: {reports.Count} {Master.Problem}");
+        string arguments = File.ReadAllText(Path.Combine(Fake, "args-01.txt")).ReplaceLineEndings(" ");
+        Check(arguments.Contains("--model claude-opus-5-5 ") && arguments.Contains("--effort high "), "the chosen model and reasoning level reach Claude Code");
         Check(reports[0].Contains("Ann (0)") && !reports[0].Contains("<b>"), "colonist names are cleaned in the report");
         Check(reports[0].Length < 30_000, $"the report is small: {reports[0].Length} characters");
         Check(reports[1].Contains("MedicineHerbal") && reports[1].Contains(two.LabelShort) && reports[1].Contains("unknown kind"), "lookups are answered from the game");
-        Check(reports[2].Contains("RaidEnmy") && reports[2].Contains("silver") && reports[2].Contains("only allowed inside a choice"), "mistakes are sent back with reasons");
+        Check(reports[2].Contains("RaidEnmy") && reports[2].Contains("gifts in this event are worth 40") && reports[2].Contains("only allowed inside a choice"), "mistakes are sent back with reasons");
         IncidentWorker_Broken.CheckBreaks = false;
         Check(!reports[0].Contains("RimSlopTest_BadCheck") && reports[0].Contains("RimSlopTest_Throws"), "an event that breaks while checked is left out");
         Check(Master.Plans.Count == 3 && Master.Sky.Count == 2, $"three events and two weathers are planned: {Master.Plans.Count}, {Master.Sky.Count}");
@@ -289,20 +291,36 @@ public class SelfTest(Game game) : GameComponent
         Find.Storyteller.storytellerComps = ours;
         Check(fired > 5, $"in 25 days the stand-in would bring {fired} events");
         foreach (int _ in Frames(20)) yield return 0;
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlopA_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("standin");
         foreach (int _ in Frames(20)) yield return 0;
 
         // 6. The call limit, and coming back.
         int asked = Asked;
-        Set.callsPerHour = 1;
+        (Set.callLimit, Set.callPeriod) = (1, Period.Week);
         foreach (int _ in PlanRound()) yield return 0;
-        Check(Asked == asked && Master.Problem.Contains("limit"), "at the limit, Claude is not started: " + Master.Problem);
-        Set.callsPerHour = 60;
+        Check(Asked == asked && Master.Problem.Contains("limit") && Master.Problem.Contains("week"), "at the limit, Claude is not started: " + Master.Problem);
+        int lines = Master.Decisions.Count;
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Decisions.Count == lines, "the limit is written down once, not every hour");
+        (Set.callLimit, Set.callPeriod) = (1000, Period.Hour);
+        var times = (List<string>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set);
+        int hour = Set.CallsUsed;
+        times.Add(DateTime.UtcNow.AddHours(-2).Ticks.ToString());
+        times.Add(DateTime.UtcNow.AddDays(-2).Ticks.ToString());
+        int Used(Period period) { Set.callPeriod = period; return Set.CallsUsed - hour; }
+        Check((Used(Period.Week), Used(Period.Day), Used(Period.Hour)) == (2, 1, 0), "requests are counted per hour, day or week");
+        Check(new[] { "sonnet", "claude-opus-5-6", "us.anthropic.x-v1:0", "opus[1m]" }.All(Settings.ModelName.IsMatch) && !new[] { "", "--tools", "a b" }.Any(Settings.ModelName.IsMatch), "a model name can't be an option");
         Say(Answer("""[{"title":"Rain of gifts","in_hours":3,"steps":[{"do":"event","name":"ResourcePodCrash"}]}]""", ""","weather":[{"name":"Clear","hours":20}]"""));
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.AiInCharge && Master.Problem == "", "one good answer puts the AI back in charge");
+        var held = (List<HeldRoll>)AccessTools.Field(typeof(GameMaster), "held").GetValue(Master);
+        held.Add(new HeldRoll { id = -5, kind = "party", key = "test", step = """{"do":"party"}""", what = "A test roll", since = Find.TickManager.TicksGame });
+        int due = Master.NextPlanTick;
+        foreach (int _ in Ticks(GenDate.TicksPerHour + 300)) yield return 0;
+        Check(Master.NextPlanTick < due && Master.NextPlanTick >= due - GenDate.TicksPerDay + 20_000, $"a roll that waits an hour brings the next plan forward: {due - Master.NextPlanTick} ticks");
+        held.Clear();
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story");
         foreach (int _ in Frames(20)) yield return 0;
@@ -310,6 +328,12 @@ public class SelfTest(Game game) : GameComponent
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings");
+        foreach (int _ in Frames(20)) yield return 0;
+        AccessTools.Field(typeof(RimSlopMod), "advanced").SetValue(RimSlopMod.Instance, true);
+        foreach (int _ in Frames(5)) yield return 0;
+        AccessTools.Field(typeof(RimSlopMod), "scroll").SetValue(RimSlopMod.Instance, new UnityEngine.Vector2(0, 2000));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-advanced");
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
@@ -364,6 +388,29 @@ public class SelfTest(Game game) : GameComponent
         Mood(fresh[2], fresh[2].mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
         string gloom = Steps.BreaksFor(fresh[2]).OrderByDescending(name => name.StartsWith("Wander")).First();
 
+        // Rules for whole events.
+        string Problems(string steps)
+        {
+            var check = new Check(scan, Map) { At = "test" };
+            Steps.CheckList(JsonNode.Parse(steps).AsArray(), check);
+            return string.Join("; ", check.Errors);
+        }
+        const string Raid = """{"do":"event","name":"RaidEnemy"}""";
+        Check(Problems($$"""[{{Raid}},{"do":"delay","hours":5},{{Raid}}]""").Contains("too close"), "a second big threat after a short delay is refused");
+        Check(Problems($$"""[{{Raid}},{"do":"delay","hours":100},{{Raid}}]""") == "", "after a long one it is fine: " + Problems($$"""[{{Raid}},{"do":"delay","hours":100},{{Raid}}]"""));
+        Check(Problems($$"""[{"do":"chance","percent":50,"steps":[{{Raid}}],"otherwise":[{"do":"delay","hours":2},{{Raid}}]}]""") == "", "either one or the other is one threat");
+        Check(Problems($$"""[{"do":"chance","percent":50,"steps":[{{Raid}}]},{"do":"delay","hours":2},{{Raid}}]""").Contains("too close"), "but the steps after them count it");
+        string Deal(string first, string last) => Problems($$"""[{"do":"letter","title":"Deal","text":"Pay?","choices":[{"label":"Yes","steps":[{{first}}]},{"label":"No","steps":[{{last}}]}]}]""");
+        const string Pay = """{"do":"take_items","name":"steel","amount":5}""";
+        Check(Deal(Pay, "") == "" && Deal("", Pay).Contains("last choice must be free"), "the last choice must be free");
+        Check(Deal($$"""{"do":"chance","percent":50,"steps":[{{Pay}}]}""", "").Contains("see the price"), "no hidden price inside chance");
+        int most = (int)(Steps.GiftLimit(Map) * 0.8f / ThingDefOf.Silver.BaseMarketValue);
+        string gift = $$"""{"do":"items","name":"silver","amount":{{most}}}""";
+        Check(Deal(gift, gift) == "" && Deal(gift + "," + gift, "").Contains("gifts in this event"), "gifts in different choices don't add up, in the same one they do");
+        string later = Catalog.Events.First(def => def.TargetAllowed(Map) && !scan.Has(def) && !Catalog.IsBigThreat(def)).defName;
+        string Later(string before) => Problems($$"""[{{before}}{"do":"event","name":"{{later}}"}]""");
+        Check(Later("").Contains("can happen now") && Later("""{"do":"delay","hours":30},""") == "" && Deal($$"""{"do":"event","name":"{{later}}"}""", "") == "", $"{later} is not possible now, but may be planned for later or in a choice: {Later("")} / {Later("""{"do":"delay","hours":30},""")}");
+
         // The raid comes last: while there is fighting, other things may have to wait.
         (string step, Func<bool> worked)[] blocks =
         [
@@ -381,7 +428,10 @@ public class SelfTest(Game game) : GameComponent
             ("""{"do":"prison_break","who":"PRISONER"}""".Replace("PRISONER", "#" + prisoner.thingIDNumber), () => PrisonBreakUtility.IsPrisonBreaking(prisoner)),
             ("""{"do":"slave_rebellion","who":"random"}""", () => Map.mapPawns.AllPawnsSpawned.Any(pawn => pawn.IsSlave && SlaveRebellionUtility.IsRebelling(pawn))),
             ($$"""{"do":"quest","name":"{{scan.Quests.First(quest => Catalog.FromTheGame(quest)).defName}}"}""", () => Find.QuestManager.QuestsListForReading.Count > quests),
-            ("""{"do":"event","name":"RaidEnemy","strength":1.2,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
+            ("""{"do":"event","name":"FarmAnimalsWanderIn","title":"Block animals","text":"They look lost."}""", () => Letter("Block animals") is ChoiceLetter letter
+                && letter.Text.Resolve() is var words && words.StartsWith("They look lost.") && words.Length > 20 && !words.Contains("BASETEXT")),
+            // The weakest raid there is must still bring someone.
+            ("""{"do":"event","name":"RaidEnemy","strength":0.3,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
         ];
         var run = AccessTools.Method(typeof(GameMaster), "Run");
         foreach (var (step, worked) in blocks)
@@ -399,6 +449,21 @@ public class SelfTest(Game game) : GameComponent
         }
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
+
+        // Someone dies while there are stories about them.
+        fresh[1].Name = new NameTriple("Rose", "Rose", "Smith");
+        Say(Answer($$"""
+            [{"title":"Drawing","in_hours":0,"why":"Rose needs a hobby.","steps":[{"do":"letter","title":"A drawing","text":"Rose drew something.","choices":[{"label":"Look","steps":[]},{"label":"No","steps":[]}]}]},
+             {"title":"Only Rose","in_hours":30,"steps":[{"do":"delay","hours":1},{"do":"inspiration","who":"{{Id(1)}}","name":"Frenzy_Work"}]},
+             {"title":"Paid gift","in_hours":30,"steps":[{"do":"letter","title":"For Rose","text":"Enjoy."},{"do":"letter","title":"Morning","text":"The sun rose."},{"do":"items","name":"steel","amount":5}]}]
+            """));
+        foreach (int _ in PlanRound()) yield return 0;
+        foreach (int _ in Ticks(120)) yield return 0;
+        Check(Letter("A drawing") != null && Master.Decisions.Any(line => line.text == "Drawing: Rose needs a hobby."), $"the reason is shown once it happened: {Master.Problem}");
+        fresh[1].Kill(null);
+        string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";
+        Check(Letter("A drawing") == null && !Master.Plans.Any(item => item.title == "Only Rose"), "stories about the dead are withdrawn");
+        Check(rest.Contains("Steel") && rest.Contains("sun rose") && !rest.Contains("Rose"), "but the gift still comes: " + rest);
     }
 
     // Makes the game's own code roll each kind for real.
@@ -435,8 +500,10 @@ public class SelfTest(Game game) : GameComponent
 
     private static IEnumerable<int> LiveScript()
     {
-        Set.callsPerHour = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_CALLS") ?? "6");
+        Set.callLimit = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_CALLS") ?? "6");
         Set.model = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_MODEL") ?? "sonnet";
+        Set.effort = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_EFFORT") ?? "low";
+        Set.timeoutSeconds = Settings.Efforts.First(each => each.id == Set.effort).seconds;
         int plans = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_PLANS") ?? "3");
         var folder = Path.Combine(GenFilePaths.SaveDataFolderPath, "live");
         Directory.CreateDirectory(folder);
@@ -471,7 +538,7 @@ public class SelfTest(Game game) : GameComponent
         }
         File.WriteAllLines(Path.Combine(folder, "log.txt"), Master.Log.Select(line => $"{line.tick} {line.text}"));
         File.WriteAllLines(Path.Combine(folder, "decisions.txt"), Master.Decisions.Select(line => $"{line.tick} {line.text}"));
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlopA_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("live-story");
         foreach (int _ in Frames(20)) yield return 0;

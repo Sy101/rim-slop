@@ -1,9 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Own names, so this mod can be enabled next to the other attempts. -->
-    <AssemblyName>RimSlopA</AssemblyName>
-    <RootNamespace>RimSlopA</RootNamespace>
     <RimWorldDir>C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldDir>
     <HarmonyDir>$(RimWorldDir)\..\..\workshop\content\294100\2009463077\1.7\Assemblies</HarmonyDir>
     <OutputPath>..\mod\Assemblies\</OutputPath>

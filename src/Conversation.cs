@@ -9,11 +9,11 @@ using System.Threading.Tasks;
 using RimWorld;
 using Verse;
 
-namespace RimSlopA;
+namespace RimSlop;
 
-public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps);
+public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps, string Why);
 public sealed record WeatherChoice(string Name, float Hours);
-public sealed record RollChoice(int Id, string Action, float Hours, JsonObject Step);
+public sealed record RollChoice(int Id, string Action, float Hours, JsonObject Step, string Why);
 
 public sealed class Plan
 {
@@ -30,7 +30,6 @@ public sealed class Conversation
 {
     private const int MaxLookupRounds = 2;
     private const int MaxWaiting = 6;
-    private static readonly TimeSpan MaxLength = TimeSpan.FromMinutes(4);
 
     private readonly GameMaster master;
     private readonly Scan scan;
@@ -70,7 +69,7 @@ public sealed class Conversation
         }
         catch (Exception e)
         {
-            Log.Warning("[Rim Slop A] Could not use Claude's answer. " + e);
+            Log.Warning("[Rim Slop] Could not use Claude's answer. " + e);
             Problem = "Claude's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
         return Problem != null || Result != null;
@@ -78,13 +77,13 @@ public sealed class Conversation
 
     private void Send()
     {
-        if (clock.Elapsed > MaxLength) { Problem = "Planning took too long."; return; }
+        if (clock.Elapsed.TotalSeconds > 2.5 * Settings.Current.timeoutSeconds) { Problem = "Planning took too long."; return; }
         string program = Claude.FindProgram(Settings.Current.program);
         if (program == null) { Problem = "Claude Code was not found. See the settings."; return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
-        string model = Settings.Current.model, text = message.ToString();
+        string model = Settings.Current.Model, effort = Settings.Current.effort, text = message.ToString();
         var timeout = TimeSpan.FromSeconds(Settings.Current.timeoutSeconds);
-        waiting = Task.Run(() => Claude.Ask(program, model, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token));
+        waiting = Task.Run(() => Claude.Ask(program, model, effort, Protocol.Rules, Protocol.Schema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)
@@ -115,7 +114,7 @@ public sealed class Conversation
             (Problem, HitLimit) = (null, false);
             plan = Read(answer, [], replaceBroken: true);
         }
-        foreach (string error in errors) Log.Message("[Rim Slop A] Left out of the plan: " + error);
+        foreach (string error in errors) Log.Message("[Rim Slop] Left out of the plan: " + error);
         Result = plan;
     }
 
@@ -133,7 +132,7 @@ public sealed class Conversation
         };
 
         float horizon = Settings.Current.planDays * 24 + 12;
-        int bigThreatFrom = master.BigThreatAllowedTick(map, plan.Cancel);
+        var threats = master.BigThreatTicks(map, plan.Cancel);
         int waiting = master.Plans.Count(item => item.rollKey == "" && !plan.Cancel.Contains(item.id));
         int number = 0;
         foreach (var item in Json.List(answer, "events").Take(4))
@@ -142,29 +141,27 @@ public sealed class Conversation
             if (title == "") title = "Event";
             var check = new Check(scan, map) { At = $"event {++number} \"{title}\"" };
             float hours = Json.Num(item, "in_hours") ?? 0;
+            (check.StartTick, check.Tick, check.Threats) = (StartTick, StartTick + Steps.Hours(hours), [.. threats]);
             if (waiting + plan.Events.Count >= MaxWaiting) check.Fail($"too many events are already waiting, at most {MaxWaiting}. Cancel some or leave this out");
             if (hours < 0 || hours > horizon) check.Fail($"in_hours must be from 0 to {horizon:0}");
             var steps = (item["steps"] as JsonArray)?.DeepClone() as JsonArray;
             if (steps is not { Count: > 0 }) check.Fail("has no steps");
             else Steps.CheckList(steps, check);
-            int tick = StartTick + Steps.Hours(hours);
-            if (check.BigThreat && tick < bigThreatFrom)
-                check.Fail($"holds a big threat, and the next one may come {Hours(bigThreatFrom - StartTick)} hours from now at the earliest");
             if (check.Errors.Count == 0)
             {
-                plan.Events.Add(new PlannedEvent(title, hours, steps));
-                if (check.BigThreat) bigThreatFrom = tick + (int)(Settings.Current.DaysBetweenBigThreats * GenDate.TicksPerDay);
+                plan.Events.Add(new PlannedEvent(title, hours, steps, Text.Clean(Json.Str(item, "why"), 200)));
+                threats = check.Threats;
                 continue;
             }
             errors.AddRange(check.Errors);
             // Still wrong after the correction: something ordinary happens at that time instead.
             if (replaceBroken && waiting + plan.Events.Count < MaxWaiting && scan.NormalEvent() is { } normal)
-                plan.Events.Add(new PlannedEvent(normal.LabelCap, Math.Clamp(hours, 0, horizon), [new JsonObject { ["do"] = "event", ["name"] = normal.defName, ["target"] = "home", ["strength"] = 1 }]));
+                plan.Events.Add(new PlannedEvent(normal.LabelCap, Math.Clamp(hours, 0, horizon), [new JsonObject { ["do"] = "event", ["name"] = normal.defName, ["target"] = "home", ["strength"] = 1 }], ""));
         }
 
         foreach (var entry in Json.List(answer, "weather").Take(5))
         {
-            var found = Colony.Match(Json.Str(entry, "name"), RimSlopA.Rolls.PossibleWeather(map), out string hint);
+            var found = Colony.Match(Json.Str(entry, "name"), RimSlop.Rolls.PossibleWeather(map), out string hint);
             if (found != null) plan.Weather.Add(new WeatherChoice(found.defName, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 72)));
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
         }
@@ -191,7 +188,7 @@ public sealed class Conversation
             step["name"] = to.defName;
         }
         else if (action is not ("release" or "delay" or "drop")) { errors.Add($"roll {roll.id}: unknown action"); return; }
-        plan.Rolls.Add(new RollChoice(roll.id, action, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 48), step));
+        plan.Rolls.Add(new RollChoice(roll.id, action, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 48), step, Text.Clean(Json.Str(entry, "why"), 200)));
     }
 
     public static int Hours(int ticks) => (int)Math.Ceiling(ticks / (float)GenDate.TicksPerHour);

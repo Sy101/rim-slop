@@ -6,7 +6,7 @@ using RimWorld;
 using Verse;
 using Verse.AI;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 public enum Outcome { Done, Later, Failed }
 
@@ -18,9 +18,14 @@ public sealed class Check(Scan scan, Map map)
     public readonly List<string> Errors = [];
     public string At = "";
     public int Steps;
-    public bool InChoice;
+    public bool InChoice, InChance;
     public float GiftValue;
-    public bool BigThreat;
+    public int StartTick = Find.TickManager.TicksGame;
+    public int Tick = Find.TickManager.TicksGame; // When the step being checked would run.
+    public List<int> Threats = []; // When big threats come: the last one, the planned ones, and those of this plan.
+
+    // Later steps and consequences of a choice meet a changed colony, so only what comes soon has to be possible now.
+    public bool Soon => !InChoice && Tick < StartTick + GenDate.TicksPerDay;
 
     public void Fail(string problem) => Errors.Add($"{At}: {problem}");
 }
@@ -86,21 +91,33 @@ public static class Steps
             block.Check(step, check);
             if (kind == "letter" && step["choices"] is JsonArray && i < steps.Count - 1)
                 check.Fail("a letter with choices must be the last step in its list. Move the later steps into the choices");
+            if (kind == "delay") check.Tick += Hours(Json.Num(step, "hours") ?? 6);
+            // Only one of the two branches happens, so they don't count against each other. The steps after them count both.
+            var (tick, end, threats, inChance) = (check.Tick, check.Tick, check.Threats, check.InChance);
+            var all = threats.ToList();
+            var (gifts, mostGifts) = (check.GiftValue, check.GiftValue); // The same goes for gifts, here and in the choices.
+            check.InChance = true;
             foreach (string inner in (string[])["steps", "otherwise"])
             {
                 if (kind != "chance" || step[inner] is not JsonArray list) { step.Remove(inner); continue; }
-                check.At = $"{at} step {i + 1} {inner}";
+                (check.At, check.Tick, check.Threats, check.GiftValue) = ($"{at} step {i + 1} {inner}", tick, [.. threats], gifts);
                 CheckList(list, check, depth + 1);
+                (end, mostGifts) = (Math.Max(end, check.Tick), Math.Max(mostGifts, check.GiftValue));
+                all.AddRange(check.Threats.Skip(threats.Count));
             }
+            (check.Tick, check.Threats, check.InChance) = (end, all, inChance);
             if (kind == "letter")
                 foreach (var choice in Json.List(step, "choices"))
                 {
                     check.At = $"{at} step {i + 1} choice \"{Json.Str(choice, "label")}\"";
-                    bool before = check.InChoice;
-                    check.InChoice = true;
+                    // What the player brings on themselves may come on top of other threats, but not several at once.
+                    var before = (check.InChoice, check.InChance, check.Tick, check.Threats);
+                    (check.InChoice, check.InChance, check.Threats, check.GiftValue) = (true, false, [], gifts);
                     if (choice["steps"] is JsonArray list) CheckList(list, check, depth + 1);
-                    check.InChoice = before;
+                    (check.InChoice, check.InChance, check.Tick, check.Threats) = before;
+                    mostGifts = Math.Max(mostGifts, check.GiftValue);
                 }
+            check.GiftValue = mostGifts;
         }
         check.At = at;
     }
@@ -132,7 +149,7 @@ public static class Steps
             }
             catch (Exception e)
             {
-                Log.Warning($"[Rim Slop A] The step \"{kind} {Json.Str(step, "name")}\" failed and was skipped. {e}");
+                Log.Warning($"[Rim Slop] The step \"{kind} {Json.Str(step, "name")}\" failed and was skipped. {e}");
                 outcome = scene.Fail($"{kind} {Json.Str(step, "name")} broke and was skipped ({Text.Clean(e.GetBaseException().Message, 100)})");
             }
             if (outcome != Outcome.Later) continue;
@@ -143,6 +160,45 @@ public static class Steps
     }
 
     public static int Hours(float hours) => (int)(hours * GenDate.TicksPerHour);
+
+    // When these steps would bring big threats, not counting what depends on a choice of the player.
+    public static List<int> BigThreatTicks(JsonArray steps, ref int tick)
+    {
+        var found = new List<int>();
+        foreach (var step in steps.OfType<JsonObject>())
+        {
+            string kind = Json.Str(step, "do");
+            if (kind == "delay") tick += Hours(Json.Num(step, "hours") ?? 6);
+            if (kind == "event" && DefDatabase<IncidentDef>.GetNamedSilentFail(Json.Str(step, "name")) is { } def && Catalog.IsBigThreat(def)) found.Add(tick);
+            if (kind != "chance") continue;
+            int end = tick;
+            foreach (string inner in (string[])["steps", "otherwise"])
+            {
+                int at = tick;
+                found.AddRange(BigThreatTicks(step[inner] as JsonArray ?? [], ref at));
+                end = Math.Max(end, at);
+            }
+            tick = end;
+        }
+        return found;
+    }
+
+    // Takes out every step about a person who is gone, so that nothing speaks of them as if they were still here. The rest stays,
+    // for example a gift the player paid for. True if something was taken out.
+    public static bool Strip(JsonArray steps, Pawn gone)
+    {
+        bool changed = false;
+        foreach (var step in steps.OfType<JsonObject>().ToList())
+        {
+            if (((string[])["title", "text", "who", "with"]).Any(key => Names(Json.Str(step, key), gone))) { steps.Remove(step); changed = true; continue; }
+            foreach (string inner in (string[])["steps", "otherwise"]) if (step[inner] is JsonArray list) changed |= Strip(list, gone);
+            foreach (var choice in Json.List(step, "choices")) if (choice["steps"] is JsonArray list) changed |= Strip(list, gone);
+        }
+        return changed;
+    }
+
+    // With the same capitals, so that "the sun rose" is not about Rose.
+    public static bool Names(string text, Pawn pawn) => Text.Mentions(text, "#" + pawn.thingIDNumber) || Text.Mentions(text, Text.Clean(pawn.LabelShort, 30));
 
     // ---- Shared checks ----
 
@@ -200,14 +256,32 @@ public static class Steps
     {
         Words(step, false, check);
         Strength(step);
-        var found = Name(step, check, check.Scan.Events.Select(option => option.def).Distinct(), "an event that can happen now");
+        bool soon = check.Soon;
+        var found = Name(step, check, soon ? check.Scan.Events.Select(option => option.def).Distinct() : Catalog.Events, soon ? "an event that can happen now" : "an event of this game");
         if (found == null) return;
-        if (Catalog.IsBigThreat(found)) check.BigThreat = true;
-        var places = check.Scan.Events.Where(option => option.def == found).Select(option => option.place).ToList();
+        if (Catalog.IsBigThreat(found)) CheckBigThreat(check);
+        var places = soon ? check.Scan.Events.Where(option => option.def == found).Select(option => option.place).ToList()
+            : Colony.Places().Where(place => found.TargetAllowed(place.target)).Select(place => place.key).ToList();
+        if (places.Count == 0) { check.Fail($"{found.defName} has no place to happen"); return; }
         string wanted = Json.Str(step, "target");
         if (wanted != "" && !places.Contains(wanted)) check.Fail($"{found.defName} can't happen at \"{Text.Clean(wanted, 30)}\". Possible: {string.Join(", ", places)}");
         step["target"] = wanted != "" ? wanted : places[0];
     }
+
+    private static void CheckBigThreat(Check check)
+    {
+        int gap = (int)(Settings.Current.DaysBetweenBigThreats * GenDate.TicksPerDay);
+        if (!Find.Storyteller.difficulty.allowBigThreats) check.Fail("big threats are switched off");
+        else if (check.Tick < GameMaster.FirstBigThreatTick)
+            check.Fail($"a big threat, and the first one may come {Conversation.Hours(GameMaster.FirstBigThreatTick - check.StartTick)} hours from now at the earliest");
+        else if (check.Threats.Any(other => Math.Abs(other - check.Tick) < gap))
+            check.Fail($"too close to another big threat. They must be {Conversation.Hours(gap)} hours apart, so choose another time or something smaller");
+        else check.Threats.Add(check.Tick);
+    }
+
+    // Never below what the game itself uses at the least: with fewer points a raid can't pay for a single raider and silently fails.
+    private static float Points(float normal, JsonObject step) =>
+        Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax);
 
     private static void Strength(JsonObject step) =>
         step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, 0.3f, Settings.Current.MaxStrength);
@@ -221,17 +295,15 @@ public static class Steps
         if (Catalog.IsBigThreat(incident) && target is Map { dangerWatcher.DangerRating: StoryDanger.High }) return Outcome.Later;
 
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
-        if (parms.points > 0) parms.points = Math.Min(parms.points * Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength), StorytellerUtility.GlobalPointsMax);
+        if (parms.points > 0) parms.points = Points(parms.points, step);
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
-        if (title != "") parms.customLetterLabel = title;
-        if (text != "") parms.customLetterText = text + "\n\n{BASETEXT}"; // Keeps the game's own details below our text.
         if (!incident.Worker.CanFireNow(parms)) return Outcome.Later;
 
-        using (Recorder.Watch("AI", title))
+        using (Recorder.Watch("AI", title, text))
         {
             if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms))) return scene.Fail($"{incident.LabelCap} could not happen");
-            // Events with their own kind of letter ignore ours, so send the story separately.
-            if (title != "" && text != "" && !Recorder.SawLetter) SendLetter(title, text, LetterDefOf.NeutralEvent);
+            // An event without a letter still gets its story told.
+            if (title != "" && text != "" && Recorder.WordsLeft) SendLetter(title, text, LetterDefOf.NeutralEvent);
         }
         return Outcome.Done;
     }
@@ -239,18 +311,18 @@ public static class Steps
     private static void CheckQuest(JsonObject step, Check check)
     {
         Strength(step);
-        Name(step, check, check.Scan.Quests, "a quest that can be offered now");
+        Name(step, check, check.Soon ? check.Scan.Quests : Catalog.Quests, check.Soon ? "a quest that can be offered now" : "a quest of this game");
     }
 
     private static Outcome RunQuest(JsonObject step, Scene scene)
     {
         var parms = StorytellerUtility.DefaultParmsNow(IncidentCategoryDefOf.GiveQuest, Find.World);
         if (parms.points <= 0) parms.points = StorytellerUtility.DefaultThreatPointsNow(Find.World);
-        parms.points *= Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength);
+        parms.points = Points(parms.points, step);
         parms.questScriptDef = Def<QuestScriptDef>(step);
         var giver = IncidentDefOf.GiveQuest_Random;
         if (!giver.Worker.CanFireNow(parms)) return Outcome.Later;
-        using (Recorder.Watch("AI", ""))
+        using (Recorder.Watch("AI"))
             return Find.Storyteller.TryFire(new FiringIncident(giver, null, parms)) ? Outcome.Done : scene.Fail("the quest could not be offered");
     }
 
@@ -267,6 +339,8 @@ public static class Steps
             choice["label"] = Text.Clean(Json.Str(choice, "label"), 120);
             if (Json.Str(choice, "label") == "") check.Fail("every choice needs a label");
         }
+        // The letter can't be put off forever, so there has to be a way out for a colony that has nothing.
+        if (Costs((JsonObject)choices[^1]).Any()) check.Fail("the last choice must be free, without take_items");
     }
 
     private static Outcome RunLetter(JsonObject step, Scene scene)
@@ -274,7 +348,7 @@ public static class Steps
         string title = Json.Str(step, "title"), text = Json.Str(step, "text"), tone = Json.Str(step, "tone");
         if (step["choices"] is JsonArray choices)
         {
-            var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(title, text, DefDatabase<LetterDef>.GetNamed("RimSlopA_Choice"));
+            var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(title, text, DefDatabase<LetterDef>.GetNamed("RimSlop_Choice"));
             letter.title = title;
             letter.choices = choices.ToJsonString();
             letter.StartTimeout(Hours(Json.Num(step, "hours") ?? 24));
@@ -336,6 +410,7 @@ public static class Steps
     private static void CheckTakeItems(JsonObject step, Check check)
     {
         if (!check.InChoice) check.Fail("only allowed inside a choice, so the player agrees to it");
+        else if (check.InChance) check.Fail("not allowed inside chance, because the player has to see the price. Put it before the chance step");
         Name(step, check, Items, "an item");
         Range(step, check, "amount", 1, 5000, 1);
     }
@@ -354,10 +429,12 @@ public static class Steps
         return Outcome.Done;
     }
 
+    private static IEnumerable<JsonObject> Costs(JsonObject choice) => Json.List(choice, "steps").Where(step => Json.Str(step, "do") == "take_items");
+
     // What a choice costs, and whether the colony can pay it.
     public static (string cost, bool canPay) Price(JsonObject choice, Map map)
     {
-        var costs = Json.List(choice, "steps").Where(step => Json.Str(step, "do") == "take_items")
+        var costs = Costs(choice)
             .Select(step => (def: DefDatabase<ThingDef>.GetNamedSilentFail(Json.Str(step, "name")), amount: (int)(Json.Num(step, "amount") ?? 1)))
             .Where(cost => cost.def != null).GroupBy(cost => cost.def).Select(group => (def: group.Key, amount: group.Sum(cost => cost.amount))).ToList();
         return (string.Join(", ", costs.Select(cost => $"{cost.amount} {cost.def.label}")),
@@ -415,7 +492,7 @@ public static class Steps
             ? PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_FreeColonists.ToList() : [Someone(step, pawn => pawn.IsColonist)];
         foreach (var pawn in pawns.Where(pawn => pawn?.needs?.mood != null))
         {
-            var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlopA_StoryMood"));
+            var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
             thought.reason = Json.Str(step, "text");
             thought.offset = Json.Num(step, "amount") ?? 0;
             thought.durationTicksOverride = Hours(Json.Num(step, "hours") ?? 24);
@@ -563,6 +640,21 @@ public class ChoiceLetter_Story : ChoiceLetter
         answered = true;
         Find.LetterStack.RemoveLetter(this);
         GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray);
+    }
+
+    // True if the letter was about this person and is now gone.
+    public bool Forget(Pawn gone)
+    {
+        if (Steps.Names(title, gone) || Steps.Names(Text.Resolve(), gone))
+        {
+            answered = true;
+            Find.LetterStack.RemoveLetter(this);
+            return true;
+        }
+        var list = Json.Array(choices);
+        foreach (var choice in list.OfType<JsonObject>()) if (choice["steps"] is JsonArray steps) Steps.Strip(steps, gone);
+        choices = list.ToJsonString();
+        return false;
     }
 
     public override void Removed()

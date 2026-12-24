@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
   <StorytellerDef ParentName="BaseStoryteller">
-    <defName>RimSlopA</defName>
-    <label>Rim Slop A</label>
+    <defName>RimSlop</defName>
+    <label>Rim Slop</label>
     <description>An AI that reads your colony's story and decides what happens next: raids, traders, quests, weather, breakdowns of all kinds, and events it makes up itself.\n\nIt uses the Claude Code installed on this computer. When Claude is not available, a normal storyteller stands in until it is back.</description>
     <portraitLarge>RimSlop/Storyteller</portraitLarge>
     <portraitTiny>RimSlop/Storyteller</portraitTiny>
@@ -78,7 +78,7 @@
         <enableIfAnyModActive><li>Ludeon.RimWorld.Biotech</li></enableIfAnyModActive>
       </li>
       <!-- Only listens: tells the mod when a colonist is lost. -->
-      <li Class="RimSlopA.StorytellerCompProperties_RimSlop" />
+      <li Class="RimSlop.StorytellerCompProperties_RimSlop" />
     </comps>
   </StorytellerDef>
 </Defs>

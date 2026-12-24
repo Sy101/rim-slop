@@ -5,7 +5,7 @@ using System.Linq;
 using RimWorld;
 using Verse;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 // Every event and quest the AI may start, read from whatever is loaded. No event is named here, so other mods' events just work.
 public static class Catalog
@@ -15,7 +15,7 @@ public static class Catalog
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
 
-    public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlopA");
+    public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlop");
 
     public static List<IncidentDef> Events => events ??= FindEvents();
 
@@ -61,7 +61,7 @@ public static class Catalog
             }
             catch (Exception e)
             {
-                Log.Warning($"[Rim Slop A] Skipping the event {def.defName}: {e.Message}");
+                Log.Warning($"[Rim Slop] Skipping the event {def.defName}: {e.Message}");
                 return false;
             }
         }).ToList();
@@ -113,6 +113,8 @@ public sealed class Scan
         foreach (var def in Catalog.Quests) left.Enqueue(("world", Find.World, def));
     }
 
+    public bool Has(Def def) => def is QuestScriptDef quest ? Quests.Contains(quest) : Events.Any(option => option.def == def);
+
     // True when finished.
     public bool Tick()
     {
@@ -131,7 +133,7 @@ public sealed class Scan
             }
             catch (Exception e)
             {
-                Log.WarningOnce($"[Rim Slop A] {def.defName} failed while checking if it can happen, skipping it: {e.Message}", def.shortHash ^ 0x51A0);
+                Log.WarningOnce($"[Rim Slop] {def.defName} failed while checking if it can happen, skipping it: {e.Message}", def.shortHash ^ 0x51A0);
             }
         }
         return left.Count == 0;

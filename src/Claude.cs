@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 public sealed record AiReply(JsonObject Answer, string Error);
 
@@ -46,7 +46,7 @@ public static class Claude
         Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1" or ".js";
 
     // Never throws: every problem comes back as AiReply.Error.
-    public static async Task<AiReply> Ask(string program, string model, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel)
+    public static async Task<AiReply> Ask(string program, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel)
     {
         try
         {
@@ -67,7 +67,7 @@ public static class Claude
             };
             foreach (string argument in (string[])
             [
-                "-p", "--model", model, "--effort", "low", "--safe-mode", "--tools", "", "--strict-mcp-config",
+                "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
                 "--disable-slash-commands", "--no-session-persistence", "--system-prompt", rules,
                 "--output-format", "json", "--json-schema", schema,
             ]) start.ArgumentList.Add(argument);

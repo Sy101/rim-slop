@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 // Everything that comes from the AI, from mods or from player-chosen names passes through Clean first.
 public static class Text
@@ -43,6 +44,9 @@ public static class Text
     // The AI tells people apart by #number. The player doesn't need those.
     public static string ForPlayer(string text) => Regex.Replace(text, @" ?#\d+\b", "");
 
+    // Whether this word is in there, not just as part of a longer one.
+    public static bool Mentions(string text, string word) => word != "" && Regex.IsMatch(text, $@"(?<!\w){Regex.Escape(word)}(?!\w)");
+
     public static string Plain(string text) =>
         new((text ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
@@ -66,8 +70,9 @@ public static class Json
 
     public static bool Bool(JsonObject obj, string key) => obj[key] is JsonValue v && v.TryGetValue(out bool b) && b;
 
+    // Through text, because a number we put in ourselves only comes out as the exact type it went in with.
     public static float? Num(JsonObject obj, string key) =>
-        obj[key] is JsonValue v && v.TryGetValue(out double d) && double.IsFinite(d) ? (float)Math.Clamp(d, -1e6, 1e6) : null;
+        obj[key] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? (float)Math.Clamp(d, -1e6, 1e6) : null;
 
     public static IEnumerable<JsonObject> List(JsonObject obj, string key) =>
         obj[key] is JsonArray array ? array.OfType<JsonObject>() : [];

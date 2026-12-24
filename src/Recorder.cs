@@ -4,26 +4,26 @@ using HarmonyLib;
 using RimWorld;
 using Verse;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 // Writes down what happens in the colony, whoever caused it.
 public static class Recorder
 {
     private static string source;
-    private static string expected;
+    private static string title, text;
 
-    // Whether the letter with the AI's title arrived while its event ran.
-    public static bool SawLetter { get; private set; }
+    // The AI's words for the running event, until a letter has taken them.
+    public static bool WordsLeft => title != null;
 
-    public static IDisposable Watch(string who, string title)
+    public static IDisposable Watch(string who, string title = "", string text = "")
     {
-        (source, expected, SawLetter) = (who, title, false);
+        (source, Recorder.title, Recorder.text) = (who, title == "" && text == "" ? null : title, text);
         return new Scope();
     }
 
     private sealed class Scope : IDisposable
     {
-        public void Dispose() => (source, expected) = (null, null);
+        public void Dispose() => (source, title, text) = (null, null, null);
     }
 
     private static void Safely(Action<GameMaster> record)
@@ -34,7 +34,7 @@ public static class Recorder
         }
         catch (Exception e)
         {
-            Log.WarningOnce("[Rim Slop A] Could not write down an event. " + e, 0x51A2);
+            Log.WarningOnce("[Rim Slop] Could not write down an event. " + e, 0x51A2);
         }
     }
 
@@ -57,13 +57,22 @@ public static class Recorder
     [HarmonyPatch(typeof(LetterStack), nameof(LetterStack.ReceiveLetter), typeof(Letter), typeof(string), typeof(int), typeof(bool))]
     private static class LetterHook
     {
+        // Puts the AI's words on the event's own letter, above the facts the game gives. Done here and not with customLetterText,
+        // because many events ignore that or show its {BASETEXT} mark to the player.
+        private static void Prefix(Letter let)
+        {
+            if (!WordsLeft || let is not ChoiceLetter letter) return;
+            if (title != "") letter.Label = title;
+            if (text != "") letter.Text = text + "\n\n" + letter.Text;
+            title = null;
+        }
+
         private static void Postfix(Letter let, int delayTicks)
         {
             if (delayTicks > 0) return;
             Safely(master =>
             {
                 string label = let.Label.Resolve();
-                if (!expected.NullOrEmpty() && Text.Plain(label).Contains(Text.Plain(expected))) SawLetter = true;
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
                 master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}");
             });
@@ -89,6 +98,7 @@ public static class Recorder
         if (!pawn.RaceProps.Humanlike || !(pawn.IsColonist || pawn.Faction == Faction.OfPlayer)) return;
         if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down"); return; }
         master.Milestone(Colony.Tag(pawn) + (what == AdaptationEvent.Died ? " died" : what == AdaptationEvent.Kidnapped ? " was kidnapped" : " was left behind"));
+        master.Forget(pawn);
         master.PlanSoon();
     });
 }

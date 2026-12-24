@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
-  <name>Rim Slop A</name>
+  <name>Rim Slop</name>
   <author>Sy101</author>
-  <packageId>Sy101.RimSlopA</packageId>
+  <packageId>Sy101.RimSlop</packageId>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
@@ -20,7 +20,7 @@
   </loadAfter>
   <description>An AI storyteller for RimWorld. It reads what is going on in your colony and decides what happens next, using your own Claude Code installation.
 
-Pick "Rim Slop A" as the storyteller, then use the Story button at the bottom of the screen to see what it is doing. If Claude is not available, a normal storyteller stands in.
+Pick "Rim Slop" as the storyteller, then use the Story button at the bottom of the screen to see what it is doing. If Claude is not available, a normal storyteller stands in.
 
 Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.</description>
 </ModMetaData>

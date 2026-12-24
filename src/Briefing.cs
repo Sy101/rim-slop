@@ -7,7 +7,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 // Turns the live colony into a report. Every part has its own size limit, so the report stays small however old the colony is.
 public static class Briefing
@@ -69,11 +69,11 @@ public static class Briefing
     private static void Colonies(StringBuilder text, Map map)
     {
         int colonists = map.mapPawns.FreeColonistsCount;
-        float food = map.resourceCounter.TotalHumanEdibleNutrition;
+        float food = map.resourceCounter.TotalHumanEdibleNutrition, eaten = Math.Max(1, colonists * 1.6f);
         text.Append($"\n--- COLONY NOW ---\n{Text.Clean(Faction.OfPlayer.Name, 40)}, {Day(Find.TickManager.TicksGame)}, {GenLocalDate.Season(map).Label()}, {GenLocalDate.HourInteger(map)}h, ")
             .Append($"{map.Biome.label}, {map.mapTemperature.OutdoorTemp:0} C outside. Difficulty: {Text.Clean(Find.Storyteller.difficultyDef.label, 30)}.\n")
             .Append($"{colonists} colonists, {map.mapPawns.PrisonersOfColonyCount} prisoners, {map.mapPawns.SlavesOfColonySpawned.Count} slaves, {map.mapPawns.SpawnedColonyAnimals.Count} animals. ")
-            .Append($"Wealth {map.wealthWatcher.WealthTotal:0}. Food for {food / Math.Max(1, colonists * 1.6f):0.#} days. Medicine: {map.resourceCounter.GetCountIn(ThingRequestGroup.Medicine)}. Silver: {map.resourceCounter.Silver}.\n")
+            .Append($"Wealth {map.wealthWatcher.WealthTotal:0}. Food for {food / eaten:0.#} days in storage and {LooseFood(map) / eaten:0.#} more lying around. Medicine: {map.resourceCounter.GetCountIn(ThingRequestGroup.Medicine)}. Silver: {map.resourceCounter.Silver}.\n")
             .Append($"Normal threat strength now: {StorytellerUtility.DefaultThreatPointsNow(map):0} points. Danger on the map: {map.dangerWatcher.DangerRating.ToString().ToLowerInvariant()}.");
         var going = map.gameConditionManager.ActiveConditions.Select(condition => Text.Clean(condition.LabelCap, 40)).ToList();
         if (going.Count > 0) text.Append(" Going on: ").Append(string.Join(", ", going)).Append('.');
@@ -81,6 +81,11 @@ public static class Briefing
         if (others.Count > 0) text.Append(" Other places: ").Append(string.Join(", ", others)).Append('.');
         text.Append('\n');
     }
+
+    // Without this, a new colony with its meals still on the ground looks as if it were starving.
+    private static float LooseFood(Map map) => map.listerThings.ThingsInGroup(ThingRequestGroup.FoodSourceNotPlantOrTree)
+        .Where(thing => thing.def is { category: ThingCategory.Item, IsCorpse: false, ingestible.HumanEdible: true } && !thing.IsInAnyStorage() && !thing.IsForbidden(Faction.OfPlayer) && !thing.Fogged())
+        .Sum(thing => thing.GetStatValue(StatDefOf.Nutrition) * thing.stackCount);
 
     private static IEnumerable<string> People() => Colony.People().Take(MaxPeople).Select(pawn =>
     {
@@ -125,8 +130,8 @@ public static class Briefing
             {
                 "colonist" => Person(query),
                 "faction" => FactionInfo(query),
-                "events" => Lines(Search(scan.Events.Select(option => (Def)option.def).Concat(scan.Quests).Distinct(), query, 12)
-                    .Select(def => (def is QuestScriptDef ? "quest: " : "event: ") + Catalog.Describe(def) + ". " + Text.Clean((def as IncidentDef)?.letterText ?? def.description, 200))),
+                "events" => Lines(Search(Catalog.Events.Concat<Def>(Catalog.Quests), query, 12)
+                    .Select(def => (def is QuestScriptDef ? "quest: " : "event: ") + Catalog.Describe(def) + (scan.Has(def) ? "" : " [not possible now, only later or in a choice]") + ". " + Text.Clean((def as IncidentDef)?.letterText ?? def.description, 200))),
                 "items" => Lines(Search(DefDatabase<ThingDef>.AllDefs.Where(Steps.IsItem), query, 12).Select(def => $"{def.defName} - {Text.Clean(def.label, 40)}, worth {def.BaseMarketValue:0.#} silver each")),
                 "log" => Lines(master.Log.Where(line => line.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).TakeLast(15).Select(line => $"{Day(line.tick)}: {line.text}")),
                 _ => "unknown kind of lookup",
@@ -134,7 +139,7 @@ public static class Briefing
         }
         catch (Exception e)
         {
-            Log.WarningOnce("[Rim Slop A] A lookup failed. " + e, 0x51A3);
+            Log.WarningOnce("[Rim Slop] A lookup failed. " + e, 0x51A3);
             result = "this lookup failed";
         }
         return $"--- {Text.Clean(kind, 20)}: {query} ---\n{(result.Length > 2500 ? result[..2500] : result)}";

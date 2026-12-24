@@ -6,17 +6,22 @@ param(
     [string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld',
     [int]$TimeoutSeconds = 420,
     [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
-    [switch]$Live, [string]$Model = 'sonnet', [int]$Plans = 3, [int]$MaxCalls = 6
+    [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6
 )
 $ErrorActionPreference = 'Stop'
 
-$link = Join-Path $RimWorldDir 'Mods\RimSlopA'
-if (-not (Test-Path $link)) {
+$link = Join-Path $RimWorldDir 'Mods\RimSlop'
+$modFolder = Join-Path $PSScriptRoot 'mod'
+$old = Get-Item $link -Force -ErrorAction SilentlyContinue
+if ($old -and $old.LinkType -ne 'Junction') { throw "$link is a real folder, not a link made by this script. Move it away first." }
+if (-not $old -or $old.Target -ne $modFolder) {
+    # The game loads the checkout that was tested last.
+    if ($old) { [IO.Directory]::Delete($link) } # Deletes only the link.
     New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
-    New-Item -ItemType Junction -Path $link -Target (Join-Path $PSScriptRoot 'mod') | Out-Null
+    New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
 }
 
-$data = Join-Path $env:TEMP 'rimslop-test-A'
+$data = Join-Path $env:TEMP 'rimslop-test'
 $fake = "$data\fake"
 New-Item -ItemType Directory -Force "$data\Config", $fake | Out-Null
 Remove-Item $(if ($Live) { "$data\Screenshots\live-*.png" } else { "$data\Screenshots\*.png" }), "$fake\*", "$data\Config\Mod_*RimSlop*" -ErrorAction SilentlyContinue
@@ -35,9 +40,9 @@ $expansions = 'royalty', 'ideology', 'biotech', 'anomaly', 'odyssey' | Where-Obj
 $workshop = foreach ($id in $WorkshopMods) {
     $folder = [IO.Path]::GetFullPath("$RimWorldDir\..\..\workshop\content\294100\$id")
     if (-not (Test-Path "$folder\About\About.xml")) { throw "Workshop mod $id is not on this computer." }
-    [pscustomobject]@{ Folder = $folder; Link = "$RimWorldDir\Mods\RimSlopA-test-$id"; Name = ([xml](Get-Content "$folder\About\About.xml" -Raw -Encoding utf8)).ModMetaData.packageId.ToLower() }
+    [pscustomobject]@{ Folder = $folder; Link = "$RimWorldDir\Mods\RimSlop-test-$id"; Name = ([xml](Get-Content "$folder\About\About.xml" -Raw -Encoding utf8)).ModMetaData.packageId.ToLower() }
 }
-$mods = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslopa'
+$mods = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
 $version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
 @"
 <?xml version="1.0" encoding="utf-8"?>
@@ -58,6 +63,7 @@ Build tests Debug
 $env:RIMSLOP_FAKE = $fake
 $env:RIMSLOP_PROGRAM = "$PSScriptRoot\tests\bin\Debug\net10.0\FakeClaude.exe"
 $env:RIMSLOP_LIVE_MODEL = $Model
+$env:RIMSLOP_LIVE_EFFORT = $Effort
 $env:RIMSLOP_LIVE_PLANS = $Plans
 $env:RIMSLOP_LIVE_CALLS = $MaxCalls
 # Started from inside a Claude Code session, the game would pass these on to the player's Claude Code.

@@ -8,7 +8,7 @@ using RimWorld;
 using Verse;
 using Verse.AI;
 
-namespace RimSlopA;
+namespace RimSlop;
 
 // The game's own dice. When one comes up, the result is written down as a step and held until the AI decides.
 // Every hook falls back to the original game code when the AI is not in charge or anything goes wrong.
@@ -54,7 +54,7 @@ public static class Rolls
 
     private static JsonObject Who(Pawn pawn) => new() { ["who"] = "#" + pawn.thingIDNumber };
 
-    private static void Broke(Exception e) => Log.WarningOnce("[Rim Slop A] A dice hook failed, the game rolls as usual. " + e, 0x51A1);
+    private static void Broke(Exception e) => Log.WarningOnce("[Rim Slop] A dice hook failed, the game rolls as usual. " + e, 0x51A1);
 
     // Each patch on its own: if a game update or another mod breaks one, only that kind goes back to the game.
     public static void PatchAll(string id)
@@ -63,7 +63,7 @@ public static class Rolls
         foreach (var type in typeof(Rolls).Assembly.GetTypes().Where(type => type.GetCustomAttributes(typeof(HarmonyPatch), false).Length > 0))
         {
             try { harmony.CreateClassProcessor(type).Patch(); }
-            catch (Exception e) { Log.Warning($"[Rim Slop A] {type.Name} could not be set up, the game keeps control of that. {e}"); }
+            catch (Exception e) { Log.Warning($"[Rim Slop] {type.Name} could not be set up, the game keeps control of that. {e}"); }
         }
     }
 
