@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
-  <name>Rim Slop</name>
+  <name>Rim Slop C</name>
   <author>Sy101</author>
-  <packageId>Sy101.RimSlop</packageId>
+  <packageId>Sy101.RimSlopC</packageId>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>An AI storyteller for RimWorld. Early development: it currently fires one fixed event.
+  <modDependencies>
+    <li>
+      <packageId>brrainz.harmony</packageId>
+      <displayName>Harmony</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/2009463077</steamWorkshopUrl>
+    </li>
+  </modDependencies>
+  <loadAfter>
+    <li>brrainz.harmony</li>
+  </loadAfter>
+  <description>A storyteller run by an AI. It reads how your colony is doing, remembers what happened, and decides what comes next: raids, traders, quests, weather, mental breaks and events it writes itself.
+
+It needs Claude Code installed and signed in on this computer, and uses your own Claude plan. Pick "Rim Slop C" as the storyteller, then open the "Story" tab in the game to see what it is doing, how many AI calls it has made, and its settings. Without Claude, a normal storyteller takes over.
 
 Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.</description>
 </ModMetaData>

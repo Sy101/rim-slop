@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <MainButtonDef>
+    <defName>RimSlopC_Story</defName>
+    <label>story</label>
+    <description>See what the AI storyteller is doing, how many AI calls it has made, and change its settings.</description>
+    <workerClass>RimSlop.MainButtonWorker_Story</workerClass>
+    <tabWindowClass>RimSlop.MainTabWindow_Story</tabWindowClass>
+    <order>95</order>
+    <validWithoutMap>true</validWithoutMap>
+  </MainButtonDef>
+
+  <!-- Letters with choices, written by the AI. -->
+  <LetterDef Name="RimSlopC_ChoiceBase" Abstract="True">
+    <letterClass>RimSlop.ChoiceLetter_Story</letterClass>
+    <arriveSound>LetterArrive</arriveSound>
+    <pauseMode>AnyLetter</pauseMode>
+    <bounce>true</bounce>
+  </LetterDef>
+  <LetterDef ParentName="RimSlopC_ChoiceBase">
+    <defName>RimSlopC_ChoiceNeutral</defName>
+    <color>(181, 172, 144)</color>
+  </LetterDef>
+  <LetterDef ParentName="RimSlopC_ChoiceBase">
+    <defName>RimSlopC_ChoiceGood</defName>
+    <color>(120, 176, 216)</color>
+  </LetterDef>
+  <LetterDef ParentName="RimSlopC_ChoiceBase">
+    <defName>RimSlopC_ChoiceBad</defName>
+    <color>(204, 196, 135)</color>
+  </LetterDef>
+
+  <!-- A mood effect whose label, size and length the AI fills in. -->
+  <ThoughtDef>
+    <defName>RimSlopC_StoryMood</defName>
+    <thoughtClass>RimSlop.Thought_Story</thoughtClass>
+    <durationDays>1</durationDays>
+    <stackLimit>5</stackLimit>
+    <stackedEffectMultiplier>1</stackedEffectMultiplier>
+    <stages>
+      <li>
+        <label>a story moment</label>
+        <description>Something about these events stays with me.</description>
+        <baseMoodEffect>0</baseMoodEffect>
+      </li>
+    </stages>
+  </ThoughtDef>
+</Defs>
