@@ -122,10 +122,11 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref questsListed, "questsListed", 60);
         Scribe_Values.Look(ref settlementsListed, "settlementsListed", 10);
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
-        Scribe_Collections.Look(ref callTimes, "callTimes", LookMode.Value);
+        var times = callTimes.ConvertAll(ticks => ticks.ToString()); // As text: the game can take 8 ms to write this many numbers.
+        Scribe_Collections.Look(ref times, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
         leftToGame ??= [];
-        callTimes ??= [];
+        callTimes = (times ?? []).Where(time => long.TryParse(time, out _)).Select(long.Parse).ToList();
         keys ??= [];
         address ??= "";
         service = Service.Id;
