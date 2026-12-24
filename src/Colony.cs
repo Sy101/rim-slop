@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
@@ -37,6 +39,17 @@ public static class Colony
         pawn != null && pawn.Spawned && !pawn.Dead && pawn.RaceProps.Humanlike && (pawn.IsColonist || pawn.IsPrisonerOfColony);
 
     public static string Tag(Pawn pawn) => $"{Text.Clean(pawn.LabelShort, 30)} #{pawn.thingIDNumber}";
+
+    // The AI tells people apart by #number, which means nothing to the player: their name stays, or takes its place. Any other number with a # is left alone.
+    public static string ForPlayer(string text) => Regex.Replace(text, @" ?(?:\(#(?<id>\d+)\)|#(?<id>\d+)\b)", match =>
+    {
+        string tag = "#" + match.Groups["id"].Value, before = text[..match.Index];
+        // Those who died or were taken are no longer among the people, but the chronicle has them.
+        if (People().Find(pawn => "#" + pawn.thingIDNumber == tag) is not { } pawn) return GameMaster.Current?.Chronicle.Any(line => line.lasting && Text.Mentions(line.text, tag)) == true ? "" : match.Value;
+        string name = Text.Clean(pawn.LabelShort, 30);
+        if (before.EndsWith(name, StringComparison.Ordinal) || Text.Mentions(pawn.Name?.ToStringFull ?? "", Regex.Match(before, @"\w+$").Value)) return "";
+        return match.Value[0] == ' ' ? " " + name : name;
+    });
 
     // Accepts "#123", "Name #123" or a name that only one person has.
     public static Pawn Person(string who)

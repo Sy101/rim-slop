@@ -55,7 +55,8 @@ public static class Text
     {
         a = Plain(a);
         b = Plain(b);
-        if (a.Length < 2 || b.Length < 2) return a == b ? 1 : 0;
+        if (a == b) return 1;
+        if (a.Length < 2 || b.Length < 2) return 0;
         if (a.Contains(b) || b.Contains(a)) return 0.9f;
         var pairs = Enumerable.Range(0, a.Length - 1).Select(i => a.Substring(i, 2)).ToHashSet();
         int shared = Enumerable.Range(0, b.Length - 1).Select(i => b.Substring(i, 2)).Distinct().Count(pairs.Contains);

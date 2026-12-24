@@ -26,6 +26,8 @@ public sealed class Plan
     public HashSet<int> Cancel = [];
     public string Reason = "", Notes = "", ChronicleAdd = "", ChronicleRewrite = "";
     public int CondensedUntil;
+
+    public bool Empty => Custom == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Notes + ChronicleAdd + ChronicleRewrite == "";
 }
 
 // One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
@@ -127,6 +129,8 @@ public sealed class Conversation
             return;
         }
         foreach (string error in errors) Log.Message("[Rim Slop] Left out of the plan: " + error);
+        // A quiet day is fine, but the AI says so. Taken as a plan, this would wipe its notes.
+        if (plan.Empty && (lookups.Count > 0 || plan.Reason == "")) { Problem = lookups.Count > 0 ? "The AI kept asking for details instead of making a plan." : "The AI's plan was empty."; return; }
         Result = plan;
     }
 

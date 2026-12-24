@@ -70,8 +70,8 @@ public static class Recorder
         private static void Prefix(Letter let)
         {
             if (!WordsLeft || let is not ChoiceLetter letter) return;
-            if (title != "") letter.Label = title;
-            if (text != "") letter.Text = text + "\n\n" + letter.Text;
+            if (title != "") letter.Label = Colony.ForPlayer(title);
+            if (text != "") letter.Text = Colony.ForPlayer(text) + "\n\n" + letter.Text;
             title = null;
         }
 

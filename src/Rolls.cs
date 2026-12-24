@@ -81,29 +81,30 @@ public static class Rolls
     public static bool StartWeather(Map map, WeatherDef def, int ticks)
     {
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
-        map.weatherManager.TransitionTo(def);
-        Duration.SetValue(map.weatherDecider, ticks);
+        // Starting again what is already there would end what came with it, such as the flood of a torrential rain.
+        if (map.weatherManager.curWeather != def) map.weatherManager.TransitionTo(def);
+        Duration.SetValue(map.weatherDecider, map.weatherManager.curWeatherAge + ticks);
         return true;
+    }
+
+    // Turns the sky to the next weather the AI planned. False if there is none, or if it is not the AI's turn.
+    public static bool StartPlannedWeather(Map map)
+    {
+        try
+        {
+            return Taking("weather") && map.weatherDecider.ForcedWeather == null && GameMaster.Current.NextWeather(map) is { def: not null } next && StartWeather(map, next.def, next.ticks);
+        }
+        catch (Exception e)
+        {
+            Broke(e);
+            return false;
+        }
     }
 
     [HarmonyPatch(typeof(WeatherDecider), nameof(WeatherDecider.StartNextWeather))]
     private static class WeatherHook
     {
-        private static bool Prefix(WeatherDecider __instance, Map ___map)
-        {
-            try
-            {
-                if (!Taking("weather") || __instance.ForcedWeather != null) return true;
-                var next = GameMaster.Current.NextWeather(___map);
-                if (next.def == null) return true;
-                return !StartWeather(___map, next.def, next.ticks);
-            }
-            catch (Exception e)
-            {
-                Broke(e);
-                return true;
-            }
-        }
+        private static bool Prefix(Map ___map) => !StartPlannedWeather(___map);
     }
 
     // ---- Mental breaks ----

@@ -248,6 +248,7 @@ public class GameMaster : GameComponent
             int map = Colony.Home?.uniqueID ?? -1;
             sky.RemoveAll(entry => entry.mapId == map);
             sky.AddRange(plan.Weather.Select(entry => new SkyPlan { mapId = map, weather = entry.Name, ticks = Steps.Hours(entry.Hours) }));
+            if (Colony.Home is { } home) Rolls.StartPlannedWeather(home); // Not when the current one ends, because that can take days.
         }
         foreach (var choice in plan.Rolls) DecideRoll(choice);
         foreach (var pawn in goneMeanwhile) Forget(pawn);
@@ -259,7 +260,7 @@ public class GameMaster : GameComponent
             chronicle.RemoveAll(line => !line.lasting);
             chronicle.Add(new LogLine { tick = Now, text = plan.ChronicleRewrite });
         }
-        else if (plan.ChronicleAdd != "") chronicle.Add(new LogLine { tick = Now, text = plan.ChronicleAdd });
+        if (plan.ChronicleAdd != "") chronicle.Add(new LogLine { tick = Now, text = plan.ChronicleAdd });
         condensedUntil = Math.Max(condensedUntil, plan.CondensedUntil);
         // Still far too long, because the AI did not shorten it: the oldest lines go first.
         while (chronicle.Sum(line => line.text.Length) > 2 * FullChronicle) chronicle.RemoveAt(0);

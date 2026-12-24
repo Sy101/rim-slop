@@ -28,15 +28,15 @@ public abstract class StoryEvent
     protected void End() => run.ended = true;
 
     protected void Letter(string title, string text, string tone = "neutral", Thing lookAt = null) =>
-        Find.LetterStack.ReceiveLetter(Text.Clean(title, 60), Text.Clean(text, 900, lines: true), tone switch
+        Find.LetterStack.ReceiveLetter(Colony.ForPlayer(Text.Clean(title, 60)), Colony.ForPlayer(Text.Clean(text, 900, lines: true)), tone switch
         {
             "good" => LetterDefOf.PositiveEvent, "bad" => LetterDefOf.NegativeEvent, "threat" => LetterDefOf.ThreatBig, _ => LetterDefOf.NeutralEvent,
         }, lookAt ?? LookTargets.Invalid);
 
     protected void Ask(string title, string text, params string[] options)
     {
-        var letter = (ChoiceLetter_Custom)LetterMaker.MakeLetter(Text.Clean(title, 60), Text.Clean(text, 900, lines: true), DefDatabase<LetterDef>.GetNamed("RimSlop_CustomChoice"));
-        letter.title = Text.Clean(title, 60);
+        var letter = (ChoiceLetter_Custom)LetterMaker.MakeLetter(Colony.ForPlayer(Text.Clean(title, 60)), Colony.ForPlayer(Text.Clean(text, 900, lines: true)), DefDatabase<LetterDef>.GetNamed("RimSlop_CustomChoice"));
+        letter.title = Colony.ForPlayer(Text.Clean(title, 60));
         letter.run = run.id;
         letter.options = options.Select(RunningEvent.Savable).Where(option => option != "").Take(4).ToList();
         letter.StartTimeout(GenDate.TicksPerDay);
@@ -166,7 +166,7 @@ public class ChoiceLetter_Custom : ChoiceLetter
         get
         {
             if (ArchivedOnly) { yield return Option_Close; yield break; }
-            foreach (string option in options) yield return new DiaOption(RimSlop.Text.Clean(option, 120)) { resolveTree = true, action = () => Pick(option) };
+            foreach (string option in options) yield return new DiaOption(Colony.ForPlayer(RimSlop.Text.Clean(option, 120))) { resolveTree = true, action = () => Pick(option) };
             yield return Option_Postpone;
         }
     }
