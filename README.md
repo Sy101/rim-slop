@@ -27,14 +27,14 @@ There is no ready-made download yet, so you build it once:
 
 ### Choose an AI
 
-Open **Options > Mod settings > Rim Slop** and pick an AI service:
+Open **Options > Mod options > Rim Slop** and pick an AI service:
 
 | Service | What you need |
 |---|---|
 | Claude plan (default) | [Claude Code](https://code.claude.com/docs), signed in |
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in |
 | Google AI plan | [Antigravity](https://antigravity.google), signed in. Run `agy` once in a terminal to do that |
-| Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai), with the context length set to 32,000 tokens or more |
+| Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. Then pick the model under **Model** |
 | API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then choose **API key > Change > Paste** |
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
@@ -48,7 +48,7 @@ Using a plan starts that company's own program on your computer. Check that your
 3. Some letters let you choose. The price is on the choice, and the last choice is always free.
 4. Click **Story** at the bottom of the screen to see what the AI decided and why, the story so far, and what is planned (hidden until you ask for spoilers). **Plan now** asks for a new plan.
 
-If the AI can't be reached or you hit your request limit, a normal storyteller stands in and an alert tells you. The AI takes over again by itself.
+If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
 
 ### Settings worth knowing
 
@@ -62,7 +62,7 @@ If the AI can't be reached or you hit your request limit, a normal storyteller s
 | The AI also decides these | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Advanced | | Reasoning level, any other model name, and how much the AI is told |
 
-| Harshness | Strongest event | First big threat | Time between big threats |
+| Harshness | Strongest event | First big threat | Least time between big threats |
 |---|---|---|---|
 | Gentle | 90% of normal | day 9 | 5 days |
 | Fair | 130% | day 5 | 2.5 days |
@@ -80,9 +80,9 @@ The AI service gets a report on your colony: names, health, moods, factions and 
 | "The limit is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
-| Anything else | Read **Story > Decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log` |
+| Anything else | Read **Story > Decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log`, from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
 
-Before you remove the mod, switch that save to another storyteller.
+Removing the mod from a running game is not tested. Back up the save and switch it to another storyteller first.
 
 ## How it works
 
@@ -123,13 +123,13 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 
 `if_not` is what the player reads if the promised event turns out to be impossible.
 
-**The game's own dice.** Harmony hooks catch random rolls such as mental breaks. Each becomes a held roll that the AI can release, delay, change (mental breaks only) or drop. If a hook fails, the game rolls as usual.
+**The game's own dice.** Harmony hooks catch random rolls such as mental breaks. Each becomes a held roll that the AI can release, delay, change (mental breaks only) or drop. Weather is different: the AI plans it ahead. If a hook fails, the game rolls as usual.
 
-**Memory.** The full history is saved with the colony. The AI sees only recent days, a short chronicle and its own notes, so the report doesn't keep growing.
+**Memory.** The history (the last 5,000 entries) is saved with the colony. The report holds only recent days, a short chronicle and the AI's own notes, so it doesn't keep growing. The AI can search the rest.
 
 | File in `src/` | Job |
 |---|---|
-| `GameMaster.cs` | When to plan, what is due, held rolls, memory, the stand-in storyteller. Everything that is saved |
+| `GameMaster.cs` | When to plan, what is due, held rolls, memory, the stand-in storyteller. Most of what is saved |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
 | `Briefing.cs` | Writes the report and answers lookups |
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
@@ -150,12 +150,12 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 
 Mostly, you do nothing. The AI picks from what is loaded:
 
-- **Events:** any `IncidentDef` with a base chance above 0, or that another storyteller lists. Its `CanFireNow` must say yes. The AI sees its name, label, category and the first 90 characters of `letterText`, so make those say what it does.
+- **Events:** any `IncidentDef` with a base chance above 0, that another storyteller lists, that is a disease, or that has its own timing per biome (`mtbDaysByBiome`). For something soon, its `CanFireNow` must say yes. The AI sees its name, label, mod, whether it is a threat or a disease, and the first 90 characters of `letterText`, so make those say what it does.
 - **Quests:** any `QuestScriptDef` the game may pick at random, or that is epic.
-- **Items, weather, mental breaks and inspirations** are found too.
-- **Events your mod starts itself** always go ahead. If they run through `IncidentWorker.TryExecute` or send a letter, the AI is told and plans around them.
+- **Weather and illnesses** are listed too, and the AI can look up **items**. Your **mental breaks and inspirations** work, but the AI mostly hears of them only when the game rolls one.
+- **Incidents your mod starts itself** always go ahead. If they run through `IncidentWorker.TryExecute` or send a letter, the AI is told and plans around them.
 
-An event with a base chance of 0 that no storyteller lists is left out, because its mod normally starts it.
+Any other event with a base chance of 0 is left out, because its mod normally starts it.
 
 There is no API for adding building blocks from another mod. Add them here, as below.
 
@@ -176,9 +176,9 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 | `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers |
 | `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
-| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer |
+| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 
-`test.ps1` also needs the Workshop mod Events Expanded (3730168769). It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout, so move a copied `RimSlop` folder away first.
+If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout, so move a copied `RimSlop` folder away first.
 
 ### Add something
 
@@ -186,7 +186,7 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 1. Add a line to `Blocks` in `Steps.cs` with a check and a run. The check calls `check.Fail(...)` with a message that tells the AI how to fix it. The run returns `Done`, `Later` (tried again every hour, for about half a day) or `Failed`.
 2. Describe it under "Steps" in `Protocol.Rules`.
 3. Add its name to the `do` list in `Protocol.Schema`, and any new field too.
-4. If it can turn out to be impossible later, add it to the `if_not` line in `CheckList`.
+4. If it can turn out to be impossible later, add it to the `if_not` line in `CheckList` and to the sentences about `if_not` in `Protocol.Rules`.
 5. Test it in `EveryBlock` in `SelfTest.cs`.
 
 **A dice roll:** add it to `Kinds` in `Rolls.cs`, with a Harmony patch that calls `Hold`. It needs a building block with the same name, which runs when the AI lets it happen.
