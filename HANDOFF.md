@@ -135,6 +135,7 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 - They use the service the player chose. The model for them can be set on its own.
 - They may only use half of the request limit, the rest is for planning. After each one, made or given up, the next idea waits a week.
 - Nobody plays in the hidden copy, so what depends on the player (rescuing, capturing) is not rehearsed, only the answers to letters are.
+- In the hidden copy no storyteller sends anything, and the man in black stays away too. What comes by itself would count as the event's own: his gear made a good event "too generous".
 - The hidden copy loads "autostart" by itself, which needs dev mode in its own Prefs. In a small colony it was ready after 10 s and used 1 GB instead of 2.
 - `LongEventHandler` waits until the window is drawn, so never use it for something that must also work while the screen is locked. The hidden copy never draws, so it empties the text, otherwise the first autosave would block it forever.
 - Not proven: big modded colonies, where the copy needs more memory and time, and mods that write outside the save data folder.
