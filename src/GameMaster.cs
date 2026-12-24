@@ -17,6 +17,7 @@ public class Planned : IExposable
     public string steps = "[]";
     public string rollKey = ""; // Set when this began as one of the game's own dice rolls.
     public string why = ""; // The AI's reason. Told to the player once it has happened.
+    public bool promised; // The player picked this, and may have paid for it, so the AI can't cancel it any more.
 
     public void ExposeData()
     {
@@ -27,6 +28,7 @@ public class Planned : IExposable
         Scribe_Values.Look(ref steps, "steps", "[]");
         Scribe_Values.Look(ref rollKey, "rollKey", "");
         Scribe_Values.Look(ref why, "why", "");
+        Scribe_Values.Look(ref promised, "promised");
     }
 }
 
@@ -206,6 +208,7 @@ public class GameMaster : GameComponent
     public void PlanSoon(int apart = MinTicksBetweenPlans)
     {
         if (talk != null) planAgainSoon = true; // The plan being made knows nothing of this moment.
+        if (failures > 0) return; // After a failure the next try has its own time.
         nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
     }
 
@@ -304,7 +307,8 @@ public class GameMaster : GameComponent
             Steps.TellWhyNot(item.title, left.OfType<JsonObject>());
             return;
         }
-        Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey).why = why;
+        var rest = Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey);
+        (rest.why, rest.promised) = (why, item.promised);
     }
 
     // Someone died or was taken. Withdraws what was planned about them.
@@ -318,7 +322,7 @@ public class GameMaster : GameComponent
             var steps = Json.Array(item.steps);
             if (!Steps.Strip(steps, gone)) continue;
             item.steps = steps.ToJsonString();
-            if (steps.OfType<JsonObject>().Any(step => Json.Str(step, "do") != "delay")) continue;
+            if (!Steps.DoNothing(steps.OfType<JsonObject>())) continue;
             plans.Remove(item);
             if (item.rollKey == "") Note($"\"{item.title}\" was cancelled, because it was about {Colony.Tag(gone)}.");
         }
@@ -330,7 +334,7 @@ public class GameMaster : GameComponent
     public void Answered(string title, string choice, JsonArray steps)
     {
         Record($"The player answered \"{title}\" with: {choice}");
-        if (steps is { Count: > 0 }) Schedule(title, steps, Now);
+        if (steps is { Count: > 0 }) Schedule(title, steps, Now).promised = true;
         PlanSoon();
     }
 
@@ -389,8 +393,8 @@ public class GameMaster : GameComponent
             // A mental break that waited two days goes back to the game's dice. Anything else simply happens, as the game wanted.
             if (!tooLong || roll.kind != "mental_break") Release(roll, Now);
         }
-        // Nothing waits a whole day for its decision. After a failure the next try has its own time.
-        if (inCharge && failures == 0 && !Thinking && held.Any(roll => Now - roll.since >= GenDate.TicksPerHour)) PlanSoon(MinTicksBeforeRollPlan);
+        // Nothing waits a whole day for its decision.
+        if (inCharge && !Thinking && held.Any(roll => Now - roll.since >= GenDate.TicksPerHour)) PlanSoon(MinTicksBeforeRollPlan);
         if (breakHeldSince.Count == 0) return;
         var people = Colony.People().ToDictionary(pawn => pawn.thingIDNumber);
         foreach (int id in breakHeldSince.Keys.ToList())
@@ -460,8 +464,8 @@ public class GameMaster : GameComponent
         if (workshop.LastThreatTick >= 0) found.Add(workshop.LastThreatTick);
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))
         {
-            int tick = item.tick;
-            found.AddRange(Steps.BigThreatTicks(Json.Array(item.steps), ref tick));
+            int tick = item.tick, latest = tick;
+            found.AddRange(Steps.BigThreatTicks(Json.Array(item.steps), ref tick, ref latest));
         }
         return found;
     }

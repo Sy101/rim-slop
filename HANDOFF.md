@@ -64,7 +64,7 @@ All C#, inside the mod, with no helper program:
 - What comes within a day must be possible now. Later steps and consequences of a choice only need to exist.
 - Big threats keep their distance, delays counted. What the player chooses themselves is exempt.
 - The last choice of a letter is always free. Its window can't be put off forever, so a colony with nothing would be stuck.
-- When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay.
+- When someone dies or is taken, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
 ### Settings
 - **Model:** a list of names Claude Code accepts, plus a free text field for others. All ten in the list were tried on 24 December 2026 (Claude Code 2.1.358).

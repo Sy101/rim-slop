@@ -28,7 +28,9 @@
     <defName>RimSlop_StoryMood</defName>
     <thoughtClass>RimSlop.Thought_Story</thoughtClass>
     <durationDays>1</durationDays>
-    <stackLimit>5</stackLimit>
+    <!-- The game counts the first limit over all reasons together, the second for each reason. -->
+    <stackLimit>300</stackLimit>
+    <stackLimitForSameOtherPawn>5</stackLimitForSameOtherPawn>
     <stages>
       <li>
         <label>story event</label>
