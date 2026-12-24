@@ -2,7 +2,7 @@
 
 **Goal:** a RimWorld 1.7 mod where an LLM is the storyteller (game master), running on the player's own AI subscription.
 
-**Status (24 December 2026):** research only. No mod code yet, and nothing has been tested in the game.
+**Status (24 December 2026):** research done and the .NET 10 SDK works. No mod code yet, and nothing has been tested in the game.
 
 ## What we found
 
@@ -12,14 +12,14 @@
 - Harmony 3 is needed only if we patch existing game code.
 - A storyteller is a `StorytellerDef` (XML) with a list of components. A custom `StorytellerComp` overrides `MakeIntervalIncidents` and returns `FiringIncident`s. Check `incident.Worker.CanFireNow(parms)` first.
 
-### RimAgent, the closest existing mod
+### RimAgent, for inspiration only
 [Source](https://github.com/RedstonePanda00/RimAgentOrca), MIT licence, read at commit `f380162`. We read the main parts, not all 35,000 lines, and did not run it.
 
 - Every 4.8 in-game days, starting on day 5, the AI plans a batch of events. The mod validates and schedules them.
 - Built-in AI needs an API key (DeepSeek, OpenAI, Gemini or OpenAI-compatible).
 - Claude Code or Codex can connect over MCP and plan events without an API key.
 
-Gaps we want to fix:
+Gaps our mod should avoid:
 1. **The agent must stay open.** The mod can't wake it, so it has to keep polling, which could use a lot of the player's plan.
 2. **The AI isn't fully in charge.** The storyteller XML also runs the normal raid, disease, trader and quest generators.
 3. **Limited choices.** It uses existing events only, with strength limited to 0.75-1.25x.
@@ -33,21 +33,30 @@ claude -p "<colony summary>" --model haiku --effort low --safe-mode --tools "" -
 
 The answer is in the `structured_output` field.
 
-## Suggested approach
+## Approach
 
-Start from RimAgent's code and cut it down, rather than writing everything again. Keep its copyright and MIT licence notice.
+We write our own mod from scratch. RimAgent is only a source of ideas: we don't copy or build on its code.
 
-1. **Baseline:** install the .NET 10 SDK, build RimAgent unchanged and run it in a test colony.
-2. **On-demand Claude:** add a planner that starts `claude -p` only when a plan is due.
-   - Implement `IAiDecisionProvider`. The game polls it, so return `null` until the answer is ready and never block the game thread.
-   - Create it in `OrcaPlanningWorkforce.Create`.
-   - Update `OrcaDecisionProvider.IsAvailable` and `UpdateConfiguration`, which currently require an API model or an external controller.
-   - Reuse the plan checks in `ExternalIncidentDecisionProvider.Parse`.
-3. **AI in charge:** add our own `StorytellerDef` without the normal event generators. Use a normal storyteller as the fallback when the AI fails or the plan limit is reached.
-4. **Better stories:** plan again after big events, then consider longer story arcs and custom events.
-5. **Trim:** remove the parts we don't use, such as the novel writer, cat persona and play-for-you tools.
+### What the game already gives us
+Checked in the 1.7.5041 game code. A small test storyteller also compiled against it, but has not been run.
 
-Rules to keep: the AI only chooses from a validated list, the mod decides whether an event can fire, and players can see and limit how often the AI is called.
+- **The AI can be in charge.** A storyteller runs only the components listed in its `StorytellerDef`. If ours lists just our component, the normal random events don't run. Active quests can still trigger their own events.
+- **Regular checks.** The game calls each component every 1,000 ticks, 60 times per in-game day.
+- **Delayed events.** `Find.Storyteller.incidentQueue.Add(def, fireTick, parms, retryDurationTicks)` schedules an event, saves it with the colony and checks it again when it fires. We don't need our own scheduler.
+- **AI-written letters.** `IncidentParms.customLetterLabel` and `customLetterText` replace the text on events that use the standard letter. The text is treated as a format string, so handle `{` and `}` in AI output.
+- **Reacting to disasters.** Components receive `Notify_PawnEvent`, for example when a colonist is hurt or lost.
+- **Fallback.** `Storyteller.MakeIncidentsForInterval(comp, targets)` is public, so we should be able to run a normal storyteller's components when the AI is unavailable. Not tested.
+
+Components don't save their own data, so our memory of the story belongs in a `GameComponent`.
+
+### Build order
+1. **Hello storyteller:** our own entry in the storyteller list that fires one fixed event. This proves building, loading and firing.
+2. **Claude picks one event:** send a colony summary to `claude -p` in the background, check the answer, queue the event and show the AI's letter. Never wait for the AI on the game thread.
+3. **Safety:** fall back to a normal storyteller on errors or timeouts, limit how often the AI is called and show that to the player.
+4. **Real game master:** remember past events, plan several ahead and re-plan after big moments.
+5. **More freedom:** extra AI services, a personality and custom events.
+
+Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
 For testing, `-quicktest` starts a small map, `-mod=` loads chosen mods only, and `-savedatafolder=` keeps test saves separate from real ones.
 
