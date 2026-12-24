@@ -1,19 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
   <StorytellerDef ParentName="BaseStoryteller">
-    <defName>RimSlop</defName>
-    <label>Rim Slop</label>
-    <description>An AI that decides what happens to your colony. Early development: for now it only drops one supply pod.</description>
+    <defName>RimSlopB</defName>
+    <label>Rim Slop B</label>
+    <description>Claude reads your colony, remembers its story and decides what happens next. When Claude is unavailable, Cassandra stands in.\n\nUses your own Claude Code and some of your Claude plan.</description>
     <portraitLarge>RimSlop/Storyteller</portraitLarge>
     <portraitTiny>RimSlop/Storyteller</portraitTiny>
     <listOrder>60</listOrder>
     <comps>
-      <!-- BaseStoryteller adds the game endings and DLC quests. The usual raids, diseases and traders are left out on purpose. -->
-      <li Class="RimSlop.StorytellerCompProperties_RimSlop">
-        <allowedTargetTags>
-          <li>Map_PlayerHome</li>
-        </allowedTargetTags>
-      </li>
+      <!-- BaseStoryteller adds the endings, story quests and random timers. The Takeover class removes the timers, so the AI decides those. -->
+      <li Class="RimSlop.StorytellerCompProperties_RimSlop" />
     </comps>
   </StorytellerDef>
+
+  <MainButtonDef>
+    <defName>RimSlopB</defName>
+    <label>rim slop</label>
+    <description>See what the storyteller is doing, and change its settings.</description>
+    <workerClass>RimSlop.MainButtonWorker_RimSlop</workerClass>
+    <tabWindowClass>RimSlop.MainTabWindow_RimSlop</tabWindowClass>
+    <order>95</order>
+    <validWithoutMap>true</validWithoutMap>
+  </MainButtonDef>
 </Defs>

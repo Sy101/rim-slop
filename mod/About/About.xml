@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
-  <name>Rim Slop</name>
+  <name>Rim Slop B</name>
   <author>Sy101</author>
-  <packageId>Sy101.RimSlop</packageId>
+  <packageId>Sy101.RimSlopB</packageId>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>An AI storyteller for RimWorld. Early development: it currently fires one fixed event.
+  <modDependencies>
+    <li>
+      <packageId>brrainz.harmony</packageId>
+      <displayName>Harmony</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/2009463077</steamWorkshopUrl>
+    </li>
+  </modDependencies>
+  <loadAfter>
+    <li>brrainz.harmony</li>
+  </loadAfter>
+  <description>An AI storyteller for RimWorld. Claude reads your colony, remembers its story and decides what happens next: events, quests, choices with consequences, weather, and the game's own random rolls.
+
+Needs Claude Code installed and signed in on this computer. It uses some of your own Claude plan; you set the daily limit. Without it, Cassandra stands in.
 
 Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.</description>
 </ModMetaData>
