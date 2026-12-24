@@ -182,7 +182,7 @@ public sealed class RehearsalRun : IDisposable
 [HarmonyPatch(typeof(GenScene), nameof(GenScene.GoToMainMenu))]
 public static class LeavingTheGame
 {
-    public static void Prefix() => GameMaster.Current?.Workshop.Stop();
+    public static void Prefix() => GameMaster.Current?.Workshop?.Stop(); // Null after a load that broke halfway.
 }
 
 // The other side: this runs inside the hidden copy. Plays the event through and writes down everything that goes wrong.

@@ -923,7 +923,7 @@ public class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         Check(Workshop.Drafts.Count == 0, "an idea without a reason why nothing else can do it is not taken");
 
-        Say(Answer("[]", ""","custom":{"missing":"No step can bring in a hurt stranger.","title":"The hunted stranger","in_days":1,"why":"Mercy has a price.","idea":"A hurt stranger asks for shelter. Those who hunt them get in touch soon after."}"""));
+        Say(Answer("[]", ""","custom":{"missing":"No step can bring in a hurt stranger.","title":"The hunted stranger","in_days":1,"why":"Mercy has a price.","idea":"A hurt stranger asks for shelter.\nThose who hunt them get in touch soon after."}"""));
         Write("", """["PawnGenerator","ThingDef: steel","Settings"]""");
         Write("public class Event : StoryEvent { public override void Start() { System.IO.File.Delete(\"x\"); Def<ThingDef>(\"Steeel\"); } }");
         Write("public class Event : StoryEvent { public override void Start() { Def<ThingDef>(\"Steeel\"); End(); } }");
@@ -964,6 +964,15 @@ public class SelfTest(Game game) : GameComponent
         Check(item != null, $"the good one passes and is planned, after {clock.Elapsed.TotalSeconds:0} s: {item?.steps} {Workshop.Status} {string.Join(" / ", Master.Decisions.TakeLast(2).Select(line => line.text))}");
         if (item == null) yield break;
         Check(!Workshop.WantsIdea, "the next idea is a while off");
+        GameDataSaveLoader.SaveGame("rimslop-custom");
+        GameDataSaveLoader.LoadGame("rimslop-custom");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        item = Master.Plans.FirstOrDefault(Steps.IsCustom);
+        Check(item != null, "it is still planned after saving and loading");
+        if (item == null) yield break;
 
         item.tick = Find.TickManager.TicksGame;
         foreach (int _ in Ticks(120)) yield return 0;

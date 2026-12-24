@@ -61,13 +61,23 @@ public class Workshop : IExposable
 
     public void Cancel(HashSet<int> ids)
     {
-        if (drafts.RemoveAll(draft => ids.Contains(draft.id)) > 0) Stop();
+        Drop(draft => ids.Contains(draft.id));
     }
 
     public void Forget(Pawn gone)
     {
-        if (drafts.RemoveAll(draft => Steps.Names(draft.title + "\n" + draft.idea, gone)) > 0) Stop();
+        Drop(draft => Steps.Names(draft.title + "\n" + draft.idea, gone));
     }
+
+    private void Drop(Predicate<Draft> which)
+    {
+        if (drafts.RemoveAll(which) == 0) return;
+        Stop();
+        PauseIdeas();
+    }
+
+    // Whether it worked or not: each one costs many requests, so the next idea is a while off.
+    private void PauseIdeas() => nextIdeaTick = Now + DaysBetweenIdeas * GenDate.TicksPerDay;
 
     public void Stop()
     {
@@ -100,11 +110,10 @@ public class Workshop : IExposable
         else Schedule(draft, done);
     }
 
-    // Whether it worked or not: each one costs many requests, so the next idea is a while off.
     private void Finish(Draft draft)
     {
         drafts.Remove(draft);
-        nextIdeaTick = Now + DaysBetweenIdeas * GenDate.TicksPerDay;
+        PauseIdeas();
     }
 
     private void GiveUp(Draft draft, string why)
@@ -124,8 +133,8 @@ public class Workshop : IExposable
             foreach (int other in Master.RareTicks(map, []).Where(rare => rare.what == Rare.BigThreat).Select(rare => rare.tick).Order()) if (Math.Abs(other - tick) < gap) tick = other + gap;
         }
         EventBuilder.Approve(done.Source);
-        // The idea goes along as text, so that the event is withdrawn if someone it is about dies.
-        var step = new JsonObject { ["do"] = "custom", ["name"] = EventBuilder.Fingerprint(done.Source), ["text"] = draft.idea, ["threat"] = done.Threat };
+        // The idea goes along as text, so that the event is withdrawn if someone it is about dies. On one line: the game spoils line breaks in saved JSON.
+        var step = new JsonObject { ["do"] = "custom", ["name"] = EventBuilder.Fingerprint(done.Source), ["text"] = Text.Clean(draft.idea, 1000), ["threat"] = done.Threat };
         Master.Schedule(draft.title, [step], tick, tick + 2 * GenDate.TicksPerDay).why = draft.why;
         Master.Decide("A custom event passed its rehearsal and is ready for later.");
     }
