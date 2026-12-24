@@ -126,6 +126,7 @@ public partial class SelfTest(Game game) : GameComponent
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
         (Set.model, Set.effort, Set.timeoutSeconds) = ("claude-opus-5-5", "high", 5);
         Set.callLimit = 1000;
+        foreach (var def in DefDatabase<FactionDef>.AllDefs) def.allowedArrivalTemperatureRange = new FloatRange(-300, 300); // The random map can be too hot or cold for raiders and allies.
         var people = Map.mapPawns.FreeColonistsSpawned.ToList();
         var (one, two, three) = (people[0], people[1], people[2]);
         one.Name = new NameTriple("Ann", "<b>Ann</b> {0}", "Smith"); // A name that tries to break things.
@@ -975,10 +976,7 @@ public partial class SelfTest(Game game) : GameComponent
         int friendless = Help();
         var ally = kinds.Keys.First(faction => faction.def.CanEverBeNonHostile && faction.def.humanlikeFaction && !faction.temporary && faction.HostileTo(enemy));
         SetTie(ally, FactionRelationKind.Ally);
-        var fine = ally.def.allowedArrivalTemperatureRange;
-        ally.def.allowedArrivalTemperatureRange = new FloatRange(-300, 300); // The random map can be a very hot or cold one.
         int helped = Help();
-        ally.def.allowedArrivalTemperatureRange = fine;
         arrivals[IncidentDefOf.RaidFriendly] = Find.TickManager.TicksGame - GenDate.TicksPerDay;
         int again = Help();
         arrivals.Remove(IncidentDefOf.RaidFriendly);
@@ -986,10 +984,8 @@ public partial class SelfTest(Game game) : GameComponent
         // Two who only stand around: enough for the game's own check, but no high danger.
         AccessTools.Field(typeof(DangerWatcher), "lastColonistHarmedTick").SetValue(Map.dangerWatcher, -10000);
         var idle = Enumerable.Range(0, 2).Select(_ => New(DefDatabase<PawnKindDef>.GetNamed("Mercenary_Gunner"), enemy)).ToList();
-        ally.def.allowedArrivalTemperatureRange = new FloatRange(-300, 300);
         int small = Help();
         bool possible = IncidentDefOf.RaidFriendly.Worker.CanFireNow(StorytellerUtility.DefaultParmsNow(IncidentDefOf.RaidFriendly.category, Map));
-        ally.def.allowedArrivalTemperatureRange = fine;
         foreach (var fighter in idle) fighter.Destroy();
         Check(helped is > 60 and < 230 && (friendless, again, small) == (0, 0, 0) && possible, $"allies come in {helped} of 2000 moments of a fight. Without allies {friendless}, a day after the last time {again}, without high danger {small}, though the game would allow it: {possible}");
         foreach (var (faction, kind) in kinds) SetTie(faction, kind);
