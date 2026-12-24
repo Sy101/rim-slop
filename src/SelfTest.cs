@@ -1,64 +1,502 @@
 #if DEBUG
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
+using HarmonyLib;
 using RimWorld;
 using Verse;
+using Verse.AI;
 
-namespace RimSlop;
+namespace RimSlopA;
 
-// Debug builds only. test.ps1 starts the game with -rimsloptest and reads selftest.txt from the save folder.
+// Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude) or -rimsloplive (the real one) and reads selftest.txt.
 public class SelfTest(Game game) : GameComponent
 {
-    private const int EndTick = 3500; // three storyteller checks, so a repeated event would show up
     private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
+    private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
+    private static readonly string Fake = Environment.GetEnvironmentVariable("RIMSLOP_FAKE");
+    private static readonly List<string> Results = [];
+    private static IEnumerator<int> script;
+    private static int answers;
     private readonly Game game = game;
-    private int frames;
+
+    private static Map Map => Find.CurrentMap;
+    private static GameMaster Master => GameMaster.Current;
+    private static Settings Set => Settings.Current;
 
     public override void StartedNewGame()
     {
-        if (!Enabled) return;
-        game.storyteller.def = DefDatabase<StorytellerDef>.GetNamed("RimSlop");
+        if (!Enabled && !Live) return;
+        game.storyteller.def = Catalog.Ours;
         game.storyteller.Notify_DefChanged();
+        Prefs.PauseOnLoad = false;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
     }
 
     public override void GameComponentUpdate()
     {
-        if (!Enabled || Find.CurrentMap == null) return;
-        if (Find.TickManager.TicksGame < EndTick)
-        {
-            Find.TickManager.CurTimeSpeed = TimeSpeed.Ultrafast;
-            return;
-        }
-        Find.TickManager.CurTimeSpeed = TimeSpeed.Paused;
-
-        // Spread over frames so each window is drawn before its screenshot.
-        switch (frames++)
-        {
-            case 0:
-                Check();
-                Find.LetterStack.LettersListForReading.FirstOrDefault(IsHello)?.OpenLetter();
-                break;
-            case 60: ScreenshotTaker.TakeNonSteamShot("letter"); break;
-            case 90:
-                Find.WindowStack.TryRemove(typeof(Dialog_NodeTree), false);
-                Find.WindowStack.Add(new Page_SelectStorytellerInGame());
-                break;
-            case 150: ScreenshotTaker.TakeNonSteamShot("storyteller"); break;
-            case 210: Root.Shutdown(); break;
-        }
+        if ((!Enabled && !Live) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
+        Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
+        script ??= (Live ? LiveScript() : Script()).GetEnumerator();
+        bool more = false;
+        try { more = script.MoveNext(); }
+        catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
+        if (!more) Finish();
     }
 
-    private static bool IsHello(Letter letter) => letter.Label.ToString() == StorytellerComp_RimSlop.HelloLabel;
-
-    private static void Check()
+    private static void Finish()
     {
-        int letters = Find.LetterStack.LettersListForReading.Count(IsHello);
-        int comps = Find.Storyteller.storytellerComps.Count(comp => comp is StorytellerComp_RimSlop);
-        var fired = Find.CurrentMap.StoryState.lastFireTicks.Keys.Select(def => def.defName).ToList();
-        bool ok = letters == 1 && comps == 1 && fired.Count == 1;
-        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "selftest.txt"),
-            $"{(ok ? "PASS" : "FAIL")} letters={letters} comps={comps} fired={fired.ToCommaList()}");
+        var errors = Log.Messages.Where(message => message.type == LogMessageType.Error).Select(message => message.text.Split('\n')[0]).Distinct().ToList();
+        Check(errors.Count == 0, $"no errors in the log: {string.Join(" | ", errors.Take(8))}");
+        bool ok = !Results.Any(line => line.StartsWith("FAIL"));
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "selftest.txt"), $"{(ok ? "PASS" : "FAIL")} {Results.Count} checks\n{string.Join("\n", Results)}\n");
+        Root.Shutdown();
     }
+
+    // ---- Tools ----
+
+    private static void Check(bool ok, string what) => Results.Add((ok ? "ok   " : "FAIL ") + what);
+
+    private static void Say(JsonNode answer, string mode = "answer") =>
+        File.WriteAllText(Path.Combine(Fake, $"answer-{++answers:000}.json"), new JsonObject { ["mode"] = mode, ["answer"] = answer }.ToJsonString());
+
+    private static JsonObject Answer(string events = "[]", string more = "") =>
+        JsonNode.Parse($$"""{"lookups":[],"events":{{events}},"rolls":[],"notes":"n","reason":"test"{{more}}}""").AsObject();
+
+    private static int Asked => Directory.GetFiles(Fake, "prompt-*.txt").Length;
+    private static string LastReport => File.ReadAllText(Directory.GetFiles(Fake, "prompt-*.txt").Order().Last());
+
+    private static IEnumerable<int> Ticks(int count)
+    {
+        while (count > 0)
+        {
+            var clock = Stopwatch.StartNew();
+            while (count-- > 0 && clock.ElapsedMilliseconds < 60) Find.TickManager.DoSingleTick();
+            yield return 0;
+        }
+    }
+
+    private static IEnumerable<int> Frames(int count)
+    {
+        while (count-- > 0) yield return 0;
+    }
+
+    // Moves time until the AI starts to think, then waits in real time until it is done.
+    private static IEnumerable<int> PlanRound()
+    {
+        Master.PlanNow();
+        for (int i = 0; i < 200 && !Master.Thinking; i++) foreach (int _ in Ticks(10)) yield return 0;
+        for (int i = 0; i < 3000 && AccessTools.Field(typeof(GameMaster), "talk").GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+        var clock = Stopwatch.StartNew();
+        while (Master.Thinking && clock.Elapsed.TotalSeconds < 300) yield return 0;
+    }
+
+    private static void Mood(Pawn pawn, float level) => pawn.needs.mood.CurLevel = level;
+
+    private static bool RollBreak(Pawn pawn)
+    {
+        // Only a minor break: the worst ones can knock someone out or make them leave, which would spoil the rest of the test.
+        foreach (string field in (string[])["ticksBelowExtreme", "ticksBelowMajor", "ticksBelowMinor"]) AccessTools.Field(typeof(MentalBreaker), field).SetValue(pawn.mindState.mentalBreaker, field == "ticksBelowMinor" ? 3000 : 0);
+        return pawn.mindState.mentalBreaker.TryDoRandomMoodCausedMentalBreak();
+    }
+
+    private static Letter Letter(string label) => Find.LetterStack.LettersListForReading.FirstOrDefault(letter => letter.Label.Resolve().Contains(label));
+
+    private static void WakeAll()
+    {
+        foreach (var pawn in Map.mapPawns.FreeColonistsSpawned.ToList()) if (!pawn.Awake()) RestUtility.WakeUp(pawn);
+    }
+
+    // ---- The test with the fake Claude ----
+
+    private static IEnumerable<int> Script()
+    {
+        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.timeoutSeconds = 5;
+        Set.callsPerHour = 60;
+        var people = Map.mapPawns.FreeColonistsSpawned.ToList();
+        var (one, two, three) = (people[0], people[1], people[2]);
+        one.Name = new NameTriple("Ann", "<b>Ann</b> {0}", "Smith"); // A name that tries to break things.
+
+        Check(Master.Active && Find.Storyteller.storytellerComps.All(comp => comp is not (StorytellerComp_OnOffCycle or StorytellerComp_CategoryMTB)), "our storyteller runs, without the game's random timers");
+        Check(Catalog.Events.Any(def => !Catalog.FromTheGame(def)), $"events of other mods are found: {Catalog.Events.Count(def => !Catalog.FromTheGame(def))} of {Catalog.Events.Count}, quests {Catalog.Quests.Count}");
+
+        // Which weather is possible depends on the random map. The current one is kept going, so that it doesn't end by itself meanwhile.
+        string sky = Rolls.PossibleWeather(Map).First(def => def != Map.weatherManager.curWeather && def.defName != "Clear").defName;
+        AccessTools.Field(typeof(WeatherDecider), "curWeatherDuration").SetValue(Map.weatherDecider, 10 * GenDate.TicksPerDay);
+
+        // 1. Lookup, then a plan with mistakes, then a corrected plan.
+        Say(JsonNode.Parse($$"""{"lookups":[{"kind":"colonist","query":"#{{two.thingIDNumber}}"},{"kind":"items","query":"herbal medicine"},{"kind":"events","query":"trader"},{"kind":"nonsense","query":"x"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
+        Say(Answer("""[{"title":"Bad","in_hours":2,"steps":[{"do":"event","name":"RaidEnmy"},{"do":"items","name":"gold","amount":4000},{"do":"take_items","name":"steel","amount":5}]},{"title":"Fine","in_hours":1,"steps":[{"do":"letter","title":"Fine","text":"This part is fine."}]}]"""));
+        Say(Answer($$"""
+            [{"title":"Pods","in_hours":1,"steps":[{"do":"event","name":"resource pod crash","title":"A <i>gift</i> {0}","text":"Someone up {there} likes you."}]},
+             {"title":"Stranger","in_hours":2,"steps":[{"do":"letter","title":"A stranger asks","text":"He wants steel.","tone":"neutral","hours":10,"choices":[
+                {"label":"Pay him","steps":[{"do":"take_items","name":"steel","amount":30},{"do":"delay","hours":1},{"do":"items","name":"herbal medicine","amount":7},{"do":"mood","who":"all","amount":4,"hours":24,"text":"helped a stranger"},{"do":"chance","percent":99,"steps":[{"do":"letter","title":"He was grateful","text":"He waves.","tone":"good"}],"otherwise":[{"do":"letter","title":"He was grateful","text":"He nods."}]}]},
+                {"label":"Pay with gold","steps":[{"do":"take_items","name":"gold","amount":4999}]},
+                {"label":"Send him away","steps":[]}]}]},
+             {"title":"Broken mod event","in_hours":1,"steps":[{"do":"event","name":"RimSlopTest_Throws"},{"do":"letter","title":"After the crash","text":"The story goes on."}]}]
+            """, ""","weather":[{"name":"SKY","hours":5},{"name":"clear","hours":9}],"chronicle_add":"They landed." """.Replace("SKY", sky)));
+        foreach (int _ in PlanRound()) yield return 0;
+
+        var reports = Directory.GetFiles(Fake, "prompt-*.txt").Order().Select(File.ReadAllText).ToList();
+        Check(reports.Count == 3 && Master.AiInCharge, $"lookup, plan and correction took 3 calls: {reports.Count} {Master.Problem}");
+        Check(reports[0].Contains("Ann (0)") && !reports[0].Contains("<b>"), "colonist names are cleaned in the report");
+        Check(reports[0].Length < 30_000, $"the report is small: {reports[0].Length} characters");
+        Check(reports[1].Contains("MedicineHerbal") && reports[1].Contains(two.LabelShort) && reports[1].Contains("unknown kind"), "lookups are answered from the game");
+        Check(reports[2].Contains("RaidEnmy") && reports[2].Contains("silver") && reports[2].Contains("only allowed inside a choice"), "mistakes are sent back with reasons");
+        IncidentWorker_Broken.CheckBreaks = false;
+        Check(!reports[0].Contains("RimSlopTest_BadCheck") && reports[0].Contains("RimSlopTest_Throws"), "an event that breaks while checked is left out");
+        Check(Master.Plans.Count == 3 && Master.Sky.Count == 2, $"three events and two weathers are planned: {Master.Plans.Count}, {Master.Sky.Count}");
+
+        Map.weatherDecider.StartNextWeather();
+        Check(Map.weatherManager.curWeather.defName == sky, "the AI's weather replaces the game's roll: " + Map.weatherManager.curWeather.defName);
+        var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
+        bar.stackCount = 60;
+        GenPlace.TryPlaceThing(bar, one.Position, Map, ThingPlaceMode.Near);
+        int steel = Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount);
+        foreach (int _ in Ticks(3 * GenDate.TicksPerHour)) yield return 0;
+        var gift = Letter("gift") as ChoiceLetter;
+        Check(gift != null && gift.Label.Resolve() == "A gift (0)" && gift.Text.Resolve().StartsWith("Someone up (there) likes you."), "the event carries the AI's letter, cleaned: " + gift?.Label.Resolve());
+        Check(Letter("After the crash") != null && !Master.Plans.Any(item => item.title == "Broken mod event"), "an event that throws is skipped, the rest goes on, and it never comes back");
+        var question = Letter("A stranger asks") as ChoiceLetter_Story;
+        var options = question?.Choices.ToList() ?? [];
+        Check(options.Count == 4 && !options[0].disabled && options[1].disabled, $"the choice letter shows its options, and one is too expensive: {options.Count}");
+        Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().FirstOrDefault()?.OpenLetter();
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("choice");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+
+        // 2. Save and load with an open question, planned events, held rolls and weather.
+        WakeAll();
+        Mood(three, 0.01f);
+        Check(!RollBreak(three) && !three.InMentalState && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "a mental break is held for the AI");
+        Check(!RollBreak(three) && Master.Held.Count == 1, "rolling again does not add a second one");
+        string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
+            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick;
+        string before = Snapshot();
+        GameDataSaveLoader.SaveGame("rimslop");
+        GameDataSaveLoader.LoadGame("rimslop");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(before == Snapshot(), "plans, held rolls, weather and memory survive saving and loading" + (before == Snapshot() ? "" : $"\n  {before}\n  {Snapshot()}"));
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        people = Map.mapPawns.FreeColonistsSpawned.ToList();
+        (one, two, three) = (people.Find(pawn => pawn.thingIDNumber == one.thingIDNumber), people.Find(pawn => pawn.thingIDNumber == two.thingIDNumber), people.Find(pawn => pawn.thingIDNumber == three.thingIDNumber));
+        question = Letter("A stranger asks") as ChoiceLetter_Story;
+        options = question?.Choices.ToList() ?? [];
+        Check(options.Count == 4, "the open question survives too");
+        if (options.Count > 0) options[0].action();
+        foreach (int _ in Ticks(GenDate.TicksPerHour * 3 / 2)) yield return 0;
+        int steelLeft = Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount);
+        string feeling = string.Join(", ", one.needs.mood.thoughts.memories.Memories.OfType<Thought_Story>().Select(thought => $"{thought.LabelCap} {thought.MoodOffset()}"));
+        Check(steelLeft == steel - 30 && Letter("He was grateful") != null && feeling == "Helped a stranger 4", $"the consequences inside the choice happen after loading: steel {steel} to {steelLeft}, mood {feeling}");
+
+        // 3. The AI decides held rolls. First every kind of roll is caught.
+        WakeAll();
+        Mood(three, 0.01f);
+        foreach (int _ in RollEverything(one, two, three)) yield return 0;
+        var kinds = Master.Held.Select(roll => roll.kind).ToHashSet();
+        Check(new[] { "mental_break", "inspiration", "party", "social_fight", "illness", "breakdown", "prison_break" }.All(kinds.Contains), "held kinds: " + string.Join(", ", kinds));
+        var rolls = new JsonArray();
+        foreach (var roll in Master.Held)
+            rolls.Add(roll.kind switch
+            {
+                "mental_break" => new JsonObject { ["id"] = roll.id, ["action"] = "change", ["to"] = Steps.BreaksFor(three).Where(name => name != (string)JsonNode.Parse(roll.step)["name"]).OrderByDescending(name => name.Contains("Wander")).First() },
+                "inspiration" => new JsonObject { ["id"] = roll.id, ["action"] = "release" },
+                "breakdown" => new JsonObject { ["id"] = roll.id, ["action"] = "delay", ["hours"] = 3 },
+                _ => new JsonObject { ["id"] = roll.id, ["action"] = "drop" },
+            });
+        string changed = (string)rolls.First(roll => (string)roll["action"] == "change")["to"];
+        var decided = Answer();
+        decided["rolls"] = rolls;
+        Say(decided);
+        WakeAll();
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(LastReport.Contains("is about to have a mental break"), "held rolls are in the report");
+        Mood(three, 0.01f);
+        WakeAll();
+        foreach (int _ in Ticks(130)) yield return 0;
+        Check(Master.Held.Count == 0 && three.MentalStateDef == DefDatabase<MentalBreakDef>.GetNamed(changed).mentalState, $"the changed break happens: {changed}, now {three.MentalStateDef?.defName}");
+        Check(two.Inspired, "the released inspiration happens");
+        var machine = Map.listerBuildings.allBuildingsColonist.Select(building => building.GetComp<CompBreakdownable>()).First(comp => comp != null);
+        Check(!machine.BrokenDown, "the delayed breakdown waits");
+        foreach (int _ in Ticks(3 * GenDate.TicksPerHour + 100)) yield return 0;
+        Check(machine.BrokenDown, "and then happens");
+
+        // 4. Two days is the limit for a held mental break.
+        three.mindState.mentalStateHandler.CurState?.RecoverFromState();
+        AccessTools.Field(typeof(MentalBreaker), "ticksUntilCanDoMentalBreak").SetValue(three.mindState.mentalBreaker, 0);
+        WakeAll();
+        Mood(three, 0.01f);
+        RollBreak(three);
+        Check(Master.Held.Count(roll => roll.kind == "mental_break") == 1, $"a new break is held again: {three.LabelShort} downed {three.Downed}, awake {three.Awake()}, state {three.MentalStateDef}, mood allows {Colony.MoodAllows(three)}, in charge {Master.AiInCharge}, plans {string.Join("; ", Master.Plans.Select(item => item.rollKey))}");
+        var since = (Dictionary<int, int>)AccessTools.Field(typeof(GameMaster), "breakHeldSince").GetValue(Master);
+        since[three.thingIDNumber] -= GameMaster.MaxHoldTicks;
+        foreach (var roll in Master.Held.Where(roll => roll.kind == "mental_break")) roll.since -= GameMaster.MaxHoldTicks;
+        foreach (int _ in Ticks(251)) { Mood(three, 0.01f); yield return 0; }
+        Check(!Master.Held.Any(roll => roll.kind == "mental_break") && !three.InMentalState, "after two days the held break is given back to the game");
+        WakeAll();
+        Mood(three, 0.01f);
+        Check(RollBreak(three) && three.InMentalState && !since.ContainsKey(three.thingIDNumber), "and the game's own roll goes through");
+
+        three.mindState.mentalStateHandler.CurState?.RecoverFromState();
+        WakeAll();
+        Mood(three, three.mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
+        Steps.RunList([new JsonObject { ["do"] = "mental_break", ["who"] = "#" + three.thingIDNumber, ["name"] = "Berserk" }], new Scene(Master, Map, new Planned { title = "Too much" }));
+        Check(three.InMentalState && three.MentalStateDef.defName != "Berserk", $"a break that no longer fits becomes a similar one: {three.MentalStateDef?.defName}");
+
+        // 5. Bad answers and failures.
+        int errorsBefore = Log.Messages.Count(message => message.type == LogMessageType.Error);
+        Say(null, "wrong");
+        Say(null, "wrong");
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.AiInCharge && Master.Problem == "", "an answer full of wrong types does no harm: " + Master.Problem);
+        foreach (string mode in (string[])["garbage", "crash", "limit", "hang"])
+        {
+            Say(null, mode);
+            var clock = Stopwatch.StartNew();
+            foreach (int _ in PlanRound()) yield return 0;
+            Check(Master.Problem != "" && clock.Elapsed.TotalSeconds < 12, $"{mode}: {Master.Problem}");
+        }
+        Check(Master.AiInCharge, "the last good plan still counts after a failure");
+        AccessTools.Field(typeof(GameMaster), "coveredUntil").SetValue(Master, 0);
+        Check(!Master.AiInCharge, "when it runs out, the stand-in takes over");
+        three.mindState.mentalStateHandler.CurState?.RecoverFromState();
+        AccessTools.Field(typeof(MentalBreaker), "ticksUntilCanDoMentalBreak").SetValue(three.mindState.mentalBreaker, 0);
+        WakeAll();
+        Mood(three, 0.01f);
+        Check(RollBreak(three), "and the game's own dice count again");
+        int fired = 0;
+        var standIn = new StandIn();
+        standIn.Run(Master);
+        var comps = (List<StorytellerComp>)AccessTools.Field(typeof(StandIn), "comps").GetValue(standIn);
+        Check(comps.Any(comp => comp is StorytellerComp_OnOffCycle) && !comps.Any(comp => comp is StorytellerComp_DeepDrillInfestation or StorytellerComp_SingleOnceFixed), $"the stand-in has the normal parts, without doubles: {comps.Count}");
+        var ours = Find.Storyteller.storytellerComps;
+        Find.Storyteller.storytellerComps = comps;
+        int now = Find.TickManager.TicksGame;
+        for (int day = 0; day < 25 * 60; day++)
+        {
+            Find.TickManager.DebugSetTicksGame(now + day * 1000);
+            foreach (var comp in comps) fired += Find.Storyteller.MakeIncidentsForInterval(comp, Find.Storyteller.AllIncidentTargets.ToList()).Count();
+            if (day % 100 == 0) yield return 0;
+        }
+        Find.TickManager.DebugSetTicksGame(now);
+        Find.Storyteller.storytellerComps = ours;
+        Check(fired > 5, $"in 25 days the stand-in would bring {fired} events");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlopA_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("standin");
+        foreach (int _ in Frames(20)) yield return 0;
+
+        // 6. The call limit, and coming back.
+        int asked = Asked;
+        Set.callsPerHour = 1;
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Asked == asked && Master.Problem.Contains("limit"), "at the limit, Claude is not started: " + Master.Problem);
+        Set.callsPerHour = 60;
+        Say(Answer("""[{"title":"Rain of gifts","in_hours":3,"steps":[{"do":"event","name":"ResourcePodCrash"}]}]""", ""","weather":[{"name":"Clear","hours":20}]"""));
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.AiInCharge && Master.Problem == "", "one good answer puts the AI back in charge");
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+
+        foreach (int _ in EveryBlock()) yield return 0;
+
+        // 7. With another storyteller the mod keeps out of the way.
+        Find.Storyteller.def = StorytellerDefOf.Cassandra;
+        three.mindState.mentalStateHandler.CurState?.RecoverFromState();
+        AccessTools.Field(typeof(MentalBreaker), "ticksUntilCanDoMentalBreak").SetValue(three.mindState.mentalBreaker, 0);
+        WakeAll();
+        Mood(three, 0.01f);
+        asked = Asked;
+        Check(RollBreak(three), "with Cassandra the game's dice are untouched");
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked && !Master.Thinking, "and Claude is not started");
+        Find.Storyteller.def = Catalog.Ours;
+    }
+
+    // Every building block passes the check and does its thing in the game. Delay and chance are covered by the choice above.
+    private static IEnumerable<int> EveryBlock()
+    {
+        foreach (var condition in Map.gameConditionManager.ActiveConditions.ToList()) condition.End(); // An earlier event may be forcing the weather.
+        // The game allows no quests or raids in the first days.
+        Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 20 * GenDate.TicksPerDay);
+        Pawn New(PawnKindDef kind, Faction faction)
+        {
+            var pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, faction, forceGenerateNewPawn: true, fixedBiologicalAge: 30, canGeneratePawnRelations: false));
+            GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(Map.mapPawns.FreeColonistsSpawned.First().Position, Map, 8), Map);
+            return pawn;
+        }
+        Pawn[] fresh = [New(PawnKindDefOf.Colonist, Faction.OfPlayer), New(PawnKindDefOf.Colonist, Faction.OfPlayer), New(PawnKindDefOf.Colonist, Faction.OfPlayer)];
+        New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction()).guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave);
+        // A prison break needs a cell with a door.
+        CellFinder.TryFindRandomCellNear(fresh[0].Position, Map, 40, cell => CellRect.CenteredOn(cell, 3).Cells.All(near => near.InBounds(Map) && near.Standable(Map) && !near.Fogged(Map) && near.GetFirstPawn(Map) == null), out var middle);
+        foreach (var cell in CellRect.CenteredOn(middle, 2).EdgeCells)
+        {
+            var part = ThingMaker.MakeThing(cell == middle + new IntVec3(0, 0, 2) ? ThingDefOf.Door : ThingDefOf.Wall, ThingDefOf.Steel);
+            part.SetFaction(Faction.OfPlayer);
+            GenSpawn.Spawn(part, cell, Map);
+        }
+        var prisoner = PawnGenerator.GeneratePawn(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
+        GenSpawn.Spawn(prisoner, middle, Map);
+        prisoner.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner);
+        foreach (var building in Map.listerBuildings.allBuildingsColonist) building.GetComp<CompBreakdownable>()?.Notify_Repaired();
+        var scan = new Scan();
+        while (!scan.Tick()) yield return 0;
+        string Id(int i) => "#" + fresh[i].thingIDNumber;
+        var friend = Find.FactionManager.AllFactionsVisible.First(faction => !faction.IsPlayer && faction.HasName && faction.CanEverGiveGoodwillRewards && !faction.HostileTo(Faction.OfPlayer));
+        int goodwill = friend.PlayerGoodwill, quests = Find.QuestManager.QuestsListForReading.Count;
+        var sky = Rolls.PossibleWeather(Map).First(def => def != Map.weatherManager.curWeather);
+        bool Has(int i, string illness) => fresh[i].health.hediffSet.hediffs.Any(hediff => hediff.def.defName == illness);
+        Mood(fresh[2], fresh[2].mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
+        string gloom = Steps.BreaksFor(fresh[2]).OrderByDescending(name => name.StartsWith("Wander")).First();
+
+        // The raid comes last: while there is fighting, other things may have to wait.
+        (string step, Func<bool> worked)[] blocks =
+        [
+            ("""{"do":"letter","title":"Block letter","text":"Hello."}""", () => Letter("Block letter") != null),
+            ("""{"do":"items","name":"silver","amount":50}""", () => true),
+            ($$"""{"do":"goodwill","name":"{{friend.Name}}","amount":7}""", () => friend.PlayerGoodwill > goodwill),
+            ($$"""{"do":"mood","who":"{{Id(0)}}","amount":5,"hours":10,"text":"block"}""", () => fresh[0].needs.mood.thoughts.memories.Memories.OfType<Thought_Story>().Any()),
+            ($$"""{"do":"illness","who":"{{Id(0)}}","name":"Flu"}""", () => Has(0, "Flu")),
+            ($$"""{"do":"weather","name":"{{sky.defName}}","hours":5}""", () => Map.weatherManager.curWeather == sky),
+            ($$"""{"do":"mental_break","who":"{{Id(2)}}","name":"{{gloom}}"}""", () => fresh[2].InMentalState),
+            ("""{"do":"inspiration","who":"random","name":"Frenzy_Work"}""", () => Map.mapPawns.FreeColonistsSpawned.Any(pawn => pawn.InspirationDef?.defName == "Frenzy_Work")),
+            ("""{"do":"party"}""", null), // Depends on the hour and the people, so waiting is fine too.
+            ($$"""{"do":"social_fight","who":"{{Id(0)}}","with":"{{Id(1)}}"}""", () => fresh[0].MentalStateDef == MentalStateDefOf.SocialFighting),
+            ("""{"do":"breakdown"}""", () => Map.listerBuildings.allBuildingsColonist.Any(building => building.GetComp<CompBreakdownable>() is { BrokenDown: true })),
+            ("""{"do":"prison_break","who":"PRISONER"}""".Replace("PRISONER", "#" + prisoner.thingIDNumber), () => PrisonBreakUtility.IsPrisonBreaking(prisoner)),
+            ("""{"do":"slave_rebellion","who":"random"}""", () => Map.mapPawns.AllPawnsSpawned.Any(pawn => pawn.IsSlave && SlaveRebellionUtility.IsRebelling(pawn))),
+            ($$"""{"do":"quest","name":"{{scan.Quests.First(quest => Catalog.FromTheGame(quest)).defName}}"}""", () => Find.QuestManager.QuestsListForReading.Count > quests),
+            ("""{"do":"event","name":"RaidEnemy","strength":1.2,"title":"Block raid","text":"They come."}""", () => Letter("Block raid") != null && Map.attackTargetsCache.TargetsHostileToColony.Any()),
+        ];
+        var run = AccessTools.Method(typeof(GameMaster), "Run");
+        foreach (var (step, worked) in blocks)
+        {
+            WakeAll();
+            var steps = new JsonArray(JsonNode.Parse(step));
+            var check = new Check(scan, Map) { At = "test", InChoice = true };
+            Steps.CheckList(steps, check);
+            string kind = (string)steps[0]["do"], title = "Block test " + kind;
+            run.Invoke(Master, [new Planned { title = title, steps = steps.ToJsonString(), giveUpTick = Find.TickManager.TicksGame + 60_000 }]);
+            bool waits = Master.Plans.Any(item => item.title == title);
+            string trouble = string.Join("; ", check.Errors.Concat(Master.Decisions.Where(line => line.text.Contains(title)).Select(line => line.text)));
+            Check(check.Errors.Count == 0 && (worked == null ? !trouble.Contains("broke and") : trouble == "" && !waits && worked()), $"building block {kind}{(waits ? " (waits for a better moment)" : "")} {trouble}");
+            yield return 0;
+        }
+        foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Destroy();
+        foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
+    }
+
+    // Makes the game's own code roll each kind for real.
+    private static IEnumerable<int> RollEverything(Pawn one, Pawn two, Pawn three)
+    {
+        RollBreak(three);
+        Mood(two, 1);
+        var inspire = AccessTools.Method(typeof(InspirationHandler), "CheckStartRandomInspiration");
+        for (int i = 0; i < 200_000 && !Master.Held.Any(roll => roll.kind == "inspiration"); i++) inspire.Invoke(two.mindState.inspirationHandler, null);
+        Check(!two.Inspired, "the inspiration waits");
+        Map.lordsStarter.TryStartRandomGathering();
+        DebugSettings.alwaysSocialFight = true;
+        bool fought = one.interactions.CheckSocialFightStart(InteractionDefOf.Insult, two);
+        DebugSettings.alwaysSocialFight = false;
+        Check(!fought && !one.InMentalState && !two.InMentalState, "the social fight waits, and the log does not claim one");
+        var giver = Catalog.IllnessGivers.First(pair => pair.Key.defName == "HeartAttack");
+        Check(!giver.Value.TryApply(one) && !one.health.hediffSet.HasHediff(giver.Key), "the heart attack waits");
+        var building = (Building)GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("Battery") is var battery && battery.HasComp(typeof(CompBreakdownable)) ? battery
+            : DefDatabase<ThingDef>.AllDefs.First(def => def.HasComp(typeof(CompBreakdownable)) && def.size.Area == 1 && !def.MadeFromStuff)), CellFinder.RandomClosewalkCellNear(one.Position, Map, 8), Map);
+        building.SetFaction(Faction.OfPlayer);
+        var comp = building.GetComp<CompBreakdownable>();
+        AccessTools.Field(typeof(CompBreakdownable), "powerComp").SetValue(comp, null); // So that it counts as running.
+        for (int i = 0; i < 2_000_000 && !Master.Held.Any(roll => roll.kind == "breakdown"); i++) comp.CheckForBreakdown();
+        Check(!comp.BrokenDown, "the breakdown waits");
+        var prisoner = PawnGenerator.GeneratePawn(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
+        GenSpawn.Spawn(prisoner, CellFinder.RandomClosewalkCellNear(one.Position, Map, 8), Map);
+        prisoner.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner);
+        PrisonBreakUtility.StartPrisonBreak(prisoner);
+        Check(!PrisonBreakUtility.IsPrisonBreaking(prisoner), "the prison break waits");
+        yield return 0;
+    }
+
+    // ---- The test with the real Claude: a few days of real play ----
+
+    private static IEnumerable<int> LiveScript()
+    {
+        Set.callsPerHour = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_CALLS") ?? "6");
+        Set.model = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_MODEL") ?? "sonnet";
+        int plans = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_PLANS") ?? "3");
+        var folder = Path.Combine(GenFilePaths.SaveDataFolderPath, "live");
+        Directory.CreateDirectory(folder);
+        int before = 0;
+        for (int i = 1; i <= plans; i++)
+        {
+            if (i == 2)
+            {
+                var sad = Map.mapPawns.FreeColonistsSpawned.First();
+                WakeAll();
+                Mood(sad, 0.01f);
+                RollBreak(sad);
+            }
+            var clock = Stopwatch.StartNew();
+            foreach (int _ in PlanRound()) yield return 0;
+            Check(Master.AiInCharge && Master.Problem == "", $"plan {i}: {Set.CallsUsed - before} calls, {clock.Elapsed.TotalSeconds:0} s. {Master.Problem} {Master.Decisions.LastOrDefault()?.text}");
+            before = Set.CallsUsed;
+            File.WriteAllText(Path.Combine(folder, $"plan-{i}.txt"), string.Join("\n", Master.Plans.Select(item => $"{item.tick - Find.TickManager.TicksGame} {item.title} {item.steps}")) + "\nSKY " + string.Join(", ", Master.Sky.Select(entry => entry.weather + entry.ticks)) + "\nNOTES " + Master.Notes);
+            for (int part = 0; part < 6; part++)
+            {
+                foreach (int _ in Ticks(4 * GenDate.TicksPerHour)) yield return 0;
+                foreach (var question in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().ToList())
+                {
+                    question.OpenLetter();
+                    foreach (int _ in Frames(40)) yield return 0;
+                    ScreenshotTaker.TakeNonSteamShot($"live-choice-{i}");
+                    foreach (int _ in Frames(20)) yield return 0;
+                    Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+                    question.Choices.First(option => !option.disabled).action();
+                }
+            }
+        }
+        File.WriteAllLines(Path.Combine(folder, "log.txt"), Master.Log.Select(line => $"{line.tick} {line.text}"));
+        File.WriteAllLines(Path.Combine(folder, "decisions.txt"), Master.Decisions.Select(line => $"{line.tick} {line.text}"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlopA_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("live-story");
+        foreach (int _ in Frames(20)) yield return 0;
+    }
+}
+
+[StaticConstructorOnStartup]
+public static class TestEvents
+{
+    static TestEvents()
+    {
+        if (!GenCommandLine.CommandLineArgPassed("rimsloptest")) return;
+        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck"])
+            DefDatabase<IncidentDef>.Add(new IncidentDef
+            {
+                defName = name, label = name, category = IncidentCategoryDefOf.Misc, workerClass = typeof(IncidentWorker_Broken), baseChance = 0.0001f,
+                targetTags = [IncidentTargetTagDefOf.Map_PlayerHome],
+            });
+    }
+}
+
+public class IncidentWorker_Broken : IncidentWorker
+{
+    public static bool CheckBreaks = true;
+    protected override bool CanFireNowSub(IncidentParms parms) => def.defName != "RimSlopTest_BadCheck" || !CheckBreaks ? true : throw new InvalidOperationException("broken check");
+    protected override bool TryExecuteWorker(IncidentParms parms) => throw new InvalidOperationException("broken event");
 }
 #endif
