@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using RimWorld;
+using Verse;
+
+namespace RimSlopA;
+
+// Every event and quest the AI may start, read from whatever is loaded. No event is named here, so other mods' events just work.
+public static class Catalog
+{
+    private static List<IncidentDef> events;
+    private static List<QuestScriptDef> quests;
+    private static Dictionary<HediffDef, HediffGiver> illnessGivers;
+    private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
+
+    public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlopA");
+
+    public static List<IncidentDef> Events => events ??= FindEvents();
+
+    public static List<QuestScriptDef> Quests => quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList();
+
+    // Illness -> the body parts it goes for. Diseases the game spreads, plus what it gives people at random, such as heart attacks.
+    public static Dictionary<HediffDef, List<BodyPartDef>> Illnesses
+    {
+        get
+        {
+            if (illnesses != null) return illnesses;
+            illnesses = [];
+            foreach (var incident in DefDatabase<IncidentDef>.AllDefs.Where(def => def.diseaseIncident != null && def.category == IncidentCategoryDefOf.DiseaseHuman))
+                illnesses[incident.diseaseIncident] = incident.diseasePartsToAffect;
+            foreach (var (hediff, giver) in IllnessGivers) illnesses.TryAdd(hediff, giver.partsToAffect);
+            return illnesses;
+        }
+    }
+
+    public static Dictionary<HediffDef, HediffGiver> IllnessGivers
+    {
+        get
+        {
+            if (illnessGivers != null) return illnessGivers;
+            illnessGivers = [];
+            foreach (var giver in (ThingDefOf.Human.race.hediffGiverSets ?? []).SelectMany(set => set.hediffGivers))
+                if (giver is HediffGiver_Random or HediffGiver_RandomAgeCurved && giver.hediff != null) illnessGivers[giver.hediff] = giver;
+            return illnessGivers;
+        }
+    }
+
+    private static List<IncidentDef> FindEvents()
+    {
+        var kept = StartedBy(Ours).ToHashSet(); // Endings and one-time story quests: our storyteller already runs these.
+        var usedByOthers = DefDatabase<StorytellerDef>.AllDefs.Where(def => def != Ours).SelectMany(StartedBy).ToHashSet();
+        return DefDatabase<IncidentDef>.AllDefs.Where(def =>
+        {
+            try
+            {
+                if (kept.Contains(def) || def == IncidentDefOf.GiveQuest_Random || def.category == null) return false;
+                // With no chance of its own, an event is normally started by its mod. Not ours to pick, unless a storyteller lists it.
+                return def.Worker.BaseChanceThisGame > 0 || usedByOthers.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null;
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"[Rim Slop A] Skipping the event {def.defName}: {e.Message}");
+                return false;
+            }
+        }).ToList();
+    }
+
+    private static IEnumerable<IncidentDef> StartedBy(StorytellerDef storyteller) =>
+        storyteller.comps.SelectMany(comp => comp.GetType().GetFields().Where(field => field.FieldType == typeof(IncidentDef))
+            .Select(field => (IncidentDef)field.GetValue(comp))).Where(incident => incident != null);
+
+    public static bool IsBigThreat(IncidentDef def) => def.category == IncidentCategoryDefOf.ThreatBig;
+
+    public static string Describe(Def def)
+    {
+        string line = def.defName;
+        string label = Text.Clean(def.label, 50);
+        if (label != "" && Text.Plain(label) != Text.Plain(def.defName)) line += " - " + label;
+        if (def is IncidentDef incident)
+        {
+            line += incident.category == IncidentCategoryDefOf.ThreatBig ? " [big threat]"
+                : incident.category == IncidentCategoryDefOf.ThreatSmall ? " [small threat]"
+                : incident.diseaseIncident != null ? " [disease]" : "";
+            if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)}) {Text.Clean(incident.letterText, 90)}";
+        }
+        else if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)})";
+        return line.Trim();
+    }
+
+    public static bool FromTheGame(Def def) => def.modContentPack == null || def.modContentPack.IsOfficialMod;
+}
+
+// Finds out what can happen right now, a little per tick so the game never stutters.
+public sealed class Scan
+{
+    private const double MillisecondsPerTick = 1.0;
+
+    public readonly List<(string place, IncidentDef def)> Events = [];
+    public readonly List<QuestScriptDef> Quests = [];
+    private readonly Queue<(string place, IIncidentTarget target, Def def)> left = new();
+    private readonly Dictionary<IIncidentTarget, float> points = [];
+
+    public Scan()
+    {
+        // One place after the other: the game remembers an event's last answer for the rest of the tick, whatever the place.
+        foreach (var (key, target) in Colony.Places())
+        {
+            points[target] = StorytellerUtility.DefaultThreatPointsNow(target);
+            foreach (var def in Catalog.Events.Where(def => def.TargetAllowed(target))) left.Enqueue((key, target, def));
+        }
+        foreach (var def in Catalog.Quests) left.Enqueue(("world", Find.World, def));
+    }
+
+    // True when finished.
+    public bool Tick()
+    {
+        var clock = Stopwatch.StartNew();
+        string place = left.Count > 0 ? left.Peek().place : null;
+        while (left.Count > 0 && left.Peek().place == place && clock.Elapsed.TotalMilliseconds < MillisecondsPerTick)
+        {
+            var (key, target, def) = left.Dequeue();
+            try
+            {
+                if (def is IncidentDef incident)
+                {
+                    if (CanHappen(incident, target)) Events.Add((key, incident));
+                }
+                else if (def is QuestScriptDef quest && CanHappen(quest, points[target])) Quests.Add(quest);
+            }
+            catch (Exception e)
+            {
+                Log.WarningOnce($"[Rim Slop A] {def.defName} failed while checking if it can happen, skipping it: {e.Message}", def.shortHash ^ 0x51A0);
+            }
+        }
+        return left.Count == 0;
+    }
+
+    private bool CanHappen(IncidentDef incident, IIncidentTarget target)
+    {
+        if (incident.diseaseIncident != null)
+        {
+            var biome = target is Map map ? map.Biome : Find.WorldGrid[target.Tile]?.PrimaryBiome;
+            if (biome == null || biome.CommonalityOfDisease(incident) <= 0) return false;
+        }
+        var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
+        return (Find.Storyteller.difficulty.allowBigThreats || !Catalog.IsBigThreat(incident)) && incident.Worker.CanFireNow(parms);
+    }
+
+    private static bool CanHappen(QuestScriptDef quest, float points)
+    {
+        if (GenDate.DaysPassedSinceSettle < IncidentDefOf.GiveQuest_Random.earliestDay) return false;
+        if (quest.IsEpic)
+        {
+            if (Find.QuestManager.QuestsListForReading.Any(active => active.root.IsEpic && active.State is QuestState.NotYetAccepted or QuestState.Ongoing)) return false;
+        }
+        else if (NaturalRandomQuestChooser.GetNaturalRandomSelectionWeight(quest, points, Find.World.StoryState) <= 0) return false;
+        return quest.CanRun(points, Find.World);
+    }
+
+    // A plain event to use instead of a made-up one that did not pass the checks.
+    public IncidentDef NormalEvent() =>
+        Events.Where(found => found.place == "home" && found.def.category == IncidentCategoryDefOf.Misc).Select(found => found.def)
+            .RandomElementByWeightWithFallback(def => def.Worker.BaseChanceThisGame);
+}

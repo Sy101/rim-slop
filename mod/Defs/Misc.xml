@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <MainButtonDef>
+    <defName>RimSlopA_Story</defName>
+    <label>story</label>
+    <description>See what the AI storyteller is doing and change its settings.</description>
+    <workerClass>RimSlopA.MainButtonWorker_Story</workerClass>
+    <tabWindowClass>RimSlopA.MainTabWindow_Story</tabWindowClass>
+    <order>68</order>
+  </MainButtonDef>
+
+  <LetterDef>
+    <defName>RimSlopA_Choice</defName>
+    <letterClass>RimSlopA.ChoiceLetter_Story</letterClass>
+    <color>(180, 175, 125)</color>
+    <flashInterval>90</flashInterval>
+    <flashColor>(180, 175, 125)</flashColor>
+    <arriveSound>LetterArrive</arriveSound>
+    <pauseMode>AnyLetter</pauseMode>
+  </LetterDef>
+
+  <ThoughtDef>
+    <defName>RimSlopA_StoryMood</defName>
+    <thoughtClass>RimSlopA.Thought_Story</thoughtClass>
+    <durationDays>1</durationDays>
+    <stackLimit>5</stackLimit>
+    <stages>
+      <li>
+        <label>story event</label>
+        <description>Something happened that I keep thinking about.</description>
+        <baseMoodEffect>1</baseMoodEffect>
+      </li>
+    </stages>
+  </ThoughtDef>
+</Defs>

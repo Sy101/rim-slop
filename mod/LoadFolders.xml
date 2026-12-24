@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Without Harmony the whole mod stays switched off. Loading it anyway would make the game reset the player's mod list. -->
+<loadFolders>
+  <v1.7>
+    <li IfModActive="brrainz.harmony">/</li>
+  </v1.7>
+</loadFolders>
