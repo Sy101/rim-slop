@@ -23,7 +23,7 @@ public sealed record Service(string Id, string Name, string Uses, string Program
             [("gpt-6-luna", "GPT-6 Luna"), ("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6.2-sol", "GPT-6.2 Sol"), ("gpt-6.3-astra", "GPT-6.3 Astra")]),
         new("antigravity", "Antigravity", "Google AI plan", "agy", null, "gemini-helium",
             [("gemini-helium", "Gemini Helium"), ("gemini-4-hydrogen", "Gemini 4 Hydrogen"), ("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 Carbon")]),
-        new("local", "Local model", "free, on this computer: Ollama, LM Studio", null, "", "", []),
+        new("local", "Local model", "Ollama or LM Studio, free", null, "", "", []),
         new("openai", "OpenAI", "API key", null, "https://api.openai.com/v1", "gpt-6.2-sol",
             [("gpt-6-luna", "GPT-6 Luna"), ("gpt-6.2-sol", "GPT-6.2 Sol"), ("gpt-6.3-astra", "GPT-6.3 Astra")]),
         new("gemini", "Google Gemini", "API key", null, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-helium",

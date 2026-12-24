@@ -16,14 +16,14 @@ public static class Rolls
 {
     public static readonly (string kind, string label)[] Kinds =
     [
-        ("mental_break", "Mental breaks (held for two days at most)"),
+        ("mental_break", "Mental breaks"),
         ("weather", "Weather"),
         ("inspiration", "Inspirations"),
         ("party", "Parties"),
         ("prison_break", "Prison breaks"),
         ("slave_rebellion", "Slave rebellions"),
         ("social_fight", "Social fights"),
-        ("illness", "Random illness, such as heart attacks"),
+        ("illness", "Illness, such as heart attacks"),
         ("breakdown", "Machine breakdowns"),
     ];
 
