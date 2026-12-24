@@ -41,7 +41,7 @@ public class Settings : ModSettings
     // The most the report to the AI lists.
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
-    private List<string> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
+    private List<long> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
 
     public float MaxStrength => harshness switch { Harshness.Gentle => 0.9f, Harshness.Fair => 1.3f, _ => 1.8f };
     public float DaysBetweenBigThreats => harshness switch { Harshness.Gentle => 5, Harshness.Fair => 2.5f, _ => 1 };
@@ -66,8 +66,9 @@ public class Settings : ModSettings
     }
 
     // Why the chosen service can't be asked yet, or null.
-    public string Missing =>
-        Service.Program != null ? ProgramPath == null ? $"{Service.Name} was not found on this computer." : null
+    public string Missing => MissingWith(ProgramPath);
+    public string MissingWith(string path) =>
+        Service.Program != null ? path == null ? $"{Service.Name} was not found on this computer." : null
         : !Service.Local ? Key == "" ? $"There is no API key for {Service.Name} yet." : null
         : !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ? "The local model has no valid address yet."
         : Model == "" ? "No local model is chosen yet." : null;
@@ -82,7 +83,7 @@ public class Settings : ModSettings
         {
             var now = DateTime.UtcNow;
             long from = (callPeriod switch { Period.Hour => now.AddHours(-1), Period.Day => now.AddDays(-1), _ => now.AddDays(-7) }).Ticks, soon = now.AddMinutes(5).Ticks;
-            return callTimes.Count(time => long.TryParse(time, out long ticks) && ticks >= from && ticks <= soon);
+            return callTimes.Count(ticks => ticks >= from && ticks <= soon);
         }
     }
 
@@ -90,7 +91,7 @@ public class Settings : ModSettings
     public bool TryUseCall()
     {
         if (AtLimit) return false;
-        callTimes.Add(DateTime.UtcNow.Ticks.ToString());
+        callTimes.Add(DateTime.UtcNow.Ticks);
         if (callTimes.Count > MaxCallLimit) callTimes.RemoveAt(0); // Older ones can't matter: the limit is never higher.
         Write();
         return true;
@@ -121,10 +122,11 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref questsListed, "questsListed", 60);
         Scribe_Values.Look(ref settlementsListed, "settlementsListed", 10);
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
-        Scribe_Collections.Look(ref callTimes, "callTimes", LookMode.Value);
+        var times = callTimes.ConvertAll(ticks => ticks.ToString()); // As text: the game can take 8 ms to write this many numbers.
+        Scribe_Collections.Look(ref times, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
         leftToGame ??= [];
-        callTimes ??= [];
+        callTimes = (times ?? []).Where(time => long.TryParse(time, out _)).Select(long.Parse).ToList();
         keys ??= [];
         address ??= "";
         service = Service.Id;
@@ -156,6 +158,7 @@ public class RimSlopMod : Mod
     private Vector2 scroll;
     private string limitText;
     private Task<List<string>> installed; // Being asked from the local server.
+    private static (Service service, string typed, string path, float until) found;
 
     public RimSlopMod(ModContentPack content) : base(content)
     {
@@ -191,6 +194,15 @@ public class RimSlopMod : Mod
         Widgets.EndScrollView();
     }
 
+    // Where the program is, only to show it. This window is drawn many times a second and looking reads the disk, so it looks once a second,
+    // and at once after a change. Planning always looks for itself.
+    internal static string ShownPath(Settings settings)
+    {
+        float now = Time.realtimeSinceStartup;
+        if (found.service != settings.Service || found.typed != settings.program || now >= found.until) found = (settings.Service, settings.program, settings.ProgramPath, now + 1);
+        return found.path;
+    }
+
     // Which AI, and how often it may be asked.
     private void AiPage(Listing_Standard list, Settings settings)
     {
@@ -205,8 +217,8 @@ public class RimSlopMod : Mod
             },
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
         var service = settings.Service;
-        if (settings.Missing is { } missing) Warn(list, service.Program == null ? missing : $"{missing} Install it and sign in, or enter where it is under Advanced.");
-        else if (service.Program != null) Hint(list, $"{service.Name} was found on this computer.", settings.ProgramPath);
+        if (settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, service.Program == null ? missing : $"{missing} Install it and sign in, or enter where it is under Advanced.");
+        else if (service.Program != null) Hint(list, $"{service.Name} was found on this computer.", ShownPath(settings));
 
         if (service.Local)
         {
@@ -285,7 +297,7 @@ public class RimSlopMod : Mod
         settings.model = Field(list, "Exact model name", settings.model, "For a model that is not in the list on the AI page.").Trim();
         if (!service.Local && !Settings.ModelName.IsMatch(settings.model)) Warn(list, $"That can't be a model name, so {ModelLabel(service.DefaultModel)} is used.");
         if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
-        if (service.Program != null && settings.Missing is { } missing) Warn(list, missing);
+        if (service.Program != null && settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, missing);
         if (service.Local) ApiKey(list, settings);
         list.GapLine();
 
