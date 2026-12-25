@@ -14,7 +14,8 @@ param(
     [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6,
     [switch]$Custom, [string]$Idea = '', [switch]$Bench,
     [switch]$Long, [switch]$Fake, [switch]$Continue, [int]$Days = 30, [int]$Seed = 1, [ValidateSet('Cassandra', 'Phoebe', 'Randy')][string]$Backup = 'Cassandra',
-    [ValidateSet('Peaceful', 'Easy', 'Medium', 'Rough', 'Hard', 'Extreme')][string]$Difficulty = 'Rough'
+    [ValidateSet('Peaceful', 'Easy', 'Medium', 'Rough', 'Hard', 'Extreme')][string]$Difficulty = 'Rough',
+    [string]$Language = 'English' # As its folder is called, for example 'German (Deutsch)'. Only for -Live and -Long: the other tests look for English words.
 )
 $ErrorActionPreference = 'Stop'
 if (($Custom -or $Idea) -and -not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 3000 }
@@ -60,8 +61,9 @@ Remove-Item $(if ($Long) { "$data\selftest.txt" } elseif ($Live) { "$data\Screen
   <screenHeight>720</screenHeight>
   <fullscreen>False</fullscreen>
   <runInBackground>True</runInBackground>
+  <langFolderName>LANGUAGE</langFolderName>
 </PrefsData>
-'@ | Set-Content "$data\Config\Prefs.xml" -Encoding utf8
+'@.Replace('LANGUAGE', $Language) | Set-Content "$data\Config\Prefs.xml" -Encoding utf8
 
 $expansions = 'royalty', 'ideology', 'biotech', 'anomaly', 'odyssey' | Where-Object { Test-Path "$RimWorldDir\Data\$_" } | ForEach-Object { "ludeon.rimworld.$_" }
 $workshop = foreach ($id in $WorkshopMods) {
