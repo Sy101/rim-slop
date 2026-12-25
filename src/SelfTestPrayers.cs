@@ -208,7 +208,9 @@ public partial class SelfTest
             Find.WindowStack.TryRemove(typeof(Dialog_Answer), false);
         }
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
+        Tell("Unwritten_Muffalo"); // The longest name, which needs two lines next to a short answer.
         foreach (int _ in Shot("prayer-talk")) yield return 0;
+        Tell("Unwritten_Jasper");
         Find.WindowStack.WindowOfType<MainTabWindow_Story>().OnAcceptKeyPressed();
         Check(Find.WindowStack.IsOpen<MainTabWindow_Story>(), "Enter leaves the Story tab open, because it sends the message");
         Find.MainTabsRoot.EscapeCurrentTab(false);

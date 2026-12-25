@@ -47,7 +47,7 @@ if ($Long) { # Each in a folder of its own, which no later test touches.
 # The same test of the same checkout waits, because it would write to the same folder.
 $turn = New-Lock "-$($data.Replace('\', '/').ToLower())"
 $build = New-Lock "-build-$checkout"
-$linking = New-Lock '' # Older checkouts hold this one during their whole test, because their game loads the mod through the link.
+$linking = New-Lock ''
 $slots = 1..3 | ForEach-Object { New-Lock "-slot$_" } # shortcut: 3 games at once, each takes 2 to 5 GB of memory. Raise it on a bigger computer.
 $gameFolder = Join-Path $env:TEMP "unwritten-game\$checkout-$(Split-Path $data -Leaf)"
 Wait-Lock $turn
@@ -121,7 +121,7 @@ function New-GameFolder {
     Copy-Item "$PSScriptRoot\tests\bin\Debug\net10.0" "$gameFolder\FakeClaude" -Recurse
 }
 
-# The player's own game loads the checkout that was tested last. Skipped when an older checkout is testing, or when the player has a copy of the mod there.
+# The player's own game loads the checkout that was tested last. Skipped when the player has a copy of the mod there.
 $free = try { $linking.WaitOne(3000) } catch [System.Threading.AbandonedMutexException] { $true }
 if ($free) {
     try {
