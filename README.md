@@ -119,7 +119,7 @@ Each one takes several requests and memory for the second copy. The game is save
 
 ### Privacy
 
-The AI service gets a report on your colony: people with their past, health, moods and relationships, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+The AI service gets a report on your colony: people with their past, health, moods and relationships, their personality from RimTalk if you use that mod, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
 
 ### Problems
 
