@@ -218,7 +218,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!RollBreak(three) && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "rolling again does not add a second one");
         string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
             + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick
-            + "#" + Master.Log.Count(line => line.told) + "#" + string.Join("|", Master.Chapters.Select(line => line.text.Replace("\r", "")));
+            + "#" + Master.Log.Count(line => line.told) + "#" + Master.MarkedFrom + "#" + string.Join("|", Master.Chapters.Select(line => line.text.Replace("\r", "")));
         Master.lastSettlementTick = 123;
         ((List<LogLine>)Master.Chapters).Add(new LogLine { tick = Find.TickManager.TicksGame, text = "The Landing\nThey fell.\n\nThey got up." });
         string before = Snapshot();
@@ -1173,8 +1173,8 @@ public partial class SelfTest(Game game) : GameComponent
         int covered = Master.CondensedUntil;
         var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = covered + i, text = $"Old news {i}. {new string('x', 80)}", told = true }).ToList();
         var secret = new LogLine { tick = covered + 1, text = "A secret of the AI" };
-        log.Insert(0, secret);
         log.InsertRange(0, news);
+        log.Insert(0, secret);
         string crowded = Briefing.Write(Master, scan, Map, out int until);
         var markedFrom = AccessTools.Field(typeof(GameMaster), "markedFrom");
         object marked = markedFrom.GetValue(Master);
