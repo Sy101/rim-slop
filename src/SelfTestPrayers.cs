@@ -193,6 +193,18 @@ public partial class SelfTest
             Say(Answer("[]", ",\"answer\":{\"text\":\"Now to them.\"}"));
             foreach (int _ in PlanRound()) yield return 0;
             Check(prayers.Waiting.Count == 0 && prayers.All.Last(plea => !plea.Direct).answer == "Now to them.", "and the prayer is answered after it");
+
+            NextDay();
+            foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);
+            prayers.Say(new Plea { way = Way.Prayer, who = Colony.Tag(one), tone = "begs for help", words = "Again, please." });
+            Say(JsonNode.Parse("""{"lookups":[],"events":[],"rolls":[],"notes":"","reason":"","answer":{"text":"","ignore":true}}"""));
+            int asked = Asked;
+            foreach (int _ in PlanRound()) yield return 0;
+            var silent = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Answer>().SingleOrDefault();
+            Check(Asked == asked + 1 && Master.Problem == "" && prayers.Waiting.Count == 0 && silent?.Label.ToString() == $"{Prayers.Name} ignored {one.LabelShort}", $"it can ignore them, and the player hears of it: {silent?.Label} {Master.Problem}");
+            silent?.OpenLetter();
+            foreach (int _ in Shot("prayer-ignored")) yield return 0;
+            Find.WindowStack.TryRemove(typeof(Dialog_Answer), false);
         }
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Shot("prayer-talk")) yield return 0;

@@ -135,7 +135,7 @@ public class MainTabWindow_Story : MainTabWindow
             case Page.Talk:
                 foreach (var plea in master.Prayers.All.Where(plea => plea.Direct).Reverse())
                 {
-                    yield return (0, Prayers.Name, plea.waiting ? "..." : plea.answer == "" ? "(says nothing)" : plea.answer, plea.waiting);
+                    yield return (0, Prayers.Name, plea.waiting ? "..." : plea.answer == "" ? "(ignored you)" : plea.answer, plea.waiting);
                     yield return (0, "You", plea.words, false);
                 }
                 break;

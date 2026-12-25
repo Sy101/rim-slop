@@ -27,7 +27,7 @@ public sealed class Plan
     public HashSet<int> Cancel = [];
     public string Reason = "", Notes = "", ChronicleAdd = "", ChronicleRewrite = "";
     public int CondensedUntil;
-    public IReadOnlyList<Plea> Heard = []; // What was said to the storyteller before this plan, and its answer as a letter step. Null: it kept silent.
+    public IReadOnlyList<Plea> Heard = []; // What was said to the storyteller before this plan, and its answer as a letter step. Without a text it ignored them. Null: it gave no answer that could be used.
     public JsonObject Answer;
 
     // A quiet day is fine, but the AI says so in the reason. Taken as a plan, this would only wipe its notes.
@@ -237,8 +237,9 @@ public sealed class Conversation
     private void ReadAnswer(JsonObject said, Plan plan, List<string> errors)
     {
         plan.Heard = heard;
+        if (said["ignore"] is JsonValue ignore && ignore.TryGetValue(out bool ignored) && ignored) { plan.Answer = []; return; }
         string text = Text.Clean(Json.Str(said, "text"), 900, lines: true);
-        if (text == "") { errors.Add("answer: has no text, but somebody spoke to you"); return; }
+        if (text == "") { errors.Add("answer: has no text, but somebody spoke to you. Set ignore to true if you mean to ignore them"); return; }
         plan.Answer = new JsonObject { ["do"] = "letter", ["title"] = "Answer", ["text"] = text, ["choices"] = said["choices"]?.DeepClone() };
         var check = new Check(scan, map) { At = "answer" };
         Steps.CheckList([plan.Answer], check);

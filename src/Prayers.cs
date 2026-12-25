@@ -128,18 +128,18 @@ public class Prayers : IExposable
         {
             string text = plan.Answer == null ? "" : Json.Str(plan.Answer, "text"), choices = (plan.Answer?["choices"] as JsonArray)?.ToJsonString() ?? "[]";
             foreach (var plea in plan.Heard) (plea.waiting, plea.answer) = (false, Colony.ForPlayer(text));
-            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You kept silent" : $"You answered: {text}"); // A chat is not part of the story.
+            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You ignored them" : $"You answered: {text}"); // A chat is not part of the story.
             // A chat shows its answers itself, except for a deal, which has to be answered.
-            if (plan.Heard.Any(plea => !plea.Direct) || choices != "[]") SendLetter(text, choices, plan.MapId);
+            if (plan.Heard.Any(plea => !plea.Direct) || choices != "[]") SendLetter(text, choices, plan.MapId, plan.Heard[0].who);
         }
         if (all.Any(plea => plea.waiting && plea.Direct)) master.PlanNow(byPlayer: true);
         else if (Waiting.Count > 0 && plan.Heard.Any(plea => plea.Direct)) master.PlanSoon(); // It had to wait for the chat.
     }
 
-    private static void SendLetter(string text, string choices, int mapId)
+    private static void SendLetter(string text, string choices, int mapId, string who)
     {
-        string title = text == "" ? $"{Name} is silent" : $"{Name} answers";
-        if (text == "") text = "Nothing stirs. Whoever listens up there has nothing to say to this.";
+        string title = text == "" ? $"{Name} ignored {(who == "" ? "the colony" : Colony.ForPlayer(who))}" : $"{Name} answers";
+        if (text == "") text = $"No answer came. {Name} paid no attention.";
         var letter = (ChoiceLetter_Answer)LetterMaker.MakeLetter(title, Colony.ForPlayer(text), DefDatabase<LetterDef>.GetNamed("RimSlop_Answer"));
         (letter.title, letter.about, letter.choices, letter.mapId, letter.teller) = (title, title + "\n" + text, choices, mapId, Find.Storyteller.def);
         if (choices != "[]") letter.StartTimeout(GenDate.TicksPerDay);

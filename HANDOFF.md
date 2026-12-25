@@ -137,6 +137,7 @@ Decided on 25 December 2026: inside the story it is a higher being the colony ca
 - **Writing directly:** the page **Talk** in the Story tab. Each message is a request with the whole report, and makes a plan like any other. It never shares an answer with a prayer, and stays out of the colony's history.
 - **What the AI gets:** what was said is in its report under SPOKEN TO YOU, between « and ». The rules for answering and the field `answer` are only sent then (`Protocol.AnswerRules`, `WithAnswer`). The answer is checked as a letter step, so a deal follows the same rules as any letter with choices.
 - **Not a wishing well:** the player's words are a wish and never an order, and the limits hold. The storyteller owes nothing and gives nothing for free, unless its personality is generous or the need is dire. In the first version Jasper sent ten gold as a joke when asked for ten thousand, and that was too accommodating.
+- **It can ignore them:** `ignore` in the answer. The player then gets a letter that says only that, or "(ignored you)" under **Talk**. An answer that stays broken after the correction looks the same.
 - **Tried and left out:** a shrine for offerings, because a deal can be made in a prayer. It is in the history of the pull request.
 - **Known limits:** a promise such as "no raiders this week" only lives in the AI's notes, nothing enforces it. No building block can send somebody with a certain skill.
 
