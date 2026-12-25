@@ -539,7 +539,7 @@ public partial class SelfTest(Game game) : GameComponent
 
         // A program that is installed while the settings are open.
         string typed = Set.program;
-        Set.program = Path.Combine(Path.GetTempPath(), "RimSlop-late.exe");
+        Set.program = Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlop-late.exe");
         File.Delete(Set.program);
         bool early = RimSlopMod.ShownPath(Set) != null;
         File.WriteAllText(Set.program, "");
@@ -754,9 +754,11 @@ public partial class SelfTest(Game game) : GameComponent
             Check(RimSlopMod.Instance.height <= 528, $"the settings of {id} fit without scrolling: {RimSlopMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
         }
-        (Set.service, Set.model, Set.address) = ("local", "", "http://localhost:47832");
+        int port; // A free one, because several tests can run at once.
+        using (var any = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0)) { any.Start(); port = ((System.Net.IPEndPoint)any.LocalEndpoint).Port; }
+        (Set.service, Set.model, Set.address) = ("local", "", $"http://localhost:{port}");
         Check(Set.Key == "" && Set.Missing.Contains("No local model"), "another service does not get that key, and a local one needs a model");
-        Check(Set.Address == "http://localhost:47832/v1", "an address without /v1 is completed");
+        Check(Set.Address == $"http://localhost:{port}/v1", "an address without /v1 is completed");
         Set.model = "qwen3:8b";
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-other");
