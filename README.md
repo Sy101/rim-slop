@@ -117,7 +117,7 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Everyone can pray to the storyteller | off | Not only the leader and the moral guides. Only with Ideology |
 | Write to the storyteller directly | off | A **Talk** page in the Story tab, where you write to the AI as yourself. Every message is at least one request |
-| Which model does what (advanced) | all as planning | A model and a reasoning level for each job: planning and correcting a plan. You can type any other model name |
+| Which model does what (advanced) | all as planning | A model and a reasoning level for each job: planning (also used for chapters) and correcting a plan. You can type any other model name |
 | Custom events (advanced) | off | Only there with the add-on ([below](#custom-events-experimental-add-on)) |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
 | Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. A chapter needs no second click. If you don't, your backup storyteller takes over once the last plan has run out |

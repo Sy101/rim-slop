@@ -523,7 +523,7 @@ static void NothingInTheBase(Action<bool, string> check)
     var found = uses.Where(name => name.StartsWith("Assembly.Load") || name is "AssemblyLoadContext" or "AssemblyBuilder" or "DynamicMethod" or "CSharpCompilation" or "AppDomain.Load" or "Environment.get_ProcessPath").Distinct()
         .Concat(new[] { "-headless", "custom event", "customEvents", "CodeAnalysis" }.Where(word => new[] { Encoding.UTF8, Encoding.Unicode }.Any(encoding => image.AsSpan().IndexOf(encoding.GetBytes(word)) >= 0))).ToList();
     check(found.Count == 0, "and it can't load code or start the game, and has no custom events: " + string.Join(", ", found));
-    check(!(Protocol.Rules + Protocol.AnswerRulesFor(true, true) + Protocol.WithAnswer(Protocol.Schema)).Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI hears nothing of them");
+    check(!(Protocol.Rules + Protocol.AnswerRulesFor(true, true) + Protocol.WithAnswer(Protocol.Schema) + Protocol.ChapterRules + Protocol.ChapterSchema).Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI hears nothing of them");
     check(File.Exists(Path.Combine(compiler, "Roslyn-ThirdPartyNotices.rtf")) && File.ReadAllText(Path.Combine(compiler, "Roslyn-LICENSE.txt")).Contains("Permission is hereby granted"), "the compiler comes with its licence texts");
 }
 
