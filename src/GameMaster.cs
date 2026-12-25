@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
+using Verse.Sound;
 
 namespace RimSlop;
 
@@ -133,7 +134,8 @@ public class GameMaster : GameComponent
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
     private bool readyToPlan, clicked; // Only when the player sends every request.
-    private object told = new(); // The service that the letter about it names. At first none of them, so that a letter from the save is taken away.
+    private object told; // The service that the letter about it names.
+    public ChoiceLetter_Send SendLetter; // Until it is dismissed. SendLetterHook shows it.
     private float clickedAt = -1;
 
     public GameMaster(Game game)
@@ -237,17 +239,15 @@ public class GameMaster : GameComponent
         if (asks != null)
         {
             told = asks;
-            Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("RimSlop_Send")));
+            SendLetter = (ChoiceLetter_Send)LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("RimSlop_Send"));
+            // What the game does when a letter comes.
+            SendLetter.arrivalTime = UnityEngine.Time.time;
+            SendLetter.def.arriveSound.PlayOneShotOnCamera();
+            if (Prefs.AutomaticPauseMode >= SendLetter.def.pauseMode) Find.TickManager.Pause();
         }
     }
 
-    // Also out of the game's list of old letters, or every request would leave one there.
-    private void TakeLetter()
-    {
-        told = null;
-        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.LetterStack.RemoveLetter(letter);
-        foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
-    }
+    private void TakeLetter() => (told, SendLetter) = (null, null);
 
     private void Work()
     {
@@ -689,6 +689,9 @@ public class GameMaster : GameComponent
     public override void LoadedGame()
     {
         if (Active) workshop.WarmUp();
+        // Older versions kept the letter about a request in the save.
+        Find.LetterStack.LettersListForReading.RemoveAll(letter => letter is ChoiceLetter_Send);
+        foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
     }
 
     private static List<T> Whole<T>(List<T> list) => list?.Where(entry => entry != null).ToList() ?? [];

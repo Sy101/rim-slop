@@ -15,6 +15,7 @@ namespace RimSlop;
 public partial class SelfTest
 {
     private static Pawn unlucky;
+    private class HiddenData : Hediff { public override bool Visible => false; }
     private static void Throws() => throw new InvalidOperationException("a broken mod");
     private static void ThrowsForOne(Trait __instance) { if (__instance.pawn == unlucky) Throws(); }
 
@@ -62,6 +63,9 @@ public partial class SelfTest
         rich.health.AddHediff(HediffDefOf.MissingBodyPart, body.GetNotMissingParts().First(part => part.def.defName == "Toe"));
         rich.health.AddHediff(HediffMaker.MakeHediff(DefDatabase<HediffDef>.GetNamed("AlcoholAddiction"), rich));
         rich.health.AddHediff(DefDatabase<HediffDef>.GetNamed("Flu")).Severity = 0.4f;
+        // As mods do that keep their data on a person.
+        var data = HediffMaker.MakeHediff(new HediffDef { defName = "RimSlopTest_Data", label = "data of a mod", hediffClass = typeof(HiddenData), isBad = false }, rich);
+        rich.health.AddHediff(data);
         if (ModsConfig.RoyaltyActive) rich.ChangePsylinkLevel(2, false);
         if (ModsConfig.BiotechActive)
         {
@@ -92,6 +96,8 @@ public partial class SelfTest
         wanted = ["Marianne 'Moss' Okafor", "34 years old (born 114 years ago)", "birthday in", "Now: ", "Childhood: ", "Adulthood: ", "Trait: Kind", healer + " 14++", "flu", "Missing: ", "bionic arm", "Addicted to: alcohol", "Mood ", "On their mind: ",
             "Wife: " + Colony.Tag(wife), "Son: ", "Brother: ", "Mother: ", "Thinks of them", Colony.Tag(rival), "Wears: ", "In the colony since ", "opened the old vault"];
         Check(wanted.All(file.Contains) && file.Length <= Character.MaxFile + 100, $"the file has everything ({file.Length} characters), missing: {string.Join(", ", wanted.Where(want => !file.Contains(want)))}");
+        Check(rich.health.hediffSet.hediffs.Contains(data) && !file.Contains("data of a mod"), "and nothing that a mod keeps hidden on them");
+        rich.health.RemoveHediff(data); // The game can't load it.
         if (ModsConfig.BiotechActive) Check(file.Contains($"Pregnant: 50") && file.Contains("father " + Colony.Tag(brother)), "a child on its way is in it");
         if (ModsConfig.RoyaltyActive) Check(Look($"#{rich.thingIDNumber} powers").Contains("Psylink level "), "and so are psychic powers");
         string narrow = Look($"#{rich.thingIDNumber} health"), two = Look($"#{rich.thingIDNumber} relationships, genes");

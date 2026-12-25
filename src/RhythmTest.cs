@@ -134,7 +134,7 @@ public partial class SelfTest
         string save = GenFilePaths.FilePathForSavedGame("rimslop-backup"), text = File.ReadAllText(save);
         Check(text.Contains("<backup>Phoebe</backup>"), "the save holds the choice");
         File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
-        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*RimSlop*.xml").Single(), own = File.ReadAllText(file);
+        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*_RimSlopMod.xml").Single(), own = File.ReadAllText(file);
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
         var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
         Check(old.backup == "Randy" && old.callLimit == Set.callLimit, "old settings with a harshness still load");

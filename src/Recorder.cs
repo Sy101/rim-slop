@@ -88,7 +88,7 @@ public static class Recorder
 
         private static void Postfix(Letter let, int delayTicks)
         {
-            if (delayTicks > 0 || let is ChoiceLetter_Send) return; // That one is not about the colony.
+            if (delayTicks > 0) return;
             Safely(master =>
             {
                 string label = let.Label.Resolve();
