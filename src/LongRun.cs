@@ -300,7 +300,7 @@ public partial class SelfTest
 
         // Before it runs, because a raid changes its points and the colony's wealth.
         private static void Prefix(IncidentParms parms, out (float points, float normal) __state) =>
-            __state = (parms.points, Current.ProgramState == ProgramState.Playing && parms.target != null ? StorytellerUtility.DefaultThreatPointsNow(parms.target) : 0);
+            __state = (parms.points, Current.ProgramState == ProgramState.Playing && parms.target != null ? StorytellerUtility.DefaultThreatPointsNow(parms.target) / OtherMods.Share : 0);
 
         private static void Postfix(IncidentWorker __instance, IncidentParms parms, bool __result, (float points, float normal) __state)
         {

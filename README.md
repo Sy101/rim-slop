@@ -88,7 +88,7 @@ A prayer doesn't move the limits below.
 These two decide how hard and how often threats come. The AI knows both. How far it leans away from what is normal depends on the storyteller, and on the story.
 
 - **Difficulty** is the game's own. It sets how strong a normal threat is, and how many days the AI must leave between two big ones. Your own custom difficulty works too: its threat scale counts.
-- **Backup storyteller** is any other storyteller, also from mods. It stands in when the AI is away, and its rhythm is the AI's reference. It is saved with the colony, and your last choice is the default for the next one. The mod reads three limits from it that the AI can't break:
+- **Backup storyteller** is any other storyteller, also from mods. It stands in when the AI is away, and its rhythm is the AI's reference. If it comes from a mod, the special rules its mod has for it count all the time. It is saved with the colony, and your last choice is the default for the next one. The mod reads three limits from it that the AI can't break:
 
 | Backup storyteller | Usual rhythm of big threats | First one | Least time between two | Strongest event |
 |---|---|---|---|---|
@@ -233,6 +233,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
 | `Steps.cs`, `World.cs`, `Arrivals.cs` | The building blocks: a check and a run for each. `Arrivals.cs` is about who comes with an event |
 | `Catalog.cs` | Finds every event and quest, and which can happen now |
+| `OtherMods.cs` | Lets the code of other mods work with our storyteller: the rules of a backup storyteller, and the strength of events that measure the colony themselves |
 | `Prayers.cs` | Prayers, rituals and writing to the storyteller, and its answers |
 | `Rolls.cs` | Hooks into the game's dice |
 | `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |

@@ -210,8 +210,8 @@ public static class Character
 
     private static IEnumerable<string> Skills(Pawn pawn, bool all)
     {
-        yield return List("Skills (+ interested, ++ passionate)", (pawn.skills?.skills ?? []).Where(skill => !skill.TotallyDisabled).OrderByDescending(skill => skill.Level)
-            .Select(skill => $"{skill.def.label} {skill.Level}{skill.passion switch { Passion.None => "", Passion.Minor => "+", Passion.Major => "++", _ => "+" }}"));
+        yield return List("Skills (+ interested, ++ passionate, usual speed 100%)", (pawn.skills?.skills ?? []).Where(skill => !skill.TotallyDisabled).OrderByDescending(skill => skill.Level)
+            .Select(skill => $"{skill.def.label} {skill.Level}{skill.passion switch { Passion.None => "", Passion.Minor => "+", Passion.Major => "++", var other => $" ({Text.Clean(other.GetLabel(), 30)}, learns at {other.GetLearningFactor():0%} speed)" }}"));
         yield return List("Can't or won't do", pawn.CombinedDisabledWorkTags.GetAllSelectedItems<WorkTags>().Where(tag => tag != WorkTags.None).Select(tag => Text.Clean(tag.LabelTranslated(), 30)));
     }
 

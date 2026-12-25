@@ -6,15 +6,17 @@
 #   ./test.ps1 -Custom  only the add-on: writing a custom event, rehearsal in a second hidden copy of the game, and the event itself.
 #                       Then loads that colony without the add-on, and once more with it (a few minutes)
 #   ./test.ps1 -Bench   measures how long each part of the mod keeps the game waiting, with a fake Claude
+#   ./test.ps1 -Mods -WorkshopMods 2009463077,<id>,...   tries every event, item and storyteller of these mods. Harmony first, then in load order. Details in mods.txt and report.txt
 #   ./test.ps1 -Long    plays a developed colony for 30 days with the real Claude Code (uses your plan), and writes down how the story went
 #                       -Fake (free) -Days 30 -MaxCalls 90 -Difficulty Rough -Backup Cassandra -Seed 1 -Model sonnet -Effort low -Continue (goes on from the last save)
 #   ./test.ps1 -Live -Idea "..." -Model opus    the real Claude Code writes one custom event from this idea
 param(
     [string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld',
     [int]$TimeoutSeconds = 420,
+    [string]$WorkshopDir = "$RimWorldDir\..\..\workshop\content\294100", # Another folder for mods that aren't subscribed to.
     [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
     [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6,
-    [switch]$Custom, [string]$Idea = '', [switch]$Bench,
+    [switch]$Custom, [string]$Idea = '', [switch]$Bench, [switch]$Mods, [string]$Name = 'mods', # Mod tests with different names can run at once.
     [switch]$Long, [switch]$Fake, [switch]$Continue, [int]$Days = 30, [int]$Seed = 1, [ValidateSet('Cassandra', 'Phoebe', 'Randy')][string]$Backup = 'Cassandra',
     [ValidateSet('Peaceful', 'Easy', 'Medium', 'Rough', 'Hard', 'Extreme')][string]$Difficulty = 'Rough',
     [string]$Language = 'English' # As its folder is called, for example 'German (Deutsch)'. Only for -Live and -Long: the other tests look for English words.
@@ -32,7 +34,7 @@ function Wait-Lock($lock) { try { [void]$lock.WaitOne() } catch [System.Threadin
 
 $env:TEMP = [IO.Path]::GetFullPath($env:TEMP) # Without short names like JOHNSM~1: the game doesn't find its own textures and sounds in such a folder.
 $checkout = Split-Path $PSScriptRoot -Leaf
-$data = Join-Path $env:TEMP "rimslop-test\$checkout\$(if ($addOn) { 'custom' } elseif ($Bench) { 'bench' } elseif ($Live) { 'live' } else { 'test' })"
+$data = Join-Path $env:TEMP "rimslop-test\$checkout\$(if ($addOn) { 'custom' } elseif ($Bench) { 'bench' } elseif ($Live) { 'live' } elseif ($Mods) { $Name } else { 'test' })"
 if ($Long) { # Each in a folder of its own, which no later test touches.
     $data = Join-Path $env:TEMP "rimslop-long\$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss')"
     if ($Continue) {
@@ -68,11 +70,11 @@ Remove-Item $(if ($Long) { "$data\selftest.txt" } elseif ($Live) { "$data\Screen
 
 $expansions = 'royalty', 'ideology', 'biotech', 'anomaly', 'odyssey' | Where-Object { Test-Path "$RimWorldDir\Data\$_" } | ForEach-Object { "ludeon.rimworld.$_" }
 $workshop = foreach ($id in $WorkshopMods) {
-    $folder = [IO.Path]::GetFullPath("$RimWorldDir\..\..\workshop\content\294100\$id")
+    $folder = [IO.Path]::GetFullPath("$WorkshopDir\$id")
     if (-not (Test-Path "$folder\About\About.xml")) { throw "Workshop mod $id is not on this computer." }
     [pscustomobject]@{ Folder = $folder; Link = "$gameFolder\Mods\$id"; Name = ([xml](Get-Content "$folder\About\About.xml" -Raw -Encoding utf8)).ModMetaData.packageId.ToLower() }
 }
-$mods = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
+$modList = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
 $version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
 function Set-Mods($active) {
 @"
@@ -185,10 +187,10 @@ try {
     }
     # Never next to the player's own game.
     while (Get-CimInstance Win32_Process -Filter "Name='RimWorld.exe'" | Where-Object CommandLine -NotMatch '-rimslop') { Start-Sleep 5 }
-    $withAddOn = $mods + 'sy101.rimslop.customevents'
-    $results = @(Play $(if ($addOn) { $withAddOn } else { $mods }) $(if ($Long) { '-rimsloplong' } elseif ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }))
+    $withAddOn = $modList + 'sy101.rimslop.customevents'
+    $results = @(Play $(if ($addOn) { $withAddOn } else { $modList }) $(if ($Long) { '-rimsloplong' } elseif ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } elseif ($Mods) { '-rimsloptest -rimslopmods' } else { '-rimsloptest' }))
     if ($Custom -and -not $Live -and $results[0] -like 'PASS*') {
-        $results += Play $mods '-rimsloptest' 'rimslop-with' # The add-on is gone.
+        $results += Play $modList '-rimsloptest' 'rimslop-with' # The add-on is gone.
         $results += Play $withAddOn '-rimsloptest -rimslopcustom' 'rimslop-without' # And back again.
     }
 }
