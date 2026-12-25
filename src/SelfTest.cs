@@ -475,6 +475,13 @@ public partial class SelfTest(Game game) : GameComponent
         {
             RimSlopMod.Instance.page = page;
             foreach (int _ in Frames(40)) yield return 0;
+            if (page == RimSlopMod.Page.AI)
+            {
+                asked = Asked;
+                while (!RimSlopMod.Instance.plan.IsCompleted) yield return 0;
+                foreach (int _ in Frames(5)) yield return 0;
+                Check(RimSlopMod.Instance.plan.Result?.Count == 3 && Asked == asked, "the settings know how much of the plan is used, without a request");
+            }
             ScreenshotTaker.TakeNonSteamShot("settings-" + page.ToString().ToLowerInvariant());
             Check(RimSlopMod.Instance.height is > 100 and <= 528, $"the {page} settings fit without scrolling: {RimSlopMod.Instance.height:0}"); // The room a page has in the game's settings window.
             foreach (int _ in Frames(20)) yield return 0;

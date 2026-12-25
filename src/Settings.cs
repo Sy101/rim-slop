@@ -159,6 +159,8 @@ public class RimSlopMod : Mod
     private static (Service service, string typed, string path, float until) found;
     internal Task<string> test; // Of the connection. Ends with what is wrong, or null.
     private (Service, string, string, string, string) tested; // What it was about.
+    internal Task<List<PlanLimit>> plan; // How much of it is used. Asked once each time the settings are opened.
+    private (Service, string) planOf;
 
     public RimSlopMod(ModContentPack content) : base(content)
     {
@@ -177,7 +179,7 @@ public class RimSlopMod : Mod
     public override void WriteSettings()
     {
         base.WriteSettings();
-        test = null; // Later it may no longer be true.
+        (test, plan) = (null, null); // Later it may no longer be true.
         GameMaster.Current?.TryAgain();
     }
 
@@ -246,6 +248,7 @@ public class RimSlopMod : Mod
             Choose(list, "Model", ModelLabel(settings.model), service.Models.Select(each => each.id), ModelLabel, value => settings.model = value,
                 service.Id == "claude" ? "Haiku is fastest and uses the least of your plan, then Sonnet, then Opus. Fable is the most capable and uses the most. \"Newest\" moves on by itself when a new version comes out."
                 : "From small to large. Small models are faster and use less, large ones tell better stories. You can enter any other model under Advanced.");
+            if (service.Program != null) PlanUsage(list, settings);
         }
         Connection(list, settings);
         list.GapLine();
@@ -255,6 +258,34 @@ public class RimSlopMod : Mod
         if (Widgets.ButtonText(limit.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
         Hint(list, settings.Usage);
+    }
+
+    private void PlanUsage(Listing_Standard list, Settings settings)
+    {
+        var (service, program) = (settings.Service, ShownPath(settings));
+        if (program == null) return;
+        if (service.Id == "antigravity") { Hint(list, "To see how much of your plan is used, run \"agy usage\" in a terminal."); return; }
+        if (plan == null || planOf != (service, program)) (planOf, plan) = ((service, program), Task.Run(() => Programs.PlanLimits(service, program, default)));
+        if (!plan.IsCompleted)
+        {
+            // As high as the usual answer, so nothing moves under the mouse.
+            foreach (string name in (string[])[Programs.FiveHours, Programs.Weekly]) Bar(Row(list, name, null), 0, "Looking...");
+            return;
+        }
+        if (plan.Result == null) { Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
+        foreach (var limit in plan.Result.Where(each => each.Model == null || settings.Model.Contains(each.Model, StringComparison.OrdinalIgnoreCase)))
+            Bar(Row(list, limit.Name, $"Everything you do with your {service.Uses} counts, not only this mod."), limit.Percent / 100f,
+                $"{limit.Percent}% used" + (limit.Resets is { } resets ? $", resets {resets.ToLocalTime():d MMM, HH:mm}" : ""));
+    }
+
+    private static void Bar(Rect rect, float part, string text)
+    {
+        rect = rect.ContractedBy(0, 3);
+        Widgets.DrawBoxSolid(rect, new Color(0.1f, 0.1f, 0.1f));
+        Widgets.DrawBoxSolid(rect.LeftPart(Mathf.Clamp01(part)), new Color(0.2f, 0.4f, 0.5f));
+        Verse.Text.Anchor = TextAnchor.MiddleCenter;
+        Widgets.Label(rect, text);
+        Verse.Text.Anchor = TextAnchor.UpperLeft;
     }
 
     private void Connection(Listing_Standard list, Settings settings)
@@ -278,6 +309,7 @@ public class RimSlopMod : Mod
     {
         if (test is { IsCompleted: false }) return;
         tested = Tested(settings);
+        plan = null; // The player may just have signed in.
         var (service, program, address, key, model) = tested;
         var timeout = settings.Timeout;
         // Only an answer proves that a web service works. A program tells whether it is signed in, which costs nothing.
