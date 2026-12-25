@@ -47,7 +47,7 @@ public class Workshop : IExposable
     public IReadOnlyList<Draft> Drafts => drafts;
     public IReadOnlyList<RunningEvent> Running => running;
     public string Status => writer?.Status ?? "waiting";
-    public bool AwaitsClick => writer?.AwaitsClick == true;
+    public bool AwaitsClick => writer is { AwaitsClick: true, Outdated: false };
     public void Click() => writer?.Click();
 
     private static GameMaster Master => GameMaster.Current;
@@ -99,7 +99,11 @@ public class Workshop : IExposable
         if (drafts.Count == 0) return;
         var draft = drafts[0];
         if (Now > draft.due + MaxLateTicks) { Stop(); GiveUp(draft, "there was not enough time"); return; }
-        if (writer?.Outdated == true) Stop();
+        if (writer?.Outdated == true)
+        {
+            if (Settings.Current.Missing != null) return; // The player is still setting up the new service. Starting now would only give up.
+            Stop();
+        }
         if (writer == null)
         {
             if (Colony.Home == null) return;

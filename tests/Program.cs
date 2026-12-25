@@ -215,10 +215,15 @@ static async Task<int> Checks()
     foreach (string login in (string[])["none", "api_key", "api_key_helper", "third_party", "something_new"]) Check(await Refused("claude", login), $"Claude Code: with the login \"{login}\" nothing is asked and the player is told");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
     Check(await Programs.SignInProblem(Service.Get("claude"), me, default) == null, "Claude Code: a plan token is fine");
-    Check(await Refused("claude-key", "claude.ai") && await Refused("claude-key", "oauth_token") && await Refused("claude-key", "none"), "Claude Code with a key: on a plan or signed out, nothing is asked");
+    Check(await Refused("claude-key", "claude.ai") && await Refused("claude-key", "oauth_token") && await Refused("claude-key", "none") && await Refused("claude-key", "", ""), "Claude Code with a key: on a plan, signed out or with an unreadable answer, nothing is asked");
     foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, null);
     Check(await Refused("claude", "oauth_token"), "Claude Code: a token from somewhere else is not");
     Check(await Refused("claude-key", "oauth_token"), "Claude Code with a key: a token from its settings files is no key either");
+    Environment.SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", "x");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
+    Check(await Programs.SignInProblem(Service.Get("claude-key"), me, default) == null && await Programs.SignInProblem(Service.Get("claude"), me, default) != null, "Claude Code with a key: the token of a gateway is fine, but never on the plan");
+    Environment.SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", null);
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
     Check((await Programs.SignInProblem(Service.Get("codex"), me, default)).Contains("is not used") && !(await Programs.SignInProblem(Service.Get("antigravity"), me, default)).Contains("is not used"), "only where keys are taken out does the message say that they are not used");

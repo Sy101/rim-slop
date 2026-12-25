@@ -189,8 +189,12 @@ public static class Programs
                 try { method = Json.Str(JsonNode.Parse(output) as JsonObject ?? [], "authMethod"); }
                 catch (JsonException) { }
                 // A token that is not from here comes from an administrator's settings, and may be for another service.
-                plan &= service.Id == "claude-key" ? method is not ("claude.ai" or "oauth_token")
-                    : method == "claude.ai" || (method == "oauth_token" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")));
+                // The token of a company's gateway is called the same, but is no plan.
+                bool token = method == "oauth_token", planToken = Has("CLAUDE_CODE_OAUTH_TOKEN");
+                plan &= service.Id == "claude-key" ? method is not ("" or "claude.ai") && (!token || !planToken && Has("ANTHROPIC_AUTH_TOKEN"))
+                    : method == "claude.ai" || token && planToken;
+
+                static bool Has(string name) => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name));
                 known = method != "";
             }
             return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error

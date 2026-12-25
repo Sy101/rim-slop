@@ -554,6 +554,12 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Asked == asked && !Master.Thinking && Master.AwaitsClick && new Alert_Send().GetReport().active, "nothing is sent before the click, and an alert asks for it");
         ChoiceLetter_Send[] Ready() => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToArray();
         Check(Ready().Length == 1 && !Master.Log.Any(line => line.text.Contains("AI request ready")), "one letter asks for it too, and the AI's history says nothing of it");
+        Set.service = "openai";
+        foreach (int _ in Frames(5)) yield return 0;
+        bool renamed = Ready() is [var other] && other.Text.Resolve().Contains("OpenAI");
+        Set.service = "claude";
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(renamed && Ready() is [var back] && back.Text.Resolve().Contains("Claude plan"), "the letter always names the service that would get it");
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story-send");
@@ -587,8 +593,9 @@ public partial class SelfTest(Game game) : GameComponent
         Master.PlanNow();
         foreach (int _ in Ticks(600)) yield return 0;
         Check(Asked == asked + 2 && Master.AwaitsClick && !Master.Thinking, "a click too many does not send the next one");
-        Set.aiOn = false;
+        while (Master.JustClicked) yield return 0;
         Master.Click();
+        Set.aiOn = false;
         foreach (int _ in Frames(5)) yield return 0;
         Set.aiOn = true;
         foreach (int _ in Ticks(600)) yield return 0;
@@ -1660,6 +1667,13 @@ public partial class SelfTest(Game game) : GameComponent
         Workshop.Stop();
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.AwaitsClick && Master.AwaitsClick && Workshop.Drafts[0].tries == 0 && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "a custom event waits for the player's click too: " + Workshop.Status);
+        string now = Set.service;
+        Set.service = "mistral"; // Without a key.
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Drafts.Count == 1 && !Master.AwaitsClick, "while the player sets up another service, it is kept and can't be sent");
+        Set.service = now;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.AwaitsClick, "and then it waits again");
         Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none"); // It is refused, so the answers below are still there.
         Master.Click();
         foreach (int _ in Frames(5)) yield return 0;

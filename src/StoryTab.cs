@@ -22,7 +22,6 @@ public class MainTabWindow_Story : MainTabWindow
     private readonly List<TabRecord> tabs = [];
     private Vector2 scroll;
     private float height;
-    private float sentAt = -1;
 
     public override Vector2 RequestedTabSize => new(760, 560);
 
@@ -51,14 +50,9 @@ public class MainTabWindow_Story : MainTabWindow
         string whyNot = send ? null : !settings.aiOn ? "The AI is off." : master.Thinking ? "The AI is already planning." : settings.AtLimit ? GameMaster.LimitText : null;
         var planNow = new Rect(inRect.width - 260, 0, 125, 32);
         TooltipHandler.TipRegion(planNow, whyNot ?? (send ? Alert_Send.What : "Let the AI plan again now, instead of waiting for the next time."));
-        if (Widgets.ButtonText(planNow, send ? "Send" : "Plan now", active: whyNot == null) && Time.realtimeSinceStartup > sentAt + 0.5f) // A double click on "Send" is not for "Plan now".
+        if (Widgets.ButtonText(planNow, send ? "Send" : "Plan now", active: whyNot == null) && !master.JustClicked)
         {
-            if (send)
-            {
-                master.Click();
-                sentAt = Time.realtimeSinceStartup;
-                return;
-            }
+            if (send) { master.Click(); return; }
             master.PlanNow(byPlayer: true);
             Messages.Message("The AI will make a new plan as soon as time runs.", MessageTypeDefOf.NeutralEvent, historical: false);
         }

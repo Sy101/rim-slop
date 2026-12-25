@@ -130,7 +130,8 @@ public class GameMaster : GameComponent
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
     private bool readyToPlan, clicked; // Only when the player sends every request.
-    private bool told = true; // There is a letter about it. True at first, so that one from the save is taken away.
+    private object told = new(); // The service that the letter about it names. At first none of them, so that a letter from the save is taken away.
+    private float clickedAt = -1;
 
     public GameMaster(Game game)
     {
@@ -199,11 +200,12 @@ public class GameMaster : GameComponent
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
         Work();
-        if (AwaitsClick == told) return;
-        if (told) TakeLetter();
-        else
+        object asks = AwaitsClick ? Settings.Current.Service : null;
+        if (told == asks) return;
+        TakeLetter();
+        if (asks != null)
         {
-            told = true;
+            told = asks;
             Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("RimSlop_Send")));
         }
     }
@@ -211,7 +213,7 @@ public class GameMaster : GameComponent
     // Also out of the game's list of old letters, or every request would leave one there.
     private void TakeLetter()
     {
-        told = false;
+        told = null;
         foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.LetterStack.RemoveLetter(letter);
         foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
     }
@@ -270,10 +272,14 @@ public class GameMaster : GameComponent
     // By the player: that is the click for its first request too.
     public void PlanNow(bool byPlayer = false) => (nextPlanTick, clicked) = (Now, clicked || byPlayer);
 
+    // The second half of a double click is not meant for the next request, nor for "Plan now".
+    public bool JustClicked => UnityEngine.Time.realtimeSinceStartup < clickedAt + 0.5f;
+
     // The player sends what is ready: one click, one request. Does nothing if nothing waits, because the alert can still be clicked for a moment after that.
     public void Click()
     {
-        if (!AwaitsClick) return;
+        if (!AwaitsClick || JustClicked) return;
+        clickedAt = UnityEngine.Time.realtimeSinceStartup;
         if (talk?.AwaitsClick == true) talk.Click();
         else if (readyToPlan) (clicked, readyToPlan) = (true, false);
         else workshop.Click();
