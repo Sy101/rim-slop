@@ -50,7 +50,13 @@ public static class OtherMods
                 .Concat((def.modExtensions ?? []).Select(extension => extension.GetType().Assembly)).Concat(def.comps.Select(comp => comp.GetType().Assembly)))
             .Distinct().Where(assembly => assembly != game && assembly != typeof(OtherMods).Assembly).SelectMany(AccessTools.GetTypesFromAssembly)
             .Concat([typeof(StorytellerUtility), typeof(StorytellerUtilityPopulation), typeof(StoryWatcher_Adaptation)])
-            .Where(type => !type.ContainsGenericParameters).SelectMany(AccessTools.GetDeclaredMethods).Where(method => !method.ContainsGenericParameters && ReadsStoryteller(method));
+            .Where(type => !type.ContainsGenericParameters).SelectMany(MethodsOf).Where(method => !method.ContainsGenericParameters && ReadsStoryteller(method));
+    }
+
+    private static List<MethodInfo> MethodsOf(Type type)
+    {
+        try { return AccessTools.GetDeclaredMethods(type); }
+        catch (Exception) { return []; } // Built on a mod that isn't there. The others still count.
     }
 
     // Looks for the instruction in the raw code, because taking every method of a large mod apart would take seconds.
@@ -122,7 +128,7 @@ public static class OtherMods
 
     // Raids have one place where they decide on their points, and the game's own keep what they are given.
     private static IEnumerable<MethodBase> RaidPoints() => GenTypes.AllSubclasses(typeof(IncidentWorker_Raid)).Where(type => type.Assembly != typeof(Storyteller).Assembly && !type.ContainsGenericParameters)
-        .Select(type => type.GetMethod("ResolveRaidPoints", AccessTools.allDeclared)).Where(method => method is { IsAbstract: false });
+        .Select(type => type.GetMethod("ResolveRaidPoints", AccessTools.allDeclared, [typeof(IncidentParms)])).Where(method => method is { IsAbstract: false });
 
     private static void LimitPoints(IncidentParms parms)
     {

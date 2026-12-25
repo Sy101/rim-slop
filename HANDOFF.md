@@ -245,8 +245,9 @@ Each part has a size limit, so the briefing doesn't grow with the colony's age. 
   - For another day it follows who is captured or dies of their wounds.
   - The verdict comes from the numbers only (`Fight.Judge`). A single mad animal, or a breakdown that harms nobody, leaves no record.
   - A mechanoid cluster that only guards its place counts once it attacks. How closed the walls are is left out, because there is no cheap and reliable way to tell.
+- **Chapters:** short stories the player asks for, one request each. They are made from the full log, but only from the lines marked `told`: what the player saw too. The AI's decisions, cancelled plans and quiet events are in the log as well and must stay out, so a new kind of line is left out until it is marked.
 
-Keep the full log in the save, but never send it. The game's own archive keeps only the last 200 unpinned messages.
+Keep the full log in the save, but never send all of it. The game's own archive keeps only the last 200 unpinned messages.
 
 ### Build order
 Steps 1 to 6 are done.

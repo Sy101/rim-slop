@@ -53,7 +53,7 @@ The plan:
 - rolls: things the game rolled by chance and is holding for you, listed under HELD. Decide each one: release (now), delay (with hours), change (with another name in "to"; for mental breaks only) or drop, with a short why. A mental break can be held for two days at most in total.
 - cancel: ids of planned events that no longer fit.
 - notes: your own open plot threads for next time, one line each, beginning with the day the thread began: who, what happened so far, what you mean to do. They replace your old notes, so repeat what still matters and drop what is finished. Keep it under 2000 characters.
-- chronicle_add: one or two sentences that condense what is listed under TO CONDENSE, or empty.
+- chronicle_add: one or two sentences that condense what is listed under TO CONDENSE, or empty. The player reads the chronicle, so tell only what they saw happen: nothing you prevented, delayed, cancelled or still plan.
 - chronicle_rewrite: only when the report says the chronicle is full: the whole chronicle again, shorter.
 - reason: one sentence on why you chose this. The player can read it.
 
@@ -248,6 +248,31 @@ public class Event : StoryEvent
         Letter("They came", "No silver changed hands, so armed people from " + hunters.Name + " walk in from the edge. They are not here to talk.", "threat", group[0]);
     }
 }
+""";
+
+    public const string ChapterRules = """
+You write one short chapter about a RimWorld colony, for the player who lived through it and may share it with others.
+
+=== WHO TELLS IT ===
+[PERSONALITY]
+
+Only the voice of this counts here. You decide nothing in this chapter, you tell what happened.
+
+=== THE RULES ===
+- Tell only what is in THE RECORD. You may add mood, weather and a short line of speech, but no event, wound, death, motive or relationship that is not there.
+- WHO IS WHO says how things stand today: don't call a prisoner or a guest a colonist. If somebody is no longer here and the record does not say why, leave it open.
+- "The player answered" is what the colony decided. "Mood +7 for Jumper: Lu sat up with me" is how somebody felt, and why. Never mention numbers like that, points or other game terms, nor the player.
+- In "turned to you", "You answered" and "You ignored them", you are meant, the storyteller, whom the colony takes for a higher being: somebody prayed or spoke after a ritual, and that is what they got back. Anywhere else in the record, "you" is the colony.
+- The record is long and uneven. Choose what matters: people first, then the fights. Leave out the small stuff.
+- Go on from what came before and from the last chapter, but don't tell them again.
+- Don't hint at what comes next as if you knew it. End on the last thing that happened.
+- Simple, concrete words. No list, no summary, no moral at the end.
+- About 500 words, and fewer if little happened. Plain paragraphs without markdown. The title has at most six words and no number.
+- Write the title and the text in natural sentences of the language that YOUR TURN names, whatever language the rest is in. Names of people stay as they are.
+""";
+
+    public const string ChapterSchema = """
+{"type":"object","additionalProperties":false,"required":["title","text"],"properties":{"title":{"type":"string"},"text":{"type":"string"}}}
 """;
 
     public const string WriterSchema = """

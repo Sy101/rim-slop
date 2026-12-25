@@ -33,8 +33,8 @@ public static class Recorder
 
     public static IDisposable Watch(string who, string title = "", string text = "")
     {
+        (seen, error, NothingCame) = (Seen(), null, false); // First, because it can fail.
         (source, Recorder.title, Recorder.text) = (who, title == "" && text == "" ? null : title, text);
-        (error, seen, NothingCame) = (null, Seen(), false);
         halfBuilt.Clear();
         return new Scope();
     }
@@ -94,12 +94,19 @@ public static class Recorder
 
     public static void AwaitAnswer(Window window, GameMaster master)
     {
-        if (WordsLeft) question = (window, master, title, text, Traces());
+        question = (window, master, title, text, Traces()); // Also without words, because the rest of the steps waits too.
         master.Record("[The player is asked about it first]");
     }
 
+    // Before time goes on after the answer, because every new job in the colony would look like something that came of it.
+    [HarmonyPatch(typeof(TickManager), nameof(TickManager.TickManagerUpdate))]
+    private static class AnswerHook
+    {
+        private static void Prefix() => Update();
+    }
+
     // The answer closes the window and brings its letter in the same moment, and that has taken the words by now.
-    public static void Update()
+    private static void Update()
     {
         if (question is not { } asked) return;
         if (asked.master == GameMaster.Current && Asking)
@@ -109,8 +116,8 @@ public static class Recorder
         }
         question = null;
         if (asked.master != GameMaster.Current) return;
-        if (Traces() == asked.traces) asked.master.Record($"The player was asked, and nothing came of \"{asked.title}\" so far");
-        else if (asked.title != "" && asked.text != "") Find.LetterStack.ReceiveLetter(Colony.ForPlayer(asked.title), Colony.ForPlayer(asked.text), LetterDefOf.NeutralEvent);
+        if (Traces() == asked.traces) asked.master.Record($"The player was asked, and nothing came of {(asked.title.NullOrEmpty() ? "it" : $"\"{asked.title}\"")} so far");
+        else if (!asked.title.NullOrEmpty() && !asked.text.NullOrEmpty()) Find.LetterStack.ReceiveLetter(Colony.ForPlayer(asked.title), Colony.ForPlayer(asked.text), LetterDefOf.NeutralEvent);
     }
 
     // True if the last event said it happened, but did nothing at all, or only opened a window. Some of other mods do, for example if the player switched them off, or because they come later.
@@ -246,7 +253,7 @@ public static class Recorder
             {
                 string label = let.Label.Resolve();
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
-                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}");
+                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack && let is not ChoiceLetter_Answer); // The game drops the others. An answer to a prayer is written down on its own, and one to a chat is not part of the story.
             });
         }
     }
@@ -265,7 +272,7 @@ public static class Recorder
                     return;
                 }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
-                if (def == TaleDefOf.GaveBirth && pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true }) return; // Animals and guests give birth too.
+                if (def == TaleDefOf.GaveBirth && (pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true } mother || Unheard(mother))) return; // Animals and guests give birth too.
                 var people = pawns.Select(Colony.Tag).ToList();
                 if (people.Count > 0) master.Milestone(def == TaleDefOf.Marriage ? string.Join(" and ", people) + " got married" : people[0] + " had a child");
             });
@@ -283,21 +290,25 @@ public static class Recorder
             AccessTools.Method(typeof(FactionGiftUtility), "GiveGiftInternal"),
         ];
 
-        // A colonist who is let out of prison, or a slave who was one before, stays.
+        // A colonist who is let out of prison, or a slave who was one before, stays. Whoever is banished from a caravan may already be dead here, which the player isn't told.
         private static void Postfix(Thing __0) => Safely(master =>
         {
-            if (__0 is Pawn { RaceProps.Humanlike: true, Dead: false, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
+            if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
         });
     }
 
+    // One of ours who is far away, such as the kidnapped. The game doesn't tell the player what happens to them, so neither do we.
+    private static bool Unheard(Pawn pawn) => pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn);
+
     private static void Gone(GameMaster master, Pawn pawn, string how)
     {
-        master.Record($"{Colony.Tag(pawn)} was {how}"); // The game sends no letter about it.
+        master.Record($"{Colony.Tag(pawn)} was {how}", told: true); // The game sends no letter about it.
         master.Forget(pawn);
     }
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>
     {
+        if (what is AdaptationEvent.Died or AdaptationEvent.Downed && Unheard(pawn)) return;
         Safely(_ => master.Fights.PawnEvent(pawn, what)); // On its own, so an error in it can't keep a death out of the chronicle.
         if (!pawn.RaceProps.Humanlike) return;
         if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
@@ -305,7 +316,7 @@ public static class Recorder
             if (pawn.HostFaction == Faction.OfPlayer && what != AdaptationEvent.Downed) master.Forget(pawn);
             return;
         }
-        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down"); return; }
+        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down", told: true); return; }
         master.Milestone(Colony.Tag(pawn) + (what == AdaptationEvent.Died ? " died" : what == AdaptationEvent.Kidnapped ? " was kidnapped" : " was left behind"));
         master.Forget(pawn);
         master.PlanSoon();

@@ -77,7 +77,7 @@ public class Prayers : IExposable
         plea.words = Text.Clean(plea.words, MaxWords, lines: true).Replace("«", "\"").Replace("»", "\"");
         all.Add(plea);
         if (all.Count > Kept) all.RemoveAt(0);
-        if (!plea.Direct) master.Record($"{(plea.who == "" ? "The colony" : plea.who)} turned to you ({plea.way.ToString().ToLowerInvariant()}) and {plea.tone}");
+        if (!plea.Direct) master.Record($"{(plea.who == "" ? "The colony" : plea.who)} turned to you ({plea.way.ToString().ToLowerInvariant()}) and {plea.tone}", told: true);
         if (plea.Direct) master.PlanNow(byPlayer: true);
         else if (plea.way != Way.Prayer) master.PlanSoon(); // Loud enough to be heard before the next plan is due.
     }
@@ -128,7 +128,7 @@ public class Prayers : IExposable
         {
             string text = plan.Answer == null ? "" : Json.Str(plan.Answer, "text"), choices = (plan.Answer?["choices"] as JsonArray)?.ToJsonString() ?? "[]";
             foreach (var plea in plan.Heard) (plea.waiting, plea.answer) = (false, Colony.ForPlayer(text));
-            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You ignored them" : $"You answered: {text}"); // A chat is not part of the story.
+            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You ignored them" : $"You answered: {text}", told: true); // A chat is not part of the story.
             // A chat shows its answers itself, except for a deal, which has to be answered.
             if (plan.Heard.Any(plea => !plea.Direct) || choices != "[]") SendLetter(text, choices, plan.MapId, plan.Heard[0].who);
         }

@@ -196,6 +196,8 @@ public partial class SelfTest
             var window = Find.WindowStack.Windows.OfType<Dialog_NodeTree>().FirstOrDefault();
             int early = Told();
             if (window != null) AccessTools.Method(typeof(DiaOption), "Activate").Invoke(((DiaNode)AccessTools.Field(typeof(Dialog_NodeTree), "curNode").GetValue(window)).options[0], null);
+            Find.TickManager.TickManagerUpdate(); // Time goes on, and somebody starts on something.
+            Find.UniqueIDsManager.GetNextJobID();
             foreach (int _ in Frames(5)) yield return 0;
             string text = (Letter("Odd title") as ChoiceLetter)?.Text.Resolve() ?? "";
             Check(window != null && early == 0 && Told() == (answer == "no" ? 0 : 1) && text.Contains("Mod facts") == (answer == "letter"), $"when a mod asks the player first, the AI's words wait for the answer ({answer}): {early} before, {Told()} after. {text.Replace('\n', ' ')}");
