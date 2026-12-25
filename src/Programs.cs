@@ -15,7 +15,8 @@ using System.Threading.Tasks;
 namespace RimSlop;
 
 // Unsent: it failed before anything was asked, so it cost no request.
-public sealed record AiReply(JsonObject Answer, string Error, bool Unsent = false);
+// Used: what it cost, also when the answer was no good. Null if the service didn't say.
+public sealed record AiReply(JsonObject Answer, string Error, bool Unsent = false, Used Used = null);
 
 // One limit of the player's plan. Model: the only one it counts for, or null for all.
 public sealed record PlanLimit(string Name, int Percent, DateTimeOffset? Resets, string Model = null);
@@ -283,8 +284,8 @@ public static class Programs
         try { root = JsonNode.Parse(output) as JsonObject; }
         catch (JsonException) { }
         if (root == null) return Stopped(name, output, errors, exitCode);
-        if (root["structured_output"] is JsonObject answer && !Json.Bool(root, "is_error")) return new AiReply(answer, null);
-        return Said(name, Json.Str(root, "result"));
+        if (root["structured_output"] is JsonObject answer && !Json.Bool(root, "is_error")) return new AiReply(answer, null, Used: Costs.OfClaude(root));
+        return Said(name, Json.Str(root, "result")) with { Used = Costs.OfClaude(root) };
     }
 
     // Codex prints only the answer. Everything else goes to the error output.

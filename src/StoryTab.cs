@@ -68,15 +68,17 @@ public class MainTabWindow_Story : MainTabWindow
             GUIUtility.systemCopyBuffer = ProblemReport.Write();
             Messages.Message("Problem report copied. It contains your colony and spoilers, but no API keys. Read it before you post it.", MessageTypeDefOf.NeutralEvent, historical: false);
         }
+        string used = settings.Usage;
+        float usedHeight = Mathf.Max(24, Verse.Text.CalcHeight(used, report.x - 10));
         if (settings.aiOn)
         {
-            var usage = new Rect(0, y, report.x - 10, 24);
+            var usage = new Rect(0, y, report.x - 10, usedHeight);
             GUI.color = ColoredText.SubtleGrayColor;
-            Widgets.Label(usage, settings.Usage);
+            Widgets.Label(usage, used);
             GUI.color = Color.white;
-            TooltipHandler.TipRegion(usage, "How often the AI was asked, and how often it may be. Change it in the settings.");
+            TooltipHandler.TipRegion(usage, "How often the AI was asked, and how often it may be. Change it in the settings." + (settings.UsageDetails is { } cost ? "\n\n" + cost : ""));
         }
-        y += 24 + 8 + TabDrawer.TabHeight;
+        y += usedHeight + 8 + TabDrawer.TabHeight;
 
         var body = new Rect(0, y, inRect.width, inRect.height - y);
         Widgets.DrawMenuSection(body);

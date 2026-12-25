@@ -100,7 +100,7 @@ static int FakeProgram(string[] args)
     {
         "exec" => answer.ToJsonString() + "\n",
         "--input-format" => "{\"event\":\"init\",\"init\":{}}\n" + new JsonObject { ["event"] = "result", ["result"] = new JsonObject { ["status"] = "SUCCESS", ["response"] = $"```json\n{answer.ToJsonString()}\n```" } }.ToJsonString() + "\n",
-        _ => new JsonObject { ["is_error"] = false, ["structured_output"] = answer }.ToJsonString(),
+        _ => new JsonObject { ["is_error"] = false, ["structured_output"] = answer, ["modelUsage"] = script["modelUsage"]?.DeepClone() ?? JsonNode.Parse("""{"claude-sonnet-5-6":{"inputTokens":2000,"outputTokens":800,"cacheReadInputTokens":9000,"cacheCreationInputTokens":1000,"costUSD":0.032,"costBasis":"list"}}""") }.ToJsonString(),
     });
     return 0;
 }
@@ -246,6 +246,9 @@ static async Task<int> Checks()
     Next("answer", """{"reason":"x"}""");
     reply = await AskAs("claude-key", "x", "low");
     Check(reply.Error == null && costly.All(Sent("env").ReplaceLineEndings("\n").Split('\n').Contains) && !Sent("args").Contains("--setting-sources"), "Claude Code with a key: keys, cloud services and its settings files count " + reply.Error);
+    File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), """{"answer":{"reason":"x"},"modelUsage":{"claude-sonnet-5-6":{"inputTokens":10,"outputTokens":7,"costUSD":0.02,"costBasis":"list"}}}""");
+    Check((await AskAs("claude-key", "sonnet", "low")).Used is { Read: 10, Written: 7, Dollars: > 0.0199 and < 0.0201 }, "Claude Code with a key: what a request cost arrives");
+    Check(Programs.ReadClaude("x", """{"is_error":true,"result":"no","modelUsage":{"a":{"inputTokens":10,"outputTokens":7,"costUSD":0.5,"costBasis":"list"}}}""", "", 1) is { Error: "x said: no", Used.Dollars: 0.5 }, "and also when the answer is an error");
     async Task<bool> Refused(string id, string login, string because = "is not signed in with a ")
     {
         int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
@@ -341,6 +344,9 @@ static async Task<int> Checks()
     Check((await Web("low", Key, 1, (0, ""))).reply.Error == "Testco did not answer within 1 seconds.", "a silent service ends at the time limit");
     web = await Web("low", Key, 20, (200, """{"usage":{"prompt_tokens":3},"choices":[{"message":{"content":"{}"}}]}"""));
     Check(web.reply.Error.Contains("only part of the report"), "a report that was cut off is noticed");
+    Check(web.reply.Used is { Read: 3, Dollars: null }, "and it still counts");
+    web = await Web("low", Key, 20, (400, Refusal), (200, """{"usage":{"prompt_tokens":30,"completion_tokens":4,"cost":0.5},"choices":[]}"""));
+    Check(web.reply is { Answer: null, Used: { Read: 30, Written: 4, Dollars: 0.5 } }, "an answer that is no good still costs, one that was refused doesn't");
     var listing = WebAi.Models(address, "");
     var asked = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));
     asked.Response.Close(Encoding.UTF8.GetBytes("""{"data":[{"id":"qwen3:8b"},{"id":5},{"id":"mistral"}]}"""), false);
@@ -364,10 +370,51 @@ static async Task<int> Checks()
     Check((await Web("low", Key, 20)).reply.Error.StartsWith("Could not reach Testco"), "a service that is not there is reported");
     Check(Service.All.All(each => each.Models.Length == 0 || each.Models.Any(model => model.id == each.DefaultModel)) && Service.All.Select(each => each.Id).Distinct().Count() == Service.All.Length, "every default model is in its list");
 
+    CostsAddUp(Check);
     CustomEvents(Check);
     NoPrivatePaths(Check);
     Console.WriteLine(failed == 0 ? "PASS" : $"FAIL {failed}");
     return failed;
+}
+
+// Answers as in the services' documentation, and the amounts by hand from their price lists.
+static void CostsAddUp(Action<bool, string> check)
+{
+    static JsonObject Object(string json) => JsonNode.Parse(json).AsObject();
+    DateTime quiet = new(2026, 12, 25, 12, 0, 0), peak = new(2026, 12, 25, 9, 59, 0), weekend = new(2026, 12, 26, 9, 0, 0);
+    void Web(string what, string model, string usage, long read, long written, double? dollars, DateTime? when = null)
+    {
+        var used = Costs.OfWeb(Object($$"""{"usage":{{usage}}}"""), model, when ?? quiet);
+        check(used != null && (used.Read, used.Written) == (read, written) && (dollars == null ? used.Dollars == null : Math.Abs(used.Dollars.Value - dollars.Value) < 1e-6 * Math.Max(0.1, dollars.Value)), $"cost: {what}: {used}");
+    }
+    Web("OpenAI, thinking is part of what was written", "gpt-6.2-sol", """{"prompt_tokens":10000,"completion_tokens":2000,"total_tokens":12000,"completion_tokens_details":{"reasoning_tokens":1500}}""", 10000, 2000, 0.04);
+    Web("OpenAI, 1,000 new, 4,000 from the cache and 7,000 into it", "gpt-6.2-sol", """{"prompt_tokens":12000,"completion_tokens":0,"total_tokens":12000,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}""", 12000, 0, 0.0199);
+    Web("Google, thinking is only in the total", "gemini-helium", """{"prompt_tokens":10000,"completion_tokens":500,"total_tokens":12500}""", 10000, 2500, 0.03375);
+    const string Deep = """{"prompt_tokens":10000,"completion_tokens":1000,"total_tokens":11000,"prompt_cache_hit_tokens":4000,"prompt_cache_miss_tokens":6000,"prompt_tokens_details":{"cached_tokens":4000}}""";
+    Web("DeepSeek", "deepseek-flash", Deep, 10000, 1000, 0.001512);
+    Web("DeepSeek at its peak hours", "deepseek-flash", Deep, 10000, 1000, 0.003024, peak);
+    Web("DeepSeek at the weekend", "deepseek-flash", Deep, 10000, 1000, 0.001512, weekend);
+    Web("Mistral", "mistral-large-4-0", """{"prompt_tokens":77,"completion_tokens":1114,"total_tokens":1191}""", 77, 1114, 0.0023933);
+    Web("Qwen, from the cache", "qwen3.7-plus", """{"prompt_tokens":3019,"completion_tokens":104,"total_tokens":3123,"prompt_tokens_details":{"cached_tokens":2048}}""", 3019, 104, 0.00071864);
+    Web("OpenRouter says it itself", "~openai/gpt-sol-latest", """{"prompt_tokens":194,"completion_tokens":2,"total_tokens":196,"cost":0.95,"cost_details":{"upstream_inference_cost":19},"is_byok":false}""", 194, 2, 0.95);
+    Web("OpenRouter with the player's own key", "x/y", """{"prompt_tokens":194,"completion_tokens":2,"total_tokens":196,"cost":0.95,"cost_details":{"upstream_inference_cost":19},"is_byok":true}""", 194, 2, 19.95);
+    Web("a free model costs nothing", "x/y:free", """{"prompt_tokens":194,"completion_tokens":2,"cost":0}""", 194, 2, 0);
+    Web("a model without a known price", "gpt-7", """{"prompt_tokens":10000,"completion_tokens":2000}""", 10000, 2000, null);
+    Web("numbers that can't be", "gpt-6-luna", """{"prompt_tokens":100,"completion_tokens":-5,"total_tokens":"x","prompt_tokens_details":{"cached_tokens":900}}""", 100, 0, 0.000001);
+    foreach (string none in (string[])["{}", """{"usage":null}""", """{"usage":[]}""", """{"usage":{"prompt_tokens":"many"}}"""]) check(Costs.OfWeb(Object(none), "gpt-6.2-sol", quiet) == null, "cost: no tokens, no amount: " + none);
+    check(Costs.OfWeb(null, "gpt-6.2-sol", quiet) == null, "cost: an answer that is no object has none");
+
+    // Recorded from a real session of Claude Code, whose amount fits Anthropic's price list. costBasis is from the documentation.
+    const string Real = """{"inputTokens":1036,"outputTokens":2975,"thinkingTokens":793,"cacheReadInputTokens":713941,"cacheCreationInputTokens":64616,"webSearchRequests":0,"costUSD":0.7233602,"costBasis":"BASIS"}""";
+    Used Claude(string basis, string more = "") => Costs.OfClaude(Object("""{"total_cost_usd":9,"modelUsage":{"claude-opus-5-5":REAL}}""".Replace("REAL", Real.Replace("BASIS", basis) + more)));
+    check(Claude("list") is { Read: 779593, Written: 2975, Dollars: { } opus } && Math.Abs(opus - 0.7233602) < 1e-6 && Math.Abs((1036 * 4 + 2975 * 20 + 713941 * 0.2 + 64616 * 8) / 1e6 - 0.7233602) < 1e-9, "cost: Claude Code says it itself, and the cache counts as read");
+    check(Claude("managed", ""","claude-haiku-5-5":{"inputTokens":10,"outputTokens":5,"costUSD":0.5,"costBasis":"list"}""") is { Read: 779603, Written: 2980, Dollars: > 1.22 and < 1.23 }, "cost: every model Claude Code used counts");
+    check(Claude("unknown") is { Read: 779593, Dollars: null } && Claude("") is { Dollars: null }, "cost: a price Claude Code only guessed is not shown");
+    check(Costs.OfClaude([]) == null && Costs.OfClaude(Object("""{"modelUsage":{"x":5}}""")) == null, "cost: without tokens there is none");
+
+    string[] own = ["claude", "claude-key", "codex", "antigravity", "local", "openrouter"]; // These say it themselves, or cost nothing.
+    check(Service.All.Where(each => !own.Contains(each.Id)).SelectMany(each => each.Models).Where(model => !Costs.Knows(model.id)).Select(model => model.id).ToList() is { Count: 0 }, "cost: every model to choose from has a price");
+    check(string.Join(" ", Service.All.Where(each => each.Paid).Select(each => each.Id)) == "claude-key openai gemini qwen mistral deepseek openrouter", "cost: plans and local models have none");
 }
 
 // The compiler and its strict check, against the installed game's libraries.

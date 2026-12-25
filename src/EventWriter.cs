@@ -115,7 +115,7 @@ public sealed class EventWriter
             var reply = asking.Result;
             asked.Problem = reply.Error;
             asking = null;
-            if (reply.Unsent) Settings.Current.ReturnCall();
+            Settings.Current.Answered(service, reply);
             if (reply.Answer != null) { failures = 0; Handle(reply.Answer); }
             else if (!reply.Unsent && ++failures > 2) Problem = reply.Error;
             else Wait(reply.Error, Send); // Perhaps only the internet was gone for a moment.
