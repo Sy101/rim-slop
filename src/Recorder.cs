@@ -145,6 +145,8 @@ public static class Recorder
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>
     {
+        // One of ours who dies far away, such as the kidnapped: the game doesn't tell the player, so neither do we.
+        if (what is AdaptationEvent.Died or AdaptationEvent.Downed && pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn)) return;
         Safely(_ => master.Fights.PawnEvent(pawn, what)); // On its own, so an error in it can't keep a death out of the chronicle.
         if (!pawn.RaceProps.Humanlike) return;
         if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
