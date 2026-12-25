@@ -26,6 +26,7 @@ public class Settings : ModSettings
     public bool aiOn = true;
     public bool askFirst; // Every request waits for the player's click.
     public string service = "claude";
+    public bool serviceChosen; // By the player, so it is never changed for them.
     public string model = "sonnet";
     public string address = Service.LocalAddress; // Only for a local model.
     private Dictionary<string, string> keys = []; // One for each service, so a key is never sent to another one.
@@ -76,6 +77,18 @@ public class Settings : ModSettings
         set => keys[Service.Id] = value;
     }
 
+    // Still as the mod came. Any of these is a choice that another service would undo.
+    public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && customModel + correctionModel + repairModel == ""
+        && callTimes.Count == 0; // Whoever has used it chose it, also before we kept note of that.
+    public bool NeedsLocal => Service.Local && model == "" && address == Service.LocalAddress;
+
+    public void Take(Found found)
+    {
+        if (!Untouched && !(NeedsLocal && found.Service.Local)) return;
+        (service, model) = (found.Service.Id, ModelName.IsMatch(found.Model) ? found.Model : "");
+        if (found.Service.Local) address = found.Address;
+    }
+
     // Why the chosen service can't be asked yet, or null.
     public string Missing => MissingWith(ProgramPath);
     public string MissingWith(string path) =>
@@ -121,6 +134,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref aiOn, "aiOn", true);
         Scribe_Values.Look(ref askFirst, "askFirst");
         Scribe_Values.Look(ref service, "service", "claude");
+        Scribe_Values.Look(ref serviceChosen, "serviceChosen");
         Scribe_Values.Look(ref model, "model", "sonnet");
         Scribe_Values.Look(ref address, "address", Service.LocalAddress);
         Scribe_Collections.Look(ref keys, "keys", LookMode.Value, LookMode.Value);
@@ -195,6 +209,9 @@ public class RimSlopMod : Mod
     private (Service, string, string, string, string) tested; // What it was about.
     internal Task<List<PlanLimit>> plan; // How much of it is used. Asked once each time the settings are opened.
     private (Service, string) planOf;
+    private Task<Found> looked; // For an AI on this computer.
+    private float lookAgain;
+    private bool lookedOnce;
 
     public RimSlopMod(ModContentPack content) : base(content)
     {
@@ -213,7 +230,8 @@ public class RimSlopMod : Mod
     public override void WriteSettings()
     {
         base.WriteSettings();
-        (test, plan) = (null, null); // Later it may no longer be true.
+        plan = null; // Later it may no longer be true.
+        if (!Find.WindowStack.IsOpen<Dialog_Welcome>()) test = null; // That window shows it, and clears it when it closes.
         typing = null;
         GameMaster.Current?.TryAgain();
     }
@@ -234,6 +252,7 @@ public class RimSlopMod : Mod
         var view = new Rect(0, 0, inRect.width - 20, height);
         Widgets.BeginScrollView(inRect, ref scroll, view);
         var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Otherwise it starts a second column, out of sight, whenever the content grows.
+        if (page != Page.Advanced) list.verticalSpacing = 6; // That page needs the room.
         list.Begin(view);
         switch (page)
         {
@@ -255,44 +274,77 @@ public class RimSlopMod : Mod
         return found.path;
     }
 
+    // Until the player chooses, it is what they already have. Looks every few seconds, because they may be installing or starting it right now.
+    internal void LookAround(Settings settings)
+    {
+        if (!settings.Untouched && !settings.NeedsLocal) return;
+        if (looked == null)
+        {
+            if (Time.realtimeSinceStartup < lookAgain) return;
+            bool onlyLocal = !settings.Untouched;
+            looked = Task.Run(() => Service.OnThisComputer(onlyLocal, name => Programs.Find(name, ""), Service.LocalAddress, Service.LmStudioAddress));
+        }
+        if (!looked.IsCompleted) return;
+        if (looked is { IsCompletedSuccessfully: true, Result: { } found }) settings.Take(found);
+        (looked, lookAgain, lookedOnce) = (null, Time.realtimeSinceStartup + 5, true);
+    }
+
+    // Only the first time, or the text would change every few seconds.
+    internal bool Looking => looked != null && !lookedOnce && Settings.Current.Untouched && ShownPath(Settings.Current) == null;
+
+    // The last test found nothing wrong, and nothing has changed since.
+    internal bool Works => test is { IsCompletedSuccessfully: true, Result: null } && tested == Tested(Settings.Current);
+    internal bool Failed => test is { IsCompletedSuccessfully: true, Result: not null } && tested == Tested(Settings.Current);
+    internal static string Worked(Service service) => service.Program != null ? $"{service.Name} is signed in with your {service.Uses}." : $"It works: {service.Name} answered.";
+
     // Which AI, and how often it may be asked.
     private void AiPage(Listing_Standard list, Settings settings)
     {
+        LookAround(settings);
         list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, your backup storyteller runs the game and no AI is asked. What is already planned still happens. You choose the backup on the game's storyteller screen.");
         list.GapLine();
 
         Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
             {
+                (settings.serviceChosen, looked, lookAgain) = (true, null, 0); // What is being looked for was for the old choice.
                 if (each == settings.Service) return;
                 (settings.service, settings.model, settings.correctionModel, settings.customModel, settings.repairModel, settings.program) = (each.Id, each.DefaultModel, "", "", "", "");
                 installed = null;
             },
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
         var service = settings.Service;
-        if (settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, service.Program == null ? missing : $"{missing} Install it and sign in, or enter where it is under Advanced.");
         if (service.OnPlan) Warn(list, "Use at your own risk: " + (service.Id == "antigravity" ? "Google may ban you from Antigravity for using it through another app, like this mod."
             : "using your plan through a mod is probably fine, but you never know, and a ban is possible.") + " An API key or a local model is safer. You can also choose to send each request yourself, under Advanced.");
 
         if (service.Local)
         {
-            settings.address = Field(list, "Address", settings.address).Trim();
-            Hint(list, "Ollama: http://localhost:11434/v1    LM Studio: http://localhost:1234/v1\nSet the context length there to 32,000 tokens or more, or the AI misses part of the report.");
+            settings.address = Field(list, "Address", settings.address, $"Ollama: {Service.LocalAddress}\nLM Studio: {Service.LmStudioAddress}").Trim();
             if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.model == "" ? "Choose" : settings.model, 0.6f, TextAnchor.MiddleLeft, null, "Bigger models tell better stories, small ones make more mistakes.")) ModelMenu(settings, "Model", name => settings.model = name);
+            if (settings.Model == "")
+            {
+                Todo(list, "No local model is chosen yet.", null, ("Get Ollama", () => Application.OpenURL(service.Page)), ("Get LM Studio", () => Application.OpenURL(Service.LmStudioPage)));
+                Hint(list, "Install one of the two and download a model there. In LM Studio, also start the server, on its Developer page.");
+            }
+            else if (settings.Missing is { } missing) Warn(list, missing);
+            Hint(list, "In Ollama or LM Studio, set the context length to 32,000 tokens or more, or the AI misses part of the report.");
         }
-        else
+        else if (service.Program == null) ApiKey(list, settings);
+        Connection(list, settings);
+        list.GapLine();
+
+        if (!service.Local)
         {
-            if (service.Program == null) ApiKey(list, settings);
             Choose(list, "Model", ModelLabel(settings.model), service.Models.Select(each => each.id), ModelLabel, value => settings.model = value,
                 service.Id == "claude" ? "Haiku is fastest and uses the least of your plan, then Sonnet, then Opus. Fable is the most capable and uses the most. \"Newest\" moves on by itself when a new version comes out."
                 : "From small to large. Small models are faster and use less, large ones tell better stories. You can enter any other model under Advanced.");
             if (service.Program != null) PlanUsage(list, settings);
+            list.GapLine();
         }
-        Connection(list, settings);
-        list.GapLine();
 
         var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, your backup storyteller takes over until requests are free again.");
-        Widgets.TextFieldNumeric(limit.LeftPart(0.35f), ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
-        if (Widgets.ButtonText(limit.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
+        var (number, period) = Halves(limit);
+        Widgets.TextFieldNumeric(number, ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
+        if (Widgets.ButtonText(period, PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
         Hint(list, settings.Usage);
     }
@@ -310,7 +362,7 @@ public class RimSlopMod : Mod
             foreach (string name in (string[])[Programs.FiveHours, Programs.Weekly]) Bar(Row(list, name, null), 0, "Looking...");
             return;
         }
-        if (plan.Result == null) { Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
+        if (plan.Result == null) { if (!Failed) Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
         string[] used = [settings.Model, settings.Correcting.model, .. settings.customEvents ? (string[])[settings.Writing.model, settings.Repairing.model] : []];
         foreach (var limit in plan.Result.Where(each => each.Model == null || used.Any(model => model.Contains(each.Model, StringComparison.OrdinalIgnoreCase))))
             Bar(Row(list, limit.Name, $"Everything you do with your {service.Uses} counts, not only this mod."), limit.Percent / 100f,
@@ -319,7 +371,6 @@ public class RimSlopMod : Mod
 
     private static void Bar(Rect rect, float part, string text)
     {
-        rect = rect.ContractedBy(0, 3);
         Widgets.DrawBoxSolid(rect, new Color(0.1f, 0.1f, 0.1f));
         Widgets.DrawBoxSolid(rect.LeftPart(Mathf.Clamp01(part)), new Color(0.2f, 0.4f, 0.5f));
         Verse.Text.Anchor = TextAnchor.MiddleCenter;
@@ -330,16 +381,34 @@ public class RimSlopMod : Mod
     private void Connection(Listing_Standard list, Settings settings)
     {
         if (test != null && tested != Tested(settings)) test = null;
-        if (settings.MissingWith(ShownPath(settings)) != null) return;
         var service = settings.Service;
+        string program = ShownPath(settings);
+        if (settings.MissingWith(program) is { } missing)
+        {
+            if (service.Program == null) return; // Shown where the player enters it.
+            Todo(list, missing, null, ("Open install page", () => Application.OpenURL(service.Page)));
+            Hint(list, "Install it, then come back here: the mod notices by itself. If you already have it, enter where it is under Advanced.");
+            return;
+        }
         if (list.ButtonTextLabeledPct("Connection", test is { IsCompleted: false } ? "Testing..." : "Test the connection", 0.6f, TextAnchor.MiddleLeft, null,
             service.Program != null ? $"Checks that {service.Name} is signed in with your {service.Uses}. Uses no request." : "Sends one very short request. It counts towards your request limit.")) TestConnection(settings);
-        if (test is { IsCompleted: true })
+        if (test is not { IsCompleted: true })
+            Hint(list, service.Program != null ? $"{service.Name} was found. Test the connection to see if you are signed in." : "Test the connection to see if it works.", program);
+        else if (test.Result == null) Line(list, Worked(service), ColorLibrary.LightGreen, null);
+        else if (service.Program == null || test.Result != Programs.NotSignedIn(service)) Warn(list, test.Result);
+        else
         {
-            if (test.Result is { } problem) Warn(list, problem);
-            else Hint(list, service.Program != null ? $"{service.Name} is signed in with your {service.Uses}." : $"It works: {service.Name} answered.");
+            string command = Programs.SignInCommand(service, program);
+            Todo(list, test.Result, command + (service.Id is "claude" or "codex" ? "\n\nAn API key or cloud service set up on this computer is not used, because it would cost extra. To pay with a key, choose a service with an API key." : ""),
+                ("Copy command", () =>
+                {
+                    GUIUtility.systemCopyBuffer = command;
+                    Messages.Message("The command is copied.", MessageTypeDefOf.NeutralEvent, historical: false);
+                }));
+            Hint(list, OperatingSystem.IsWindows() ? "Press the Windows key, type \"PowerShell\", press Enter. Paste with Ctrl+V, press Enter, sign in, then test again."
+                : "Copy the command, paste it into a terminal, press Enter and sign in. Then test again.");
+            if (service.Id == "claude-key") Warn(list, $"This can switch all of your Claude Code to paid use. To use your plan, choose \"{Service.Get("claude").Label}\" above.");
         }
-        else if (service.Program != null) Hint(list, $"{service.Name} was found, but it only works if you are signed in there.", ShownPath(settings));
     }
 
     private static (Service, string, string, string, string) Tested(Settings settings) => (settings.Service, ShownPath(settings), settings.Address, settings.Key, settings.Model);
@@ -439,7 +508,7 @@ public class RimSlopMod : Mod
             else Messages.Message("That can't be a model name.", MessageTypeDefOf.RejectInput, historical: false);
             return;
         }
-        var (left, right) = (row.LeftPart(0.6f), row.RightPart(0.38f));
+        var (left, right) = Halves(row);
         string shown = installed != null && looking == label ? "Looking..." : model == "" && same != null ? same : used == "" ? "Choose" : ModelLabel(used);
         if (Widgets.ButtonText(left, shown.Truncate(left.width - 20)))
             ModelMenu(settings, label, setModel, [.. same == null ? (FloatMenuOption[])[] : [new(same, () => setModel(""))], new("Type a name...", () => typing = label)]);
@@ -460,12 +529,20 @@ public class RimSlopMod : Mod
         }
     }
 
+    private const string KeyTooltip = "Kept as plain text in this mod's settings file on your computer, and only sent to this service. Don't share that file.";
+
     // Pasted instead of typed, so the key is never on screen, for example in a stream.
     private static void ApiKey(Listing_Standard list, Settings settings)
     {
         string key = settings.Key;
-        string label = key == "" ? settings.Service.Local ? "API key (usually not needed)" : "API key" : key.Length > 12 ? $"API key: saved, ends in {key[^4..]}" : "API key: saved";
-        if (!list.ButtonTextLabeledPct(label, key == "" ? "Paste from the clipboard" : "Change", 0.6f, TextAnchor.MiddleLeft, null, "Kept as plain text in this mod's settings file on your computer, and only sent to this service. Don't share that file.")) return;
+        if (key == "" && !settings.Service.Local)
+        {
+            Todo(list, $"There is no API key for {settings.Service.Name} yet.", KeyTooltip, ("Get a key", () => Application.OpenURL(settings.Service.Page)), ("Paste", Paste));
+            Hint(list, "Create a key on that page and copy it. Then come back and click \"Paste\".");
+            return;
+        }
+        string label = key == "" ? "API key (usually not needed)" : key.Length > 12 ? $"API key: saved, ends in {key[^4..]}" : "API key: saved";
+        if (!list.ButtonTextLabeledPct(label, key == "" ? "Paste from the clipboard" : "Change", 0.6f, TextAnchor.MiddleLeft, null, KeyTooltip)) return;
         if (key == "") { Paste(); return; }
         Find.WindowStack.Add(new FloatMenu([new FloatMenuOption("Paste from the clipboard", Paste), new FloatMenuOption("Remove", () => settings.Key = "")]));
 
@@ -482,6 +559,17 @@ public class RimSlopMod : Mod
 
     // Something the player has to do first.
     private static void Warn(Listing_Standard list, string text) => Line(list, text, ColorLibrary.Yellow, null);
+
+    // The same, with one or two buttons that help.
+    private static void Todo(Listing_Standard list, string text, string tooltip, params (string label, Action click)[] buttons)
+    {
+        GUI.color = ColorLibrary.Yellow;
+        var row = Row(list, text, tooltip);
+        GUI.color = Color.white;
+        var (left, right) = Halves(row);
+        Rect[] places = buttons.Length == 1 ? [row] : [left, right];
+        for (int i = 0; i < buttons.Length; i++) if (Widgets.ButtonText(places[i], buttons[i].label)) buttons[i].click();
+    }
 
     private static void Line(Listing_Standard list, string text, Color color, string tooltip)
     {
@@ -501,6 +589,13 @@ public class RimSlopMod : Mod
         Widgets.Label(row.LeftPart(0.6f), label);
         Verse.Text.Anchor = TextAnchor.UpperLeft;
         return row.RightPart(0.4f);
+    }
+
+    // Every row with two boxes is divided the same way.
+    private static (Rect left, Rect right) Halves(Rect row)
+    {
+        float width = (row.width - 6) / 2;
+        return (row.LeftPartPixels(width), row.RightPartPixels(width));
     }
 
     private static string Field(Listing_Standard list, string label, string now, string tooltip = null) => Widgets.TextField(Row(list, label, tooltip), now);
