@@ -475,6 +475,24 @@ public partial class SelfTest(Game game) : GameComponent
             ScreenshotTaker.TakeNonSteamShot(shown ? "story-spoilers" : "story-coming");
             foreach (int _ in Frames(20)) yield return 0;
         }
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Chronicle;
+        var shownLines = (List<LogLine>)Master.Chronicle;
+        var realLines = shownLines.ToList();
+        shownLines.Clear();
+        int today = Find.TickManager.TicksGame;
+        shownLines.Add(new LogLine { tick = today - 9 * GenDate.TicksPerDay, text = "Three strangers crawled out of their pods and slept under a half-built roof. Rain put out their only fire." });
+        shownLines.Add(new LogLine { tick = today - 5 * GenDate.TicksPerDay, text = "Greta #987654321 and Osei #987654322 got married", lasting = true });
+        shownLines.Add(new LogLine { tick = today - 2 * GenDate.TicksPerDay, text = "Raiders came at dawn. The wall held, but the storehouse burned with most of the rice." });
+        shownLines.Add(new LogLine { tick = today, text = "Osei #987654322 died", lasting = true });
+        string history = MainTabWindow_Story.History(Master);
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "history.txt"), history);
+        Check(history.StartsWith(Faction.OfPlayer.Name) && !history.Contains('#') && history.IndexOf("Greta and Osei got married") is > 0 and var wedding && history.EndsWith("Osei died") && history.IndexOf("Three strangers") < wedding,
+            "the copied history has the colony's name and is in order, without the AI's numbers: " + history);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-history");
+        foreach (int _ in Frames(20)) yield return 0;
+        shownLines.Clear();
+        shownLines.AddRange(realLines);
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         Find.MainTabsRoot.EscapeCurrentTab(false);
 
@@ -1603,6 +1621,15 @@ public partial class SelfTest(Game game) : GameComponent
             ("released", true, GuestStatus.Prisoner, GenGuest.PrisonerRelease),
             ("a released slave", true, GuestStatus.Slave, GenGuest.SlaveRelease),
             ("banished", true, null, pawn => PawnBanishUtility.Banish(pawn)),
+            ("banished from a caravan, to die there", true, null, pawn =>
+            {
+                pawn.DeSpawn();
+                pawn.inventory.DestroyAll();
+                var caravan = CaravanMaker.MakeCaravan([pawn], Faction.OfPlayer, Map.Tile, true);
+                pawn.health.AddHediff(HediffDefOf.Anesthetic); // Those who can't walk mostly die at once.
+                PawnBanishUtility.Banish(pawn);
+                if (!caravan.Destroyed) caravan.Destroy();
+            }),
             ("sent away in a pod", true, GuestStatus.Prisoner, pawn => { pawn.DeSpawn(); pod.innerContainer.TryAdd(pawn); FactionGiftUtility.GiveGift([pod], Colony.Settlements[0]); }),
             ("recruited", false, GuestStatus.Prisoner, pawn => RecruitUtility.Recruit(pawn, Faction.OfPlayer)),
             ("enslaved", false, GuestStatus.Prisoner, pawn => pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave)),
@@ -1630,6 +1657,15 @@ public partial class SelfTest(Game game) : GameComponent
         TaleRecorder.RecordTale(TaleDefOf.GaveBirth, fresh[2], guest);
         Check(Births() == births + 1 && Master.Chronicle[^1].text.StartsWith(Colony.Tag(fresh[2])), "a colonist who gives birth is");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn == guest || pawn.def == dog.def).ToList()) pawn.Destroy();
+
+        // The game says nothing when somebody gives birth or dies in captivity, so the player must not read it in the history.
+        var captive = New(PawnKindDefOf.Colonist, Faction.OfPlayer);
+        captive.DeSpawn();
+        Find.WorldPawns.PassToWorld(captive);
+        string tag = Colony.Tag(captive);
+        TaleRecorder.RecordTale(TaleDefOf.GaveBirth, captive, guest);
+        captive.Kill(null);
+        Check(captive.Dead && !Master.Chronicle.Concat(Master.Log).Any(line => line.text.Contains(tag)), "a birth or death far away that the game keeps quiet about is not written down");
 
         // Allies help in a good share of serious fights, and only then.
         var help = Find.Storyteller.storytellerComps.Find(comp => comp is StorytellerComp_AlliedHelp);

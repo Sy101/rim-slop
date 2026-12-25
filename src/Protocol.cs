@@ -53,7 +53,7 @@ The plan:
 - rolls: things the game rolled by chance and is holding for you, listed under HELD. Decide each one: release (now), delay (with hours), change (with another name in "to"; for mental breaks only) or drop, with a short why. A mental break can be held for two days at most in total.
 - cancel: ids of planned events that no longer fit.
 - notes: your own open plot threads for next time, one line each, beginning with the day the thread began: who, what happened so far, what you mean to do. They replace your old notes, so repeat what still matters and drop what is finished. Keep it under 2000 characters.
-- chronicle_add: one or two sentences that condense what is listed under TO CONDENSE, or empty.
+- chronicle_add: one or two sentences that condense what is listed under TO CONDENSE, or empty. The player reads the chronicle, so tell only what they saw happen: nothing you prevented, delayed, cancelled or still plan.
 - chronicle_rewrite: only when the report says the chronicle is full: the whole chronicle again, shorter.
 - reason: one sentence on why you chose this. The player can read it.
 

@@ -87,7 +87,18 @@ public class MainTabWindow_Story : MainTabWindow
             Widgets.CheckboxLabeled(new Rect(body.x, body.y, 150, 26), "Show spoilers", ref spoilers);
             body.yMin += 34;
         }
-        if (page == Page.Talk)
+        else if (page == Page.Chronicle && master.Chronicle.Count > 0)
+        {
+            var copy = new Rect(body.xMax - 125, body.y, 125, 28);
+            TooltipHandler.TipRegion(copy, "Copy this page as text, from the first day on, to keep or share it.");
+            if (Widgets.ButtonText(copy, "Copy history"))
+            {
+                GUIUtility.systemCopyBuffer = History(master);
+                Messages.Message("The colony history is on your clipboard.", MessageTypeDefOf.NeutralEvent, historical: false);
+            }
+            body.yMin += 34;
+        }
+        else if (page == Page.Talk)
         {
             WriteMessage(new Rect(body.x, body.y, body.width, 30), master);
             body.yMin += 40;
@@ -102,6 +113,10 @@ public class MainTabWindow_Story : MainTabWindow
                 + (master.Workshop.Drafts.Count > 0 ? $" A custom event is {master.Workshop.Status}." : ""),
         });
     }
+
+    // The same as the page shows, but the oldest first, so that it reads as a story.
+    internal static string History(GameMaster master) =>
+        $"{Faction.OfPlayer.Name}: colony history\n\n" + string.Join("\n", master.Chronicle.Select(line => $"{When(line.tick)}: {Text.ForPlayer(line.text)}"));
 
     private void WriteMessage(Rect row, GameMaster master)
     {
