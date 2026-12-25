@@ -7,6 +7,9 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <DebugType>embedded</DebugType>
+    <!-- Nobody has to know in which folder this was built. Source Link would name it too. The doubled signs are for folders with = or , in their name. -->
+    <PathMap>$(MSBuildProjectDirectory.Replace('=', '==').Replace(',', ',,'))=src</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>

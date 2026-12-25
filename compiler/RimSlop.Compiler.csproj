@@ -8,6 +8,9 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>embedded</DebugType>
+    <!-- Nobody has to know in which folder this was built. Source Link would name it too. The doubled signs are for folders with = or , in their name. -->
+    <PathMap>$(MSBuildProjectDirectory.Replace('=', '==').Replace(',', ',,'))=compiler</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
