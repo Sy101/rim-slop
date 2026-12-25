@@ -55,6 +55,7 @@ public sealed class Conversation
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.Model, effort = Settings.Current.effort;
     private readonly TimeSpan timeout = Settings.Current.Timeout;
     private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
+    private readonly string rules;
 
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
@@ -63,7 +64,7 @@ public sealed class Conversation
 
     public Conversation(GameMaster master, Scan scan, Map map)
     {
-        (this.master, this.scan, this.map) = (master, scan, map);
+        (this.master, this.scan, this.map, rules) = (master, scan, map, Protocol.RulesFor(master.Personality, custom));
         message.Append(Briefing.Write(master, scan, map, out condensedUntil));
         Send();
     }
@@ -102,8 +103,8 @@ public sealed class Conversation
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
         waiting = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token)
-            : WebAi.Ask(service.Name, address, key, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
+            ? Programs.Ask(service, program, model, effort, rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token)
+            : WebAi.Ask(service.Name, address, key, model, effort, rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)

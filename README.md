@@ -46,7 +46,7 @@ Using a plan starts that company's own program on your computer. Check that your
 
 ### Play
 
-1. Pick **Rim Slop** as the storyteller, for a new colony or on the storyteller screen of a running game.
+1. Pick [one of the six AI storytellers](#storytellers), for a new colony or on the storyteller screen of a running game.
 2. On the same screen, pick the **difficulty** and a **backup storyteller** ([below](#difficulty-and-backup-storyteller)). You can change both at any time.
 3. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
 4. Some letters let you choose. The price is on the choice, and the last choice is always free.
@@ -54,9 +54,24 @@ Using a plan starts that company's own program on your computer. Check that your
 
 If the AI can't be reached or you hit your request limit, your backup storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself, and tries at once when you close the mod's settings.
 
+### Storytellers
+
+It is always the AI you chose in the settings, but with a different personality:
+
+| Storyteller | What they want | What to expect |
+|---|---|---|
+| Rim Slop | A fair story | Balanced. Or write a **personality of your own**: click **Personality** on the storyteller screen |
+| Martha Mercy | You to feel at home | Guests, gifts and small worries. Few and weak big threats, and help when things go wrong |
+| Selma Saga | A tale worth telling | Few events, linked into threads that build up to a climax. Old enemies come back |
+| Jasper Jest | To laugh | Gifts with a catch, odd things at odd times, luck as absurd as the disasters |
+| Viktor Valor | A worthy opponent | Many fights, most of them announced, and rewards for winning. No plagues, and he never strikes those who are down |
+| Drusilla Dread | You to suffer | One misery on top of the other, aimed at what your colonists love, and big threats as often as allowed |
+
+You can switch at any time. The new one plans within a few hours of the game, and decides then what stays of the old story. A personality changes how the AI plays, but not the limits below, so on the game's own difficulties even Drusilla can't send a raid every day.
+
 ### Difficulty and backup storyteller
 
-These two decide how hard and how often threats come. The AI knows both and stays near them, but may deviate for the story.
+These two decide how hard and how often threats come. The AI knows both. How far it leans away from what is normal depends on the storyteller, and on the story.
 
 - **Difficulty** is the game's own. It sets how strong a normal threat is, and how many days the AI must leave between two big ones. Your own custom difficulty works too: its threat scale counts.
 - **Backup storyteller** is any other storyteller, also from mods. It stands in when the AI is away, and its rhythm is the AI's reference. It is saved with the colony, and your last choice is the default for the next one. The mod reads three limits from it that the AI can't break:
@@ -159,6 +174,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 |---|---|
 | `GameMaster.cs` | When to plan, what is due, held rolls, memory, past threats, the backup storyteller. Most of what is saved |
 | `Rhythm.cs` | Reads from a storyteller how often and how strong its threats come: the reference for the AI |
+| `Personality.cs`, and `Storyteller.xml` in `mod/Defs/` | The storytellers' personalities, and the window for your own |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
 | `Briefing.cs` | Writes the report and answers lookups |
 | `Defences.cs`, `Fights.cs` | How strong the colony is, and a record of each fight |
@@ -191,6 +207,12 @@ Mostly, you do nothing. The AI picks from what is loaded:
 
 Any other event with a base chance of 0 is left out, because its mod normally starts it.
 
+### Add a storyteller
+
+A personality is plain text in a `StorytellerDef`, so a mod needs no code for it. Copy one from [`Storyteller.xml`](mod/Defs/Storyteller.xml), with `ParentName="RimSlopStoryteller"`, make your mod load after Rim Slop, and change the `defName`, the name, the description, the two portraits and the text, which may have up to 1,500 characters. Say what the storyteller sends, how it leans on threats, what it does with a struggling and a thriving colony, and how it sounds.
+
+### Add building blocks
+
 There is no API for adding building blocks from another mod. Add them here, as below.
 
 ### Build
@@ -212,7 +234,7 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 | `./test.ps1 -Custom` | About two minutes: a custom event from idea to event, with a real rehearsal |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
 | `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
-| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
+| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `RIMSLOP_PERSONALITY` to a name such as `RimSlop_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 
 If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout, so move a copied `RimSlop` folder away first.
 

@@ -79,8 +79,11 @@ public partial class SelfTest
         Master.Backup = Named("Phoebe");
         AccessTools.Field(typeof(GameMaster), "threatsInAll").SetValue(Master, 0);
         Master.RecordThreat("RaidEnemy", PastThreat.ByAi, Map);
+        Master.OwnPersonality = "You are <b>Bo</b>.\n- Voice: \"dry\" {0}";
         GameDataSaveLoader.SaveGame("rimslop-backup");
         Master.Backup = Named("Randy");
+        Master.OwnPersonality = Protocol.Balanced;
+        Check(Master.OwnPersonality == "" && Master.Personality == Protocol.Balanced, "the balanced personality doesn't count as one of the player's own");
         var restarted = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
         Check(restarted.backup == "Randy", "the last choice is remembered");
         var ours = Master;
@@ -97,11 +100,12 @@ public partial class SelfTest
         }
         foreach (int _ in Load("rimslop-backup")) yield return 0;
         Check(Master.Backup.defName == "Phoebe" && Master.Threats is [{ what: "RaidEnemy", by: "you", place: "home" }] && Master.ThreatsInAll == 1, $"the colony keeps its own backup storyteller and its threats: {Master.Backup.defName}, {Master.Threats.Count}");
+        Check(Master.Personality.ReplaceLineEndings("\n") == "You are Bo.\n- Voice: \"dry\" (0)", "and the personality the player wrote: " + Master.Personality);
 
         // A save and settings from before all this.
         string save = GenFilePaths.FilePathForSavedGame("rimslop-backup"), text = File.ReadAllText(save);
         Check(text.Contains("<backup>Phoebe</backup>"), "the save holds the choice");
-        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
+        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
         string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*RimSlop*.xml").Single(), own = File.ReadAllText(file);
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
         var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
@@ -110,6 +114,7 @@ public partial class SelfTest
         Find.StoryWatcher.statsRecord.numThreatBigs = 7;
         foreach (int _ in Load("rimslop-backup")) yield return 0;
         Check(Master.Backup.defName == "Randy" && Master.Threats.Count == 0 && Master.ThreatsInAll == Find.StoryWatcher.statsRecord.numThreatBigs, $"an old save takes over the value of the settings, and the game's own count: {Master.Backup.defName}, {Master.ThreatsInAll}");
+        Check(Master.Personality == Protocol.Balanced, "and an old colony stays with the balanced personality");
 
         // An ambush on a caravan keeps the next big threat away from the colony, though the game itself forgets it.
         (plans, past) = ((List<Planned>)Master.Plans, (List<PastThreat>)Master.Threats);
@@ -172,7 +177,7 @@ public partial class SelfTest
 
         // The game's storyteller screen.
         Check(Harmony.GetPatchInfo(AccessTools.Method(typeof(StorytellerUI), nameof(StorytellerUI.DrawStorytellerSelectionInterface)))?.Transpilers.Count == 1, "the storyteller screen has the choice");
-        Check(StorytellerScreen.Options.Select(def => def.defName).Take(3).SequenceEqual(["Cassandra", "Phoebe", "Randy"]) && !StorytellerScreen.Options.Any(def => def == Catalog.Ours || def.defName == "Tutor"), "it offers every visible storyteller but ours: " + string.Join(", ", StorytellerScreen.Options.Select(def => def.label)));
+        Check(StorytellerScreen.Options.Select(def => def.defName).Take(3).SequenceEqual(["Cassandra", "Phoebe", "Randy"]) && !StorytellerScreen.Options.Any(def => Catalog.IsOurs(def) || def.defName == "Tutor"), "it offers every visible storyteller but ours: " + string.Join(", ", StorytellerScreen.Options.Select(def => def.label)));
         var (difficulty, values) = (Find.Storyteller.difficultyDef, Find.Storyteller.difficulty);
         foreach (string shot in (string[])["storyteller", "storyteller-custom", "storyteller-cassandra"])
         {
@@ -184,8 +189,40 @@ public partial class SelfTest
             foreach (int _ in Frames(20)) yield return 0;
             Find.WindowStack.TryRemove(typeof(Page_SelectStorytellerInGame), false);
         }
-        (Find.Storyteller.def, Find.Storyteller.difficultyDef, Find.Storyteller.difficulty) = (Catalog.Ours, difficulty, values);
+        (Find.Storyteller.difficultyDef, Find.Storyteller.difficulty) = (difficulty, values);
+
+        // The storytellers with a personality of their own.
+        var all = DefDatabase<StorytellerDef>.AllDefs.Where(Catalog.IsOurs).OrderBy(def => def.listOrder).ToList();
+        Check(all.Count == 6 && all[0] == Catalog.Ours && all.All(def => def.comps.Count == Catalog.Ours.comps.Count), "six storytellers are ours, with the same parts: " + string.Join(", ", all.Select(def => def.label)));
         Set.aiOn = true;
+        Find.Storyteller.def = Catalog.Ours;
+        foreach (int _ in PlanRound()) yield return 0;
+        Find.Storyteller.def = all[1];
+        int later = Master.NextPlanTick;
+        foreach (int _ in Ticks(250)) yield return 0;
+        Check(Master.NextPlanTick < later && Master.NextPlanTick <= Find.TickManager.TicksGame + GenDate.TicksPerDay / 4, $"a new storyteller of ours plans soon: {later} to {Master.NextPlanTick}");
+        foreach (var def in all)
+        {
+            Find.Storyteller.def = def;
+            Find.Storyteller.Notify_DefChanged();
+            int asked = Asked;
+            foreach (int _ in PlanRound()) yield return 0;
+            string told = File.ReadAllText(Directory.GetFiles(Fake, "args-*.txt").Order().Last()).ReplaceLineEndings("\n"), who = Master.Personality.ReplaceLineEndings("\n");
+            Check(Master.Active && Master.AiInCharge && Asked == asked + 1 && told.Contains(who) && (def == Catalog.Ours) == (who == Protocol.Balanced.ReplaceLineEndings("\n")), $"the AI plays {def.label}: {who.Split('\n')[0]} {Master.Problem}");
+            Find.WindowStack.Add(new Page_SelectStorytellerInGame());
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot("personality-" + def.defName);
+            foreach (int _ in Frames(10)) yield return 0;
+            Find.WindowStack.TryRemove(typeof(Page_SelectStorytellerInGame), false);
+        }
+        Find.Storyteller.def = Catalog.Ours;
+        Find.Storyteller.Notify_DefChanged();
+        foreach (int _ in PlanRound()) yield return 0; // So that nothing is planned because of the switch in the tests after this.
+        Find.WindowStack.Add(new Dialog_Personality(Master));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("personality-own");
+        foreach (int _ in Frames(10)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_Personality), false);
     }
 }
 #endif
