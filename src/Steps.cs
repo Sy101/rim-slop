@@ -697,7 +697,7 @@ public static partial class Steps
             ? PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_FreeColonists.ToList() : [Someone(step, pawn => pawn.IsColonist)];
         pawns.RemoveAll(pawn => pawn?.needs?.mood == null);
         string whose = Json.Str(step, "who") == "all" ? $"all {pawns.Count} colonists" : pawns.Count > 0 ? Colony.Tag(pawns[0]) : "nobody, because they are gone";
-        scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}", told: true);
+        scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}", told: pawns.Count > 0);
         foreach (var pawn in pawns)
         {
             var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));

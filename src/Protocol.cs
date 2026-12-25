@@ -231,7 +231,8 @@ Only the voice of this counts here. You decide nothing in this chapter, you tell
 - Go on from what came before and from the last chapter, but don't tell them again.
 - Don't hint at what comes next as if you knew it. End on the last thing that happened.
 - Simple, concrete words. No list, no summary, no moral at the end.
-- About 500 words, and fewer if little happened. Plain paragraphs without markdown. The title is short, without a number.
+- About 500 words, and fewer if little happened. Plain paragraphs without markdown. The title has at most six words and no number.
+- Write the title and the text in natural sentences of the language that YOUR TURN names, whatever language the rest is in. Names of people stay as they are.
 """;
 
     public const string ChapterSchema = """

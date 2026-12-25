@@ -25,7 +25,7 @@ public sealed class ChapterWriter
     // Why there can be no chapter now, or null.
     public static string WhyNot(GameMaster master) =>
         !Settings.Current.aiOn ? "The AI is off." : Settings.Current.AtLimit ? GameMaster.LimitText
-        : !(master.Log.LastOrDefault(line => line.told)?.tick > Since(master)) ? "Nothing has happened since the last chapter." : null;
+        : !(master.Log.LastOrDefault(line => line.told)?.tick > Since(master)) ? "There is nothing new to tell yet." : null;
 
     private static int Since(GameMaster master) => master.Chapters.Count > 0 ? master.Chapters[^1].tick : -1;
 
@@ -52,7 +52,7 @@ public sealed class ChapterWriter
         var reply = asking.Result; // Ask never throws.
         if (reply.Unsent) Settings.Current.ReturnCall();
         if (reply.Answer == null) { Problem = reply.Error; return true; }
-        string title = Text.ForPlayer(Text.Clean(Json.Str(reply.Answer, "title"), 80)), text = Text.ForPlayer(Text.Clean(Json.Str(reply.Answer, "text"), 12_000, lines: true));
+        string title = Text.ForPlayer(Text.Clean(Json.Str(reply.Answer, "title"), 60)), text = Text.ForPlayer(Text.Clean(Json.Str(reply.Answer, "text"), 12_000, lines: true));
         if (title == "" || text == "") Problem = "The AI's answer had no chapter in it.";
         else Result = new LogLine { tick = tick, text = title + "\n" + text };
         return true;
@@ -68,7 +68,7 @@ public sealed class ChapterWriter
         var here = Colony.People();
         var guests = Colony.Guests();
         // The game still knows those who left, but what became of them may be news to the player.
-        var gone = lines.SelectMany(line => Regex.Matches(line.text, @"#\d+\b").Select(match => match.Value)).Distinct().SelectMany(Colony.Anyone).Except(here).Except(guests);
+        var gone = lines.SelectMany(line => Regex.Matches(line.text, @"#\d+").Select(match => match.Value)).Distinct().SelectMany(Colony.Anyone).Except(here).Except(guests);
         var who = here.Select(pawn => (pawn, what: pawn.IsPrisoner ? "prisoner" : pawn.IsSlave ? "slave" : "colonist"))
             .Concat(guests.Select(pawn => (pawn, what: "guest"))).Concat(gone.Select(pawn => (pawn, what: "no longer here")))
             .Select(entry => $"{Text.Clean(entry.pawn.LabelShort, 30)}: {entry.pawn.gender.GetLabel()}, {entry.what}");
@@ -77,7 +77,7 @@ public sealed class ChapterWriter
             + $"The colony: {Text.Clean(Faction.OfPlayer.Name, 40)}\n\n--- WHO IS WHO (today) ---\n{string.Join("\n", who)}"
             + (before.Count == 0 ? "" : $"\n\n--- WHAT CAME BEFORE (only so that you know it) ---\n{Told(before)}")
             + (master.Chapters.Count == 0 ? "" : $"\n\n--- THE LAST CHAPTER (already told) ---\n{master.Chapters[^1].text}")
-            + $"\n\n--- THE RECORD (tell this) ---\n{record}\n\n=== YOUR TURN ===\nWrite the chapter.";
+            + $"\n\n--- THE RECORD (tell this) ---\n{record}\n\n=== YOUR TURN ===\nWrite the chapter. {Briefing.Language}";
 
         static string Told(List<LogLine> lines) => string.Join("\n", lines.Select(line => $"{Briefing.Day(line.tick)}: {Text.ForPlayer(line.text)}"));
     }

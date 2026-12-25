@@ -93,7 +93,7 @@ public static class Recorder
             {
                 string label = let.Label.Resolve();
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
-                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: true);
+                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack); // The game drops the others.
             });
         }
     }
