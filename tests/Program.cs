@@ -155,7 +155,7 @@ static async Task<int> Checks()
     Check(personalities.Count == 5 && personalities.Values.All(text => text.Length is > 300 and <= 1500 && Protocol.RulesFor(text) is var rules && rules.Contains(text) && !rules.Contains("[PERSONALITY]")),
         "five storytellers have a personality, and it is in the rules");
     string whole = Protocol.WithAnswer(EventProtocol.WithCustom(Protocol.Schema));
-    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(whole)["properties"] is JsonObject parts && parts["answer"] != null && parts["custom"] != null && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + Protocol.AnswerRulesFor(true, true) + whole).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
+    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(Protocol.ChapterSchema) is JsonObject && Protocol.ChapterRules.Contains("[PERSONALITY]") && JsonNode.Parse(whole)["properties"] is JsonObject parts && parts["answer"] != null && parts["custom"] != null && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + Protocol.AnswerRulesFor(true, true) + whole).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
     string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
     if (Directory.Exists(folder)) Directory.Delete(folder, true);

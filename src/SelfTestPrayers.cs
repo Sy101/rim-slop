@@ -187,12 +187,13 @@ public partial class SelfTest
         {
             prayers.Say(new Plea { way = Way.Prayer, who = "Somebody", tone = "begs for help", words = "A prayer in between." });
             prayers.Say(new Plea { way = Way.Direct, words = "And a chat." });
-            Say(Answer("[]", ",\"answer\":{\"text\":\"Only to you.\"}"));
+            Say(Answer("[]", ",\"answer\":{\"text\":\"Only to you.\",\"choices\":[{\"label\":\"Yes\",\"steps\":[],\"if_not\":\"\"},{\"label\":\"No\",\"steps\":[],\"if_not\":\"\"}]}"));
             foreach (int _ in PlanRound()) yield return 0;
             Check(LastReport.Contains("And a chat.") && !LastReport.Contains("«A prayer in between.»") && prayers.Waiting is [{ words: "A prayer in between." }], "a chat and a prayer never share an answer");
             Say(Answer("[]", ",\"answer\":{\"text\":\"Now to them.\"}"));
             foreach (int _ in PlanRound()) yield return 0;
             Check(prayers.Waiting.Count == 0 && prayers.All.Last(plea => !plea.Direct).answer == "Now to them.", "and the prayer is answered after it");
+            Check(Master.Log.Any(line => line.told && line.text.Contains(" turned to you (prayer) and ")) && Master.Log.Any(line => line.told && line.text == "You answered: Now to them.") && Master.Log.Any(line => line.text.Contains("Only to you.")) && !Master.Log.Any(line => line.told && line.text.Contains("Only to you.")), "a chapter can tell of a prayer and its answer, but not of a chat, even one with a deal");
 
             NextDay();
             foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);

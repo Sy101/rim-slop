@@ -264,7 +264,7 @@ public class Workshop : AddOn
 
     public void Answer(int id, string title, string option)
     {
-        Master.Record($"The player answered \"{title}\" with: {(option == "" ? "no answer" : option)}");
+        Master.Record($"The player answered \"{title}\" with: {(option == "" ? "no answer" : option)}", told: true);
         if (running.Find(run => run.id == id) is { Map: not null } run) Call(run, story => story.Answered(option));
         Master.PlanSoon();
     }

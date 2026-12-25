@@ -77,6 +77,7 @@ public class LogLine : IExposable
     public string text = "";
     public bool lasting; // Written by the mod itself: deaths, births, marriages. The AI can't remove these.
     public bool problem; // Why there was no plan. Shown quieter than the story.
+    public bool told; // The player saw it happen. Everything else in the log is only for the AI.
 
     public void ExposeData()
     {
@@ -84,6 +85,7 @@ public class LogLine : IExposable
         Scribe_Values.Look(ref text, "text", "");
         Scribe_Values.Look(ref lasting, "lasting");
         Scribe_Values.Look(ref problem, "problem");
+        Scribe_Values.Look(ref told, "told");
     }
 }
 
@@ -106,6 +108,7 @@ public class GameMaster : GameComponent
     private List<SkyPlan> sky = [];
     private List<LogLine> log = [];
     private List<LogLine> chronicle = [];
+    private List<LogLine> chapters = []; // Written when the player asked for them.
     private List<LogLine> decisions = []; // What the AI and the mod did, for the player to read.
     private Dictionary<int, int> breakHeldSince = [];
     private string notes = "";
@@ -115,6 +118,7 @@ public class GameMaster : GameComponent
     private int lastPlanTick = -GenDate.TicksPerDay;
     private int coveredUntil;
     private int condensedUntil;
+    private int markedFrom; // The log lines before this tick are from a version that didn't mark what the player saw.
     private int failures;
     private readonly AddOn addOn = AddOn.Make();
     private Fights fights = new();
@@ -128,6 +132,7 @@ public class GameMaster : GameComponent
 
     private Scan scan;
     private Conversation talk;
+    private ChapterWriter writer;
     private StandIn standIn;
     private Rhythm rhythm;
     private StorytellerDef teller; // Who told the story last.
@@ -142,6 +147,7 @@ public class GameMaster : GameComponent
     {
         this.game = game;
         instance?.talk?.Cancel();
+        instance?.writer?.Cancel();
         instance?.addOn.Stop();
         instance = this;
     }
@@ -202,6 +208,8 @@ public class GameMaster : GameComponent
     public IReadOnlyList<HeldRoll> Held => held;
     public IReadOnlyList<LogLine> Log => log;
     public IReadOnlyList<LogLine> Chronicle => chronicle;
+    public IReadOnlyList<LogLine> Chapters => chapters;
+    public bool WritesChapter => writer != null;
     public IReadOnlyList<LogLine> Decisions => decisions;
     public List<SkyPlan> Sky => sky;
     public AddOn AddOn => addOn;
@@ -209,6 +217,7 @@ public class GameMaster : GameComponent
     public Prayers Prayers => prayers;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
+    public int MarkedFrom => markedFrom;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
 
     // ---- Clock ----
@@ -255,7 +264,8 @@ public class GameMaster : GameComponent
     {
         if (Active) addOn.Update();
         else addOn.Stop();
-        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; readyToPlan = clicked = false; return; }
+        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; writer?.Cancel(); writer = null; scan = null; readyToPlan = clicked = false; return; }
+        if (writer?.Poll() == true) ChapterDone();
         if (talk == null || !talk.Poll()) return;
         var done = talk;
         talk = null;
@@ -349,6 +359,23 @@ public class GameMaster : GameComponent
         nextPlanTick = Now + (limit ? GenDate.TicksPerHour : unsent ? 4 * GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
         // Until the player does something, these come back every few hours of the game, and would push everything else out of the list.
         if (!known) Decide(limit ? why : "No new plan. " + why, problem: true);
+    }
+
+    // ---- Chapters ----
+
+    // By the player's click, which counts for its one request.
+    public void WriteChapter()
+    {
+        if (writer == null && ChapterWriter.WhyNot(this) == null) writer = new ChapterWriter(this);
+    }
+
+    private void ChapterDone()
+    {
+        var done = writer;
+        writer = null;
+        if (done.Result == null) { Messages.Message("No chapter was written. " + done.Problem, MessageTypeDefOf.NegativeEvent, historical: false); return; }
+        chapters.Add(done.Result);
+        Messages.Message($"A new chapter is ready: \"{ChapterWriter.TitleOf(done.Result)}\". Read it in the Story tab, under Colony history.", MessageTypeDefOf.PositiveEvent, historical: false);
     }
 
     // ---- Plans ----
@@ -465,7 +492,7 @@ public class GameMaster : GameComponent
     // The player picked something in one of our letters, or let it time out.
     public void Answered(string title, string choice, JsonArray steps, int mapId = -1)
     {
-        Record($"The player answered \"{title}\" with: {choice}");
+        Record($"The player answered \"{title}\" with: {choice}", told: true);
         if (steps is { Count: > 0 }) Schedule(title, steps, Now, mapId: mapId).promised = true;
         PlanSoon();
     }
@@ -553,15 +580,16 @@ public class GameMaster : GameComponent
 
     // ---- Memory ----
 
-    public void Record(string text)
+    // "told" only for what the player saw too, because a chapter tells it.
+    public void Record(string text, bool told = false)
     {
-        log.Add(new LogLine { tick = Now, text = Text.Clean(text, 260) });
+        log.Add(new LogLine { tick = Now, text = Text.Clean(text, 260), told = told });
         if (log.Count > MaxLogLines) log.RemoveRange(0, log.Count - MaxLogLines);
     }
 
     public void Milestone(string text)
     {
-        Record(text);
+        Record(text, told: true);
         chronicle.Add(new LogLine { tick = Now, text = Text.Clean(text, 120), lasting = true });
     }
 
@@ -658,6 +686,7 @@ public class GameMaster : GameComponent
         Scribe_Collections.Look(ref sky, "sky", LookMode.Deep);
         Scribe_Collections.Look(ref log, "log", LookMode.Deep);
         Scribe_Collections.Look(ref chronicle, "chronicle", LookMode.Deep);
+        Scribe_Collections.Look(ref chapters, "chapters", LookMode.Deep);
         Scribe_Collections.Look(ref decisions, "decisions", LookMode.Deep);
         Scribe_Collections.Look(ref breakHeldSince, "breakHeldSince", LookMode.Value, LookMode.Value);
         Scribe_Values.Look(ref notes, "notes", "");
@@ -667,6 +696,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref lastPlanTick, "lastPlanTick", -GenDate.TicksPerDay);
         Scribe_Values.Look(ref coveredUntil, "coveredUntil");
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
+        Scribe_Values.Look(ref markedFrom, "markedFrom", -1);
         Scribe_Values.Look(ref failures, "failures");
         addOn.ExposeData();
         Scribe_Deep.Look(ref fights, "fights");
@@ -678,11 +708,13 @@ public class GameMaster : GameComponent
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
         Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
+        if (markedFrom < 0) markedFrom = Now;
         plans = Whole(plans);
         held = Whole(held);
         sky = Whole(sky);
         log = Whole(log);
         chronicle = Whole(chronicle);
+        chapters = Whole(chapters);
         decisions = Whole(decisions);
         threats = Whole(threats);
         breakHeldSince ??= [];

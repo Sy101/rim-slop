@@ -580,7 +580,7 @@ public static partial class Steps
         }
         var spot = DropCellFinder.TradeDropSpot(scene.Map);
         DropPodUtility.DropThingsNear(spot, scene.Map, things, forbid: false);
-        scene.Master.Record($"{things.Sum(thing => thing.stackCount)} {def.label} fell from the sky for the colony");
+        scene.Master.Record($"{things.Sum(thing => thing.stackCount)} {def.label} fell from the sky for the colony", told: true);
         Messages.Message($"{def.LabelCap} x{Json.Num(step, "amount"):0} arrived in drop pods.", new TargetInfo(spot, scene.Map), MessageTypeDefOf.PositiveEvent);
         return Outcome.Done;
     }
@@ -604,7 +604,7 @@ public static partial class Steps
             left -= take;
             thing.SplitOff(take).Destroy();
         }
-        scene.Master.Record($"The colony paid {(int)(Json.Num(step, "amount") ?? 1) - Math.Max(0, left)} {def.label}");
+        scene.Master.Record($"The colony paid {(int)(Json.Num(step, "amount") ?? 1) - Math.Max(0, left)} {def.label}", told: true);
         return Outcome.Done;
     }
 
@@ -680,7 +680,7 @@ public static partial class Steps
         var faction = Colony.Faction(Json.Str(step, "name"));
         int before = faction?.PlayerGoodwill ?? 0;
         if (faction?.TryAffectGoodwillWith(Faction.OfPlayer, (int)(Json.Num(step, "amount") ?? 0)) != true) return scene.Fail("the goodwill change was not possible");
-        scene.Master.Record($"Goodwill of {Text.Clean(faction.Name, 40)} went from {before} to {faction.PlayerGoodwill}");
+        scene.Master.Record($"Goodwill of {Text.Clean(faction.Name, 40)} went from {before} to {faction.PlayerGoodwill}", told: true);
         return Outcome.Done;
     }
 
@@ -700,7 +700,7 @@ public static partial class Steps
             ? PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_FreeColonists.ToList() : [Someone(step, pawn => pawn.IsColonist)];
         pawns.RemoveAll(pawn => pawn?.needs?.mood == null);
         string whose = Json.Str(step, "who") == "all" ? $"all {pawns.Count} colonists" : pawns.Count > 0 ? Colony.Tag(pawns[0]) : "nobody, because they are gone";
-        scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}");
+        scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}", told: pawns.Count > 0);
         foreach (var pawn in pawns)
         {
             var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
@@ -814,7 +814,7 @@ public static partial class Steps
         if (!first.Awake() || !second.Awake() || first.InMentalState || second.InMentalState) return Outcome.Later;
         if (!first.interactions.SocialFightPossible(second)) return scene.Fail("the two could not fight");
         first.interactions.StartSocialFight(second);
-        scene.Master.Record($"{Colony.Tag(first)} and {Colony.Tag(second)} came to blows");
+        scene.Master.Record($"{Colony.Tag(first)} and {Colony.Tag(second)} came to blows", told: true);
         return Outcome.Done;
     }
 
@@ -826,7 +826,7 @@ public static partial class Steps
             .Where(comp => comp is { BrokenDown: false } && (wanted == "" || comp.parent.ThingID == wanted)).RandomElementWithFallback();
         if (machine == null) return scene.Fail("no machine was able to break down");
         machine.DoBreakdown();
-        scene.Master.Record($"The {Text.Clean(machine.parent.def.label, 40)} broke down");
+        scene.Master.Record($"The {Text.Clean(machine.parent.def.label, 40)} broke down", told: true);
         return Outcome.Done;
     }
 }

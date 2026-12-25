@@ -55,7 +55,7 @@ Using a plan starts that company's own program on your computer. The mod never r
 3. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
 4. Some letters let you choose. The price is on the choice, and the last choice is always free.
 5. Your people can turn to the storyteller ([below](#prayers-and-rituals)).
-6. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
+6. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Copy history** copies the history as text, to keep or share. **Write a chapter** lets your storyteller tell what happened since the last one, in about 500 words and only from what you saw yourself. After a very long time that is only the latest part. That sends one request. **Plan now** asks for a new plan.
 
 If the AI can't be reached or you hit your request limit, your backup storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself, and tries at once when you close the mod's settings.
 
@@ -120,13 +120,13 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Which model does what (advanced) | all as planning | A model and a reasoning level for each job: planning and correcting a plan. You can type any other model name |
 | Custom events (advanced) | off | Only there with the add-on ([below](#custom-events-experimental-add-on)) |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
-| Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. If you don't, your backup storyteller takes over once the last plan has run out |
+| Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. A chapter needs no second click. If you don't, your backup storyteller takes over once the last plan has run out |
 
 ### What an API key costs
 
 If you pay with a key, the settings and the **Story** tab show the tokens used so far and what they cost, for example "310,000 tokens so far, about $1.23 (estimate)". Point at it for the details and the day the count began.
 
-- It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
+- It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events, chapters and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
 - It is worked out from the tokens in each answer. Claude Code and OpenRouter report the amount themselves. For OpenAI, Google Gemini, Qwen, Mistral and DeepSeek the mod uses the prices on their websites on 25 December 2026.
 - For a model without a known price you see the tokens, but no amount.
 - Requests that ended without an answer are missing, and discounts, free quotas, fees and taxes are not counted. Only your bill is exact.
@@ -226,6 +226,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Personality.cs`, and `Storyteller.xml` in `mod/Defs/` | The storytellers' personalities, and the window for your own |
 | `Portrait.cs` | Your own picture for that storyteller |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
+| `Chapter.cs` | One chapter about the colony, when the player asks for it |
 | `Briefing.cs` | Writes the report and answers lookups |
 | `Defences.cs`, `Fights.cs` | How strong the colony is, and a record of each fight |
 | `Character.cs` | One line about everybody for the report, and the whole file of one person for a lookup |

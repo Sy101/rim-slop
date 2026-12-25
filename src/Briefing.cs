@@ -33,7 +33,8 @@ public static class Briefing
         Part(text, master.ChronicleFull ? "CHRONICLE (full: please send chronicle_rewrite, under 1500 characters)" : "CHRONICLE", master.Chronicle.Select(line => $"{Day(line.tick)}: {line.text}"), 6000, newest: true);
         int recentFrom = Find.TickManager.TicksGame - settings.recentDays * GenDate.TicksPerDay;
         int from = master.CondensedUntil;
-        var old = master.Log.Where(line => line.tick >= from && line.tick < recentFrom).ToList();
+        // The player reads the chronicle, so only what they saw goes in. In a colony from before lines were marked, the old ones all count.
+        var old = master.Log.Where(line => line.tick >= from && line.tick < recentFrom && (line.told || line.tick < master.MarkedFrom)).ToList();
         condensedUntil = old.Count > 0 ? recentFrom : from;
         if (old.Count > 0)
         {
