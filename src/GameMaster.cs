@@ -382,7 +382,7 @@ public class GameMaster : GameComponent
         foreach (var pawn in goneMeanwhile) Forget(pawn);
         if (planAgainSoon) PlanSoon();
 
-        if (plan.Notes != "" || !plan.Heard.Any(plea => plea.Direct)) notes = plan.Notes; // A chat must not wipe them.
+        if (plan.Notes != "" || plan.Heard.Count == 0) notes = plan.Notes; // A plan that is hardly more than an answer must not wipe them.
         if (plan.ChronicleRewrite != "" && ChronicleFull)
         {
             chronicle.RemoveAll(line => !line.lasting);

@@ -208,6 +208,8 @@ public partial class SelfTest
         }
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Shot("prayer-talk")) yield return 0;
+        Find.WindowStack.WindowOfType<MainTabWindow_Story>().OnAcceptKeyPressed();
+        Check(Find.WindowStack.IsOpen<MainTabWindow_Story>(), "Enter leaves the Story tab open, because it sends the message");
         Find.MainTabsRoot.EscapeCurrentTab(false);
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         RimSlopMod.Instance.page = RimSlopMod.Page.Story;

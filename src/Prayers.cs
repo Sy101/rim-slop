@@ -65,7 +65,7 @@ public class Prayers : IExposable
     {
         if (GameMaster.Current?.AiInCharge != true) return $"{Name} is far away right now.";
         if (all.Any(plea => plea.waiting && !plea.Direct)) return $"{Name} has not answered the last prayer yet.";
-        if (!ritual && Find.CurrentMap?.mapPawns.FreeColonistsSpawned.FirstOrDefault(pawn => pawn.jobs?.curDriver is JobDriver_Pray) is { } busy) return $"{busy.LabelShortCap} is praying already.";
+        if (!ritual && PawnsFinder.AllMaps_FreeColonistsSpawned.FirstOrDefault(pawn => pawn.jobs?.curDriver is JobDriver_Pray) is { } busy) return $"{busy.LabelShortCap} is praying already.";
         int next = all.Where(plea => !plea.Direct).Select(plea => plea.tick).DefaultIfEmpty(-GenDate.TicksPerDay).Max() + GenDate.TicksPerDay - Find.TickManager.TicksGame;
         return ritual || next <= 0 ? null : $"{Name} listens once a day. Again in {next.ToStringTicksToPeriod()}.";
     }
@@ -296,7 +296,7 @@ public class Dialog_Plea : Window
     public Dialog_Plea(Pawn pawn, Letter_Listening listening = null)
     {
         (this.pawn, this.listening) = (pawn, listening);
-        (forcePause, absorbInputAroundWindow, closeOnClickedOutside, closeOnAccept) = (true, true, false, false);
+        (forcePause, absorbInputAroundWindow, closeOnClickedOutside, closeOnAccept, closeOnCancel) = (true, true, false, false, false); // Escape must not lose the text.
     }
 
     // The portrait of who listens, on the left. Returns where the rest of the window begins.

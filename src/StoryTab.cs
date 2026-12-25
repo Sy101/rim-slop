@@ -26,6 +26,8 @@ public class MainTabWindow_Story : MainTabWindow
 
     public override Vector2 RequestedTabSize => new(760, 560);
 
+    public MainTabWindow_Story() => closeOnAccept = false; // Enter sends the message.
+
     public override void PreOpen()
     {
         base.PreOpen();
@@ -38,6 +40,7 @@ public class MainTabWindow_Story : MainTabWindow
 
     public override void DoWindowContents(Rect inRect)
     {
+        preventCameraMotion = page == Page.Talk && GUI.GetNameOfFocusedControl() == "RimSlopTalk"; // Or W, A, S and D would move the map too.
         if (GameMaster.Current is not { } master) return;
         var settings = Settings.Current;
         bool away = settings.aiOn && !master.Thinking && !master.AiInCharge && master.Problem != "";
