@@ -90,6 +90,7 @@ public partial class SelfTest
         Master.Portrait = Portrait.Add(pictures);
         string portrait = Master.Portrait;
         GameDataSaveLoader.SaveGame("rimslop-backup");
+        Check(Find.Storyteller.def == Catalog.Ours, "saving leaves the AI in charge: " + Find.Storyteller.def);
         Master.Backup = Named("Randy");
         Master.OwnPersonality = Protocol.Balanced;
         Master.Portrait = "";
@@ -100,6 +101,7 @@ public partial class SelfTest
         var instance = AccessTools.Field(typeof(GameMaster), "instance");
         Check(new GameMaster(Current.Game).Backup.defName == "Randy", "and a new colony begins with it");
         instance.SetValue(null, ours);
+        bool OursTells() => Find.Storyteller.def == Catalog.Ours && Find.Storyteller.storytellerComps.Count == Catalog.Ours.comps.Count(comp => comp.Enabled);
         IEnumerable<int> Load(string name)
         {
             GameDataSaveLoader.LoadGame(name);
@@ -109,6 +111,7 @@ public partial class SelfTest
             Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
         }
         foreach (int _ in Load("rimslop-backup")) yield return 0;
+        Check(OursTells(), "and so does loading: " + Find.Storyteller.def);
         Check(Master.Backup.defName == "Phoebe" && Master.Threats is [{ what: "RaidEnemy", by: "you", place: "home" }] && Master.ThreatsInAll == 1, $"the colony keeps its own backup storyteller and its threats: {Master.Backup.defName}, {Master.Threats.Count}");
         Check(Master.Personality.ReplaceLineEndings("\n") == "You are Bo.\n- Voice: \"dry\" (0)", "and the personality the player wrote: " + Master.Personality);
         var (normal, small) = (Catalog.Ours.portraitLargeTex, Catalog.Ours.portraitTinyTex);
@@ -133,7 +136,10 @@ public partial class SelfTest
         // A save and settings from before all this.
         string save = GenFilePaths.FilePathForSavedGame("rimslop-backup"), text = File.ReadAllText(save);
         Check(text.Contains("<backup>Phoebe</backup>"), "the save holds the choice");
-        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
+        var teller = System.Xml.Linq.XDocument.Parse(text).Descendants("storyteller").Single();
+        Check(teller.Element("def")?.Value == "Phoebe" && teller.Element("rimSlopStoryteller")?.Value == "RimSlop", "without the mod, the game would find the backup storyteller in it");
+        text = text.Replace("<def>Phoebe</def>", "<def>RimSlop</def>");
+        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<rimSlopStoryteller>\w+</rimSlopStoryteller>|<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
         string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*_RimSlopMod.xml").Single(), own = File.ReadAllText(file);
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
         var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
@@ -141,6 +147,7 @@ public partial class SelfTest
         File.WriteAllText(file, own);
         Find.StoryWatcher.statsRecord.numThreatBigs = 7;
         foreach (int _ in Load("rimslop-backup")) yield return 0;
+        Check(OursTells(), "a save from before still loads our storyteller: " + Find.Storyteller.def);
         Check(Master.Backup.defName == "Randy" && Master.Threats.Count == 0 && Master.ThreatsInAll == Find.StoryWatcher.statsRecord.numThreatBigs, $"an old save takes over the value of the settings, and the game's own count: {Master.Backup.defName}, {Master.ThreatsInAll}");
         Check(Master.Personality == Protocol.Balanced, "and an old colony stays with the balanced personality");
         Check(Master.Portrait == "", "and with the normal portrait");
