@@ -21,7 +21,7 @@ public static class Briefing
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), Math.Max(5000, 200 * settings.peopleListed), count: settings.peopleListed);
         Part(text, "DEFENCES", Defences.Report(map), 1800);
         Part(text, "FIGHTS (newest first, with a verdict on how it went for the colony)", master.Fights.Report(), 2400);
-        Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), Math.Max(1500, 75 * settings.factionsListed), count: settings.factionsListed);
+        Part(text, "FACTIONS (goodwill from -100 to 100, and what they could come for now)", Factions(map), Math.Max(2000, 100 * settings.factionsListed), count: settings.factionsListed);
         Part(text, "SETTLEMENTS NEARBY (owner, distance from the colony in tiles)", Colony.Nearest(map, Colony.Settlements).Select(near => $"{Spot(near)}, {Text.Clean(near.place.Faction.Name, 40)}"),
             Math.Max(1000, 100 * settings.settlementsListed), count: settings.settlementsListed);
         Part(text, "CAMPS AND OTHER PLACES NEARBY", Colony.Nearest(map, Find.WorldObjects.Sites).Where(near => near.tiles <= Colony.NearTiles && near.place.parts.Count > 0).Select(near => Spot(near)
@@ -72,12 +72,16 @@ public static class Briefing
         Colonies(text, map);
         text.Append(HowHard(map)).Append('\n');
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), Math.Max(5000, 200 * settings.peopleListed), count: settings.peopleListed);
-        Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), Math.Max(1500, 75 * settings.factionsListed), count: settings.factionsListed);
+        Part(text, "FACTIONS (goodwill from -100 to 100, and what they could come for now)", Factions(map), Math.Max(2000, 100 * settings.factionsListed), count: settings.factionsListed);
         return text.ToString();
     }
 
-    private static IEnumerable<string> Factions() => Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
-        .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}");
+    private static readonly (IncidentDef def, string what)[] Visits =
+        [(IncidentDefOf.RaidEnemy, "raid"), (IncidentDefOf.VisitorGroup, "visit"), (IncidentDefOf.TraderCaravanArrival, "trade"), (IncidentDefOf.RaidFriendly, "help in a fight")];
+
+    private static IEnumerable<string> Factions(Map map) => Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
+        .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}"
+            + (string.Join(", ", Visits.Where(visit => Steps.CanCome(visit.def, faction, map)).Select(visit => visit.what)) is { Length: > 0 } can ? "; can " + can : ""));
 
     // Returns how many lines are in the report.
     private static int Part(StringBuilder text, string title, IEnumerable<string> lines, int max, bool newest = false, int count = int.MaxValue) =>

@@ -153,7 +153,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Briefing.cs` | Writes the report and answers lookups |
 | `Defences.cs`, `Fights.cs` | How strong the colony is, and a record of each fight |
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
-| `Steps.cs`, `World.cs` | The building blocks: a check and a run for each |
+| `Steps.cs`, `World.cs`, `Arrivals.cs` | The building blocks: a check and a run for each. `Arrivals.cs` is about who comes with an event |
 | `Catalog.cs` | Finds every event and quest, and which can happen now |
 | `Rolls.cs` | Hooks into the game's dice |
 | `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |
@@ -172,6 +172,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 Mostly, you do nothing. The AI picks from what is loaded:
 
 - **Events:** any `IncidentDef` with a base chance above 0, that another storyteller lists, that is a disease, or that has its own timing per biome (`mtbDaysByBiome`). For something soon, its `CanFireNow` must say yes. The AI sees its name, label, mod, whether it is a threat or a disease, and the first 90 characters of `letterText`, so make those say what it does.
+- **Who comes:** if your event's worker builds on the game's `IncidentWorker_RaidEnemy`, `IncidentWorker_RaidFriendly` or `IncidentWorker_NeutralGroup`, the AI can choose the faction. It asks your `FactionCanBeGroupSource` first. An event whose own code sets `parms.faction` keeps doing that, and the AI can't choose.
 - **Quests:** any `QuestScriptDef` the game may pick at random, or that is epic.
 - **Weather and illnesses** are listed too, and the AI can look up **items**. Your **mental breaks and inspirations** work, but the AI mostly hears of them only when the game rolls one.
 - **Incidents your mod starts itself** always go ahead. If they run through `IncidentWorker.TryExecute` or send a letter, the AI is told and plans around them.

@@ -59,6 +59,7 @@ public static class Recorder
             {
                 string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };
                 string what = parms.questScriptDef != null ? "quest " + parms.questScriptDef.defName : __instance.def.defName;
+                if (parms.faction is { HasName: true, IsPlayer: false }) what += " by " + Text.Clean(parms.faction.Name, 40); // Also when the game picked them.
                 master.Record($"[{what}, {by}]");
                 master.Fights.Arrived(__instance.def, parms);
                 if (!Catalog.IsBigThreat(__instance.def)) return;

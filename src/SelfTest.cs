@@ -495,6 +495,8 @@ public partial class SelfTest(Game game) : GameComponent
 
         foreach (int _ in EveryBlock()) yield return 0;
 
+        foreach (int _ in WhoComes()) yield return 0;
+
         foreach (int _ in WebService()) yield return 0;
 
         foreach (int _ in FightRecords()) yield return 0;
