@@ -99,7 +99,7 @@ public sealed class EventWriter
             asking = null;
             if (reply.Unsent) Settings.Current.ReturnCall();
             if (reply.Answer != null) { failures = 0; Handle(reply.Answer); }
-            else if (++failures > 2) Problem = reply.Error;
+            else if (!reply.Unsent && ++failures > 2) Problem = reply.Error;
             else Wait(reply.Error, Send); // Perhaps only the internet was gone for a moment.
         }
         else if (building is { IsCompleted: true })

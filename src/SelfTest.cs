@@ -1559,10 +1559,20 @@ public partial class SelfTest(Game game) : GameComponent
         }
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 0, "waiting does not count as a try, however often the game is loaded");
         Set.callLimit = 1000;
+        var clock = Stopwatch.StartNew();
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+        for (int i = 0; i < 3; i++)
+        {
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
+            foreach (int _ in Frames(5)) yield return 0;
+            while (Workshop.Drafts.Count > 0 && !Workshop.Status.StartsWith("waiting:") && clock.Elapsed.TotalSeconds < 30) yield return 0;
+        }
+        Check(Workshop.Drafts.Count == 1 && Workshop.Status.Contains("not signed in"), "signed out, an idea waits and is not given up: " + Workshop.Status);
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 1, "a request that is sent does");
-        var clock = Stopwatch.StartNew();
+        clock.Restart();
         bool shown = false;
         while (Workshop.Drafts.Count > 0 && clock.Elapsed.TotalMinutes < 12 && !Workshop.Status.StartsWith("waiting:"))
         {
@@ -1599,7 +1609,7 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(5)) yield return 0;
         Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
         item = Master.Plans.FirstOrDefault(Steps.IsCustom);
-        Check(item != null, "it is still planned after saving and loading");
+        Check(item != null && item.mapId == Map.uniqueID, "it is still planned after saving and loading, for the colony it was thought of for");
         if (item == null) yield break;
 
         item.tick = Find.TickManager.TicksGame;

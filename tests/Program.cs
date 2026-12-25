@@ -199,6 +199,9 @@ static async Task<int> Checks()
     foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, null);
     Check(await Refused("claude", "oauth_token"), "Claude Code: a token from somewhere else is not");
     Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+    Check((await Programs.SignInProblem(Service.Get("codex"), me, default)).Contains("is not used") && !(await Programs.SignInProblem(Service.Get("antigravity"), me, default)).Contains("is not used"), "only where keys are taken out does the message say that they are not used");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
     Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
@@ -325,7 +328,7 @@ static void CustomEvents(Action<bool, string> check)
         ("changing a definition's list", "ThingDefOf.Steel.statBases.Clear();", ""), ("changing a definition's list, carefully", "ThingDefOf.Steel.statBases?.Clear();", ""), ("a new definition of another kind", "var d = new IncidentDef();", ""),
         ("changing a definition's list in a variable", "var stats = ThingDefOf.Steel.statBases; stats.Clear();", ""),
         ("shuffling the game's own list", "GenAdj.CardinalDirections.Shuffle();", ""), ("changing the game's own array", "GenRadial.RadialPattern[0] = IntVec3.Zero;", ""), ("one part of a value in it", "GenRadial.RadialPattern[0].x++;", ""), ("a switch of the game", "Thing.allowDestroyNonDestroyable = true;", ""),
-        ("a definition's shortcut", "ThingDefOf.Steel = ThingDefOf.WoodLog;", ""), ("the game's own array by ref", "ref var cell = ref GenAdj.CardinalDirections[0]; cell = IntVec3.Zero;", ""),
+        ("a definition through a method of the game", "ThingDefOf.Steel.SetStatBaseValue(StatDefOf.MarketValue, 100);", ""), ("a definition's shortcut", "ThingDefOf.Steel = ThingDefOf.WoodLog;", ""), ("the game's own array by ref", "ref var cell = ref GenAdj.CardinalDirections[0]; cell = IntVec3.Zero;", ""),
         ("sorting it with Array", "Array.Sort(GenRadial.RadialPatternRadii);", ""), ("turning it around with Array", "System.Array.Reverse(GenAdj.CardinalDirections);", ""), ("filling it", "Array.Fill(GenAdj.CardinalDirections, IntVec3.Zero);", ""),
         ("shuffling it without the dot", "GenList.Shuffle(GenAdj.CardinalDirections);", ""), ("shuffling it in a variable", "var d = GenAdj.CardinalDirections; d.Shuffle();", ""), ("over two variables", "var d = GenAdj.CardinalDirections; IList<IntVec3> e = d; GenList.Shuffle(e);", ""),
         ("changing it in a variable", "var d = GenAdj.CardinalDirections; d[0] = IntVec3.Zero;", ""),

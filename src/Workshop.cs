@@ -16,6 +16,7 @@ public class Draft : IExposable
     public string why = "";
     public int due;
     public int tries;
+    public int mapId = -1; // The colony it was thought of for.
 
     public void ExposeData()
     {
@@ -25,6 +26,7 @@ public class Draft : IExposable
         Scribe_Values.Look(ref why, "why", "");
         Scribe_Values.Look(ref due, "due");
         Scribe_Values.Look(ref tries, "tries");
+        Scribe_Values.Look(ref mapId, "mapId", -1);
     }
 }
 
@@ -102,7 +104,7 @@ public class Workshop : IExposable
             if (Colony.Home == null) return;
             if (draft.tries >= MaxTries) { GiveUp(draft, "it was interrupted too often"); return; }
             // An error here would come back every frame, and the AI's plans would never be read again.
-            try { writer = new EventWriter(draft, Colony.Home); }
+            try { writer = new EventWriter(draft, Colony.HomeOf(draft.mapId)); }
             catch (Exception e)
             {
                 Log.Warning("[Rim Slop] Could not start on a custom event. " + e);
@@ -133,7 +135,7 @@ public class Workshop : IExposable
     {
         Finish(draft);
         int tick = Math.Max(draft.due, Now + GenDate.TicksPerHour);
-        if (done.Threat && Colony.Home is { } map)
+        if (done.Threat && Colony.HomeOf(draft.mapId) is { } map)
         {
             int gap = GameMaster.Gap(Rare.BigThreat);
             tick = Math.Max(tick, GameMaster.FirstBigThreatTick);
@@ -142,7 +144,7 @@ public class Workshop : IExposable
         EventBuilder.Approve(done.Source);
         // The idea goes along as text, so that the event is withdrawn if someone it is about dies. On one line: the game spoils line breaks in saved JSON.
         var step = new JsonObject { ["do"] = "custom", ["name"] = EventBuilder.Fingerprint(done.Source), ["text"] = Text.Clean(draft.idea, 1000), ["threat"] = done.Threat };
-        Master.Schedule(draft.title, [step], tick, tick + 2 * GenDate.TicksPerDay).why = draft.why;
+        Master.Schedule(draft.title, [step], tick, tick + 2 * GenDate.TicksPerDay, mapId: draft.mapId).why = draft.why;
         Master.Decide("A custom event passed its rehearsal and is ready for later.");
     }
 

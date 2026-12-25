@@ -260,7 +260,7 @@ public class GameMaster : GameComponent
         if (plan.Reason != "") Decide(plan.Reason);
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
         workshop.Cancel(plan.Cancel);
-        if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay) });
+        if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay), mapId = plan.MapId });
         foreach (var item in plan.Events)
             // From now, not from when the AI was asked: a long think at full speed can take a day, and then everything would come at once.
             Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours), mapId: plan.MapId).why = item.Why;

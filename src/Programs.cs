@@ -177,7 +177,7 @@ public static class Programs
                 known = method != "";
             }
             return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error
-                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there. An API key or cloud service set up on this computer is not used, because it would cost extra. To pay with a key instead, choose a service with an API key in the settings.";
+                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id == "antigravity" ? "" : " An API key or cloud service set up on this computer is not used, because it would cost extra.")} To pay with a key instead, choose a service with an API key in the settings.";
         }
         catch (Exception e)
         {

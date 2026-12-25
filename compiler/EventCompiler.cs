@@ -105,7 +105,7 @@ public static class EventCompiler
         "AddUnique", "AddRangeUnique", "AddRangeFast", "PopFront", "SymmetricExceptWith", "Fill", "SetValue"];
 
     // Game definitions are shared by everything of a kind, and changes to them and to the game's static fields are not undone by loading a save.
-    // shortcut: a variable is only followed to the value it is declared with. A list that gets into one later, or through a method, a foreach or a lambda, gets past this. It lasts until the game is restarted.
+    // shortcut: a variable is only followed to the value it is declared with. A list that gets into one later, or through a method, a foreach, a lambda, ?: or ??, gets past this, and so does copying into it with Array.Copy or CopyTo. It lasts until the game is restarted.
     private static void CheckWrites(SyntaxNode root, SemanticModel model, List<string> problems)
     {
         static IEnumerable<ExpressionSyntax> Parts(ExpressionSyntax target) => target is TupleExpressionSyntax tuple ? tuple.Arguments.SelectMany(argument => Parts(argument.Expression)) : [target];
