@@ -210,6 +210,7 @@ public partial class SelfTest
         AccessTools.Method(typeof(DefDatabase<StorytellerDef>), "Remove").Invoke(null, [eager]);
         picky.category = category;
         caravan.Destroy();
+        Find.WorldPawns.RemoveAndDiscardPawnViaGC(traveller); // Left alive without a caravan, the game sometimes fails on them.
 
         // The history stays short, however long the colony lasts.
         for (int i = 0; i < 200; i++) Master.RecordThreat(new string('x', 200), "the game, a quest or a mod", Map);
