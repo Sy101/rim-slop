@@ -107,7 +107,7 @@
     <label>Rim Slop</label>
     <description>An AI that reads your colony's story and decides what happens next: raids, traders, quests, weather, breakdowns of all kinds, and events it makes up itself. Balanced, or with a personality you write yourself.\n\nChoose your AI in the mod settings: a plan, an API key or a model on your PC.</description>
     <portraitLarge>RimSlop/Storyteller</portraitLarge>
-    <portraitTiny>RimSlop/Storyteller</portraitTiny>
+    <portraitTiny>RimSlop/StorytellerTiny</portraitTiny>
     <listOrder>60</listOrder>
     <modExtensions>
       <li Class="RimSlop.Personality" />
