@@ -261,7 +261,7 @@ public static class Programs
     private static string[] CodexArguments(string model, string effort, string rules)
     {
         // The rules replace Codex's own, which are about programming. It only takes them from a file.
-        // A file for each set of rules, because a plan and a custom event can be written at the same time.
+        // A file for each set of rules, because an add-on can ask for something of its own while a plan is made.
         string file = Path.Combine(Path.GetTempPath(), $"RimSlop-rules-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rules)))[..12]}.md");
         File.WriteAllText(file, rules);
         // Codex stops at a switch it doesn't know, but keeps knowing old ones. All of these exist in 0.180.

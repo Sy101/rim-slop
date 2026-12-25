@@ -39,12 +39,9 @@ public class Settings : ModSettings
     public string backup = "Cassandra"; // The last choice of a backup storyteller, for the next new colony. Each colony saves its own.
     public string personality = "", portrait = ""; // The same for the personality the player wrote and the picture they chose.
     public string program = "";
-    public bool customEvents;
     public bool everyonePrays; // With Ideology: not only leaders and moral guides.
     public bool talk; // The player may write to the AI directly.
-    public string customModel = "", customEffort = "medium"; // Without a model: chosen by CustomModel.
     public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
-    public string repairModel = "", repairEffort = ""; // Empty: the same as for writing custom events.
     // The most the report to the AI lists.
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
@@ -54,20 +51,14 @@ public class Settings : ModSettings
 
     public Service Service => Service.Get(service);
     public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
-    // Writing code is harder than planning. Of other services we don't know what the player can use, so there it is the model they already chose.
-    public string CustomModel => Own(customModel) ?? (Service.Id == "claude" ? "opus" : Model);
 
     // Everything the AI is asked for, and how long one answer may take.
     public (string model, string effort, TimeSpan timeout) Planning => (Model, effort, Timeout);
     public (string model, string effort, TimeSpan timeout) Correcting =>
         (Own(correctionModel) ?? Model, correctionEffort == "" ? effort : correctionEffort, correctionEffort == "" ? Timeout : Limit(Seconds(correctionEffort)));
-    public (string model, string effort, TimeSpan timeout) Writing => Coding(CustomModel, customEffort);
-    public (string model, string effort, TimeSpan timeout) Repairing => Coding(Own(repairModel) ?? CustomModel, repairEffort == "" ? customEffort : repairEffort);
 
-    private static string Own(string typed) => ModelName.IsMatch(typed) ? typed : null;
-    private static int Seconds(string effort) => Efforts.First(each => each.id == effort).seconds;
-    // Code takes longer than a plan, and is written days ahead.
-    private static (string, string, TimeSpan) Coding(string model, string effort) => (model, effort, TimeSpan.FromSeconds(Math.Max(400, 2 * Seconds(effort))));
+    internal static string Own(string typed) => ModelName.IsMatch(typed) ? typed : null;
+    internal static int Seconds(string effort) => Efforts.First(each => each.id == effort).seconds;
 
     // Without a path it is only the server, and the part we need is under /v1.
     public string Address => !Service.Local ? Service.Url : Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.AbsolutePath == "/" ? address.TrimEnd('/') + "/v1" : address;
@@ -83,7 +74,7 @@ public class Settings : ModSettings
     }
 
     // Still as the mod came. Any of these is a choice that another service would undo.
-    public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && customModel + correctionModel + repairModel == ""
+    public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && correctionModel == ""
         && callTimes.Count == 0; // Whoever has used it chose it, also before we kept note of that.
     public bool NeedsLocal => Service.Local && model == "" && address == Service.LocalAddress;
 
@@ -176,15 +167,10 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Values.Look(ref program, "program", "");
-        Scribe_Values.Look(ref customEvents, "customEvents");
         Scribe_Values.Look(ref everyonePrays, "everyonePrays");
         Scribe_Values.Look(ref talk, "talk");
-        Scribe_Values.Look(ref customModel, "customModel", "");
-        Scribe_Values.Look(ref customEffort, "customEffort", "medium");
         Scribe_Values.Look(ref correctionModel, "correctionModel", "");
         Scribe_Values.Look(ref correctionEffort, "correctionEffort", "");
-        Scribe_Values.Look(ref repairModel, "repairModel", "");
-        Scribe_Values.Look(ref repairEffort, "repairEffort", "");
         Scribe_Values.Look(ref peopleListed, "peopleListed", 24);
         Scribe_Values.Look(ref factionsListed, "factionsListed", 20);
         Scribe_Values.Look(ref activeQuestsListed, "activeQuestsListed", 12);
@@ -220,9 +206,7 @@ public class Settings : ModSettings
         settlementsListed = Mathf.Clamp(settlementsListed, 3, 40);
         model = Model;
         if (!Efforts.Any(each => each.id == effort)) effort = "low";
-        if (!Efforts.Any(each => each.id == customEffort)) customEffort = "medium";
         if (!Efforts.Any(each => each.id == correctionEffort)) correctionEffort = "";
-        if (!Efforts.Any(each => each.id == repairEffort)) repairEffort = "";
     }
 }
 
@@ -245,6 +229,10 @@ public class RimSlopMod : Mod
     private (Service, string, string, string, string) tested; // What it was about.
     internal Task<List<PlanLimit>> plan; // How much of it is used. Asked once each time the settings are opened.
     private (Service, string) planOf;
+    // For an add-on, which has its settings on the Advanced page: what it draws there, how it saves them, and the models it uses.
+    internal static Action<Listing_Standard> AddOnPage = _ => { };
+    internal static Action SaveAddOn = () => { };
+    internal static Func<string[]> OtherModels = () => [];
     private Task<Found> looked; // For an AI on this computer.
     private float lookAgain;
     private bool lookedOnce;
@@ -255,9 +243,7 @@ public class RimSlopMod : Mod
         foreach (var each in Enum.GetValues<Page>())
             tabs.Add(new TabRecord(each.ToString(), () => { page = each; scroll = Vector2.zero; }, () => page == each));
         Settings.Current = GetSettings<Settings>();
-        Rolls.PatchAll("Sy101.RimSlop");
-        if (Rehearsal.On) Rehearsal.Watchdog();
-        else System.Threading.Tasks.Task.Run(RehearsalRun.DeleteOld);
+        Rolls.PatchAll("Sy101.RimSlop", GetType().Assembly);
     }
 
     public override string SettingsCategory() => "Rim Slop";
@@ -266,6 +252,7 @@ public class RimSlopMod : Mod
     public override void WriteSettings()
     {
         base.WriteSettings();
+        SaveAddOn();
         plan = null; // Later it may no longer be true.
         if (!Find.WindowStack.IsOpen<Dialog_Welcome>()) test = null; // That window shows it, and clears it when it closes.
         typing = null;
@@ -344,7 +331,7 @@ public class RimSlopMod : Mod
             {
                 (settings.serviceChosen, looked, lookAgain) = (true, null, 0); // What is being looked for was for the old choice.
                 if (each == settings.Service) return;
-                (settings.service, settings.model, settings.correctionModel, settings.customModel, settings.repairModel, settings.program) = (each.Id, each.DefaultModel, "", "", "", "");
+                (settings.service, settings.model, settings.correctionModel, settings.program) = (each.Id, each.DefaultModel, "", "");
                 installed = null;
             },
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
@@ -399,7 +386,7 @@ public class RimSlopMod : Mod
             return;
         }
         if (plan.Result == null) { if (!Failed) Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
-        string[] used = [settings.Model, settings.Correcting.model, .. settings.customEvents ? (string[])[settings.Writing.model, settings.Repairing.model] : []];
+        string[] used = [settings.Model, settings.Correcting.model, .. OtherModels()];
         foreach (var limit in plan.Result.Where(each => each.Model == null || used.Any(model => model.Contains(each.Model, StringComparison.OrdinalIgnoreCase))))
             Bar(Row(list, limit.Name, $"Everything you do with your {service.Uses} counts, not only this mod."), limit.Percent / 100f,
                 $"{limit.Percent}% used" + (limit.Resets is { } resets ? $", resets {resets.ToLocalTime():d MMM, HH:mm}" : ""));
@@ -492,20 +479,12 @@ public class RimSlopMod : Mod
 
         if (ModsConfig.IdeologyActive) list.CheckboxLabeled("Everyone can pray to the storyteller", ref settings.everyonePrays, "Otherwise only the leader and the moral guides of your ideoligions can. Either way, one prayer a day is heard.");
         list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your people can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
-        list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
-        if (!settings.customEvents) return;
-        var service = settings.Service;
-        if (!service.Local) Choose(list, "Model that writes them", ModelLabel(settings.CustomModel), service.Models.Select(each => each.id), ModelLabel, value => settings.customModel = value,
-            "Writing code is harder than planning, so a stronger model gets there with fewer tries.");
-        Hint(list, "Each one takes several requests, and is only written while less than half of the limit is used. A second copy of the game tests it in the background. That needs memory and may slow your game for a few minutes. Your game stops for a moment before each test, as when it saves.\n"
-            + "Just before the event, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again. Switching this off also ends one that is going on.");
     }
 
     // Only for players who want to tune it.
     private void AdvancedPage(Listing_Standard list, Settings settings)
     {
         var service = settings.Service;
-        string off = settings.customEvents ? "" : " (switched off)";
         list.Label("Which model does what");
         Hint(list, $"Next to each model is its reasoning level: how long it thinks before it answers. A plan may take up to {settings.Timeout.TotalSeconds:0} seconds.",
             "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
@@ -515,12 +494,7 @@ public class RimSlopMod : Mod
         Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
             settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
             "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
-        Job(list, settings, "Write custom events" + off, settings.customModel, settings.Writing.model, value => settings.customModel = value,
-            settings.customEffort, value => settings.customEffort = value, null,
-            "Writing code is harder than planning, so a stronger model gets there with fewer tries. You switch custom events on under Story.");
-        Job(list, settings, "Fix custom events" + off, settings.repairModel, settings.Repairing.model, value => settings.repairModel = value,
-            settings.repairEffort, value => settings.repairEffort = value, "Same as writing",
-            "A custom event that has mistakes or fails its test goes back up to six times. This model then corrects the code.");
+        AddOnPage(list);
         list.GapLine();
 
         if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
@@ -540,7 +514,7 @@ public class RimSlopMod : Mod
     }
 
     // One thing the AI does, with its model and reasoning level. Same: what an empty choice means, or null if there is none.
-    private void Job(Listing_Standard list, Settings settings, string label, string model, string used, Action<string> setModel, string effort, Action<string> setEffort, string same, string tooltip)
+    internal void Job(Listing_Standard list, Settings settings, string label, string model, string used, Action<string> setModel, string effort, Action<string> setEffort, string same, string tooltip)
     {
         var row = Row(list, label, tooltip);
         if (typing == label)
@@ -598,10 +572,10 @@ public class RimSlopMod : Mod
     }
 
     // A quiet line that belongs to the setting above it.
-    private static void Hint(Listing_Standard list, string text, string tooltip = null) => Line(list, text, ColoredText.SubtleGrayColor, tooltip);
+    internal static void Hint(Listing_Standard list, string text, string tooltip = null) => Line(list, text, ColoredText.SubtleGrayColor, tooltip);
 
     // Something the player has to do first.
-    private static void Warn(Listing_Standard list, string text) => Line(list, text, ColorLibrary.Yellow, null);
+    internal static void Warn(Listing_Standard list, string text) => Line(list, text, ColorLibrary.Yellow, null);
 
     // The same, with one or two buttons that help.
     private static void Todo(Listing_Standard list, string text, string tooltip, params (string label, Action click)[] buttons)

@@ -22,7 +22,7 @@ public static class EventBuilder
 
     private static readonly ConcurrentDictionary<string, Task<Built>> Known = [];
     private static readonly Lazy<Compiler> Load = new(() =>
-        Assembly.LoadFrom(Path.Combine(RimSlopMod.Instance.Content.RootDir, "Compiler", "RimSlop.Compiler.dll")).GetType("RimSlop.EventCompiler").GetMethod("Build").CreateDelegate<Compiler>());
+        Assembly.LoadFrom(Path.Combine(CustomEventsMod.Instance.Content.RootDir, "Compiler", "RimSlop.Compiler.dll")).GetType("RimSlop.EventCompiler").GetMethod("Build").CreateDelegate<Compiler>());
 
     // Approved code is kept on this computer, never in the save: a save from someone else can't bring its own.
     private static string Folder => Path.Combine(GenFilePaths.ConfigFolderPath, "RimSlop", "Events");

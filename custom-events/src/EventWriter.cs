@@ -19,8 +19,8 @@ public sealed class EventWriter
     private readonly StringBuilder message = new();
     private readonly CancellationTokenSource cancel = new();
     private readonly Service service = Settings.Current.Service;
-    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
-    private readonly (string model, string effort, TimeSpan timeout) writing = Settings.Current.Writing, repairing = Settings.Current.Repairing;
+    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, rules = EventProtocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
+    private readonly (string model, string effort, TimeSpan timeout) writing = CustomEventsSettings.Current.Writing, repairing = CustomEventsSettings.Current.Repairing;
     private readonly Draft draft;
     private readonly string title;
     private Task<AiReply> asking;
@@ -52,8 +52,20 @@ public sealed class EventWriter
     {
         this.draft = draft;
         title = draft.title;
-        message.Append($"=== IDEA ===\n{draft.title}: {draft.idea}\n\n=== WHO TELLS THE STORY (only for the voice of the letters) ===\n{GameMaster.Current.Personality}\n\n").Append(Briefing.ForWriter(map)).Append("\n=== YOUR TURN ===\nLook things up or send the code. ").Append(Briefing.Language);
+        message.Append($"=== IDEA ===\n{draft.title}: {draft.idea}\n\n=== WHO TELLS THE STORY (only for the voice of the letters) ===\n{GameMaster.Current.Personality}\n\n").Append(Report(map)).Append("\n=== YOUR TURN ===\nLook things up or send the code. ").Append(Briefing.Language);
         (next, waitWhy) = (Begin, "about to start");
+    }
+
+    // What the one who writes it should know.
+    private static string Report(Map map)
+    {
+        int factions = Settings.Current.factionsListed;
+        var text = new StringBuilder();
+        Briefing.Colonies(text, map);
+        text.Append(Briefing.Safely("THREATS", () => Briefing.HowHard(map))).Append('\n');
+        Briefing.People(text);
+        Briefing.Part(text, "FACTIONS (goodwill from -100 to 100, and what they could come for now)", Briefing.Factions(map), Math.Max(2000, 100 * factions), count: factions);
+        return text.ToString();
     }
 
     // Without the memory for a rehearsal there is no point in writing anything.
@@ -160,8 +172,8 @@ public sealed class EventWriter
         var (model, effort, timeout) = fixes > 0 ? repairing : writing;
         var sent = asked = ProblemReport.Sent(fixes > 0 ? "Correcting a custom event" : "Writing a custom event", service, program, model, effort, text);
         asking = sent.Reply = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token, sent.Hear)
-            : WebAi.Ask(service.Name, address, key, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token, sent.Hear));
+            ? Programs.Ask(service, program, model, effort, rules, EventProtocol.WriterSchema, text, timeout, cancel.Token, sent.Hear)
+            : WebAi.Ask(service.Name, address, key, model, effort, rules, EventProtocol.WriterSchema, text, timeout, cancel.Token, sent.Hear));
     }
 
     private void Handle(JsonObject answer)

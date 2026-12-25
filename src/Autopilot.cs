@@ -527,7 +527,7 @@ public partial class SelfTest
         string[] notAnswers = ["PostponeLetter", "JumpToLocation", "ViewRelatedQuest", "Close"];
         foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter>().ToList())
         {
-            if (letter is ChoiceLetter_Story or ChoiceLetter_Custom or ChoiceLetter_AcceptJoiner or ChoiceLetter_AcceptVisitors or ChoiceLetter_RansomDemand or ChoiceLetter_AcceptCreepJoiner)
+            if (letter is ChoiceLetter_Story or ChoiceLetter_AcceptJoiner or ChoiceLetter_AcceptVisitors or ChoiceLetter_RansomDemand or ChoiceLetter_AcceptCreepJoiner)
             {
                 var options = letter.Choices.Where(option => !option.disabled && option.action != null && !notAnswers.Any(key => OptionText(option) == key.Translate())).ToList();
                 if (options.Count == 0) continue;

@@ -57,10 +57,10 @@ public static class Rolls
     private static void Broke(Exception e) => Log.WarningOnce("[Rim Slop] A dice hook failed, the game rolls as usual. " + e, 0x51A1);
 
     // Each patch on its own: if a game update or another mod breaks one, only that kind goes back to the game.
-    public static void PatchAll(string id)
+    public static void PatchAll(string id, Assembly from)
     {
         var harmony = new Harmony(id);
-        foreach (var type in typeof(Rolls).Assembly.GetTypes().Where(type => type.GetCustomAttributes(typeof(HarmonyPatch), false).Length > 0))
+        foreach (var type in from.GetTypes().Where(type => type.GetCustomAttributes(typeof(HarmonyPatch), false).Length > 0))
         {
             try { harmony.CreateClassProcessor(type).Patch(); }
             catch (Exception e) { Log.Warning($"[Rim Slop] {type.Name} could not be set up, the game keeps control of that. {e}"); }

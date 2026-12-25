@@ -22,7 +22,7 @@ if (args.Length > 0 && args[0] is "--setting-sources" or "-p" or "exec" or "--in
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
 
-// dotnet run --project tests -- ask claude haiku low report.txt    One real call, to try out the rules on a saved report. ask-custom also offers custom events.
+// dotnet run --project tests -- ask claude haiku low report.txt    One real call, to try out the rules on a saved report. ask-custom also offers custom events, as with the add-on.
 // RIMSLOP_PERSONALITY=RimSlop_Martha asks as one of the storytellers in Storyteller.xml.
 // A web service takes its key from RIMSLOP_KEY, and "local" its address from RIMSLOP_ADDRESS.
 static async Task<int> AskReal(string id, string model, string effort, string report, bool custom)
@@ -32,8 +32,9 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     string address = service.Local ? Environment.GetEnvironmentVariable("RIMSLOP_ADDRESS") ?? Service.LocalAddress : service.Url;
     string text = File.ReadAllText(report);
     bool written = text.Contains("\nThe player writes to you: «"), prayed = !written && text.Contains("\n=== SPOKEN TO YOU ===\n");
-    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("RIMSLOP_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced, custom, prayed, written); // A wrong name stops here.
-    string schema = Protocol.SchemaFor(custom, prayed || written);
+    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("RIMSLOP_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : "") + (prayed || written ? Protocol.AnswerRulesFor(prayed, written) : ""); // A wrong name stops here.
+    string schema = custom ? EventProtocol.WithCustom(Protocol.Schema) : Protocol.Schema;
+    if (prayed || written) schema = Protocol.WithAnswer(schema);
     var reply = service.Program != null
         ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default)
         : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("RIMSLOP_KEY") ?? "", model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default);
@@ -151,9 +152,10 @@ static async Task<int> Checks()
     var ours = new JsonObject { ["f"] = 2.5f, ["i"] = 7 };
     Check(Json.Num(ours, "f") == 2.5f && Json.Num(ours, "i") == 7 && Json.Num(JsonNode.Parse("""{"n":1e999}""").AsObject(), "n") == null, "numbers we wrote ourselves can be read back");
     var personalities = Personalities();
-    Check(personalities.Count == 5 && personalities.Values.All(text => text.Length is > 300 and <= 1500 && Protocol.RulesFor(text, false) is var rules && rules.Contains(text) && !rules.Contains("[PERSONALITY]")) && Protocol.RulesFor(Protocol.Balanced, true).EndsWith(Protocol.CustomRules),
+    Check(personalities.Count == 5 && personalities.Values.All(text => text.Length is > 300 and <= 1500 && Protocol.RulesFor(text) is var rules && rules.Contains(text) && !rules.Contains("[PERSONALITY]")),
         "five storytellers have a personality, and it is in the rules");
-    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(Protocol.ChapterSchema) is JsonObject && Protocol.ChapterRules.Contains("[PERSONALITY]") && JsonNode.Parse(Protocol.SchemaFor(true, true))["properties"]["answer"] != null && Protocol.RulesFor(new string('x', 1500), true, true, true).Length + Protocol.SchemaFor(true, true).Length < 25_000 && Protocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
+    string whole = Protocol.WithAnswer(EventProtocol.WithCustom(Protocol.Schema));
+    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(Protocol.ChapterSchema) is JsonObject && Protocol.ChapterRules.Contains("[PERSONALITY]") && JsonNode.Parse(whole)["properties"] is JsonObject parts && parts["answer"] != null && parts["custom"] != null && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + Protocol.AnswerRulesFor(true, true) + whole).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
     // What a problem report must never hold, in every way a program may write it.
     const string Private = "sk-live-abcdef123456", Plain = "Zq8/x+Yw=0pLm";
@@ -375,6 +377,7 @@ static async Task<int> Checks()
 
     CostsAddUp(Check);
     CustomEvents(Check);
+    NothingInTheBase(Check);
     NoPrivatePaths(Check);
     Console.WriteLine(failed == 0 ? "PASS" : $"FAIL {failed}");
     return failed;
@@ -423,8 +426,8 @@ static void CostsAddUp(Action<bool, string> check)
 // The compiler and its strict check, against the installed game's libraries.
 static void CustomEvents(Action<bool, string> check)
 {
-    string game = Environment.GetEnvironmentVariable("RIMWORLD_DIR") ?? @"C:\Program Files (x86)\Steam\steamapps\common\RimWorld", mod = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "mod", "Assemblies", "RimSlop.dll"));
-    if (!File.Exists(mod) || !Directory.Exists(game)) { check(false, "custom events: build the mod first, and set RIMWORLD_DIR if the game is somewhere else"); return; }
+    string game = Environment.GetEnvironmentVariable("RIMWORLD_DIR") ?? @"C:\Program Files (x86)\Steam\steamapps\common\RimWorld", mod = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "custom-events", "mod", "Assemblies", "RimSlop.CustomEvents.dll"));
+    if (!File.Exists(mod) || !Directory.Exists(game)) { check(false, "custom events: build the add-on first, and set RIMWORLD_DIR if the game is somewhere else"); return; }
     string[] references = [.. new[] { "System.Private.CoreLib", "System.Runtime", "System.Linq", "System.Collections", "netstandard", "mscorlib", "Assembly-CSharp", "UnityStubs", "Waylith" }.Select(name => Path.Combine(game, name + ".dll")).Where(File.Exists), mod];
     (byte[] Image, string Problems) Build(string source)
     {
@@ -441,7 +444,7 @@ static void CustomEvents(Action<bool, string> check)
         check(wrong.Count == 0, "every allowed type exists: " + string.Join(", ", wrong));
     }
 
-    var example = Build(Protocol.WriterExample);
+    var example = Build(EventProtocol.WriterExample);
     check(example.Image != null, "the example the AI gets passes its own checks: " + example.Problems);
     var plenty = Build(Start("""
         var names = Colonists.Where(p => p.health.hediffSet.hediffs.Any(h => h.def.isBad)).OrderBy(p => p.LabelShort).Select(p => $"{p.LabelShort}: {p.ageTracker.AgeBiologicalYears}").ToList();
@@ -526,12 +529,32 @@ static void CustomEvents(Action<bool, string> check)
     }
 }
 
+// Rim Slop itself can't compile or load code, starts no hidden game and tells the AI nothing of custom events. Only the add-on does.
+static void NothingInTheBase(Action<bool, string> check)
+{
+    string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")), mod = Path.Combine(root, "mod"), compiler = Path.Combine(root, "custom-events", "mod", "Compiler");
+    if (!File.Exists(Path.Combine(mod, "Assemblies", "RimSlop.dll"))) { check(false, "the base: build the mod first"); return; }
+    var libraries = Directory.GetFiles(mod, "*.dll", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(mod, file)).ToList();
+    check(libraries is [var only] && only == Path.Combine("Assemblies", "RimSlop.dll"), "the base has one library, its own. A mod/Compiler from before the add-on can be deleted: " + string.Join(", ", libraries));
+    byte[] image = File.ReadAllBytes(Path.Combine(mod, "Assemblies", "RimSlop.dll"));
+    using var library = new PEReader(new MemoryStream(image));
+    var reader = library.GetMetadataReader();
+    // What it uses from outside. Only reading types and code is fine: Harmony needs that.
+    var uses = reader.TypeReferences.Select(handle => reader.GetString(reader.GetTypeReference(handle).Name)).Concat(reader.MemberReferences.Select(handle => reader.GetMemberReference(handle)).Where(member => member.Parent.Kind == HandleKind.TypeReference)
+        .Select(member => reader.GetString(reader.GetTypeReference((TypeReferenceHandle)member.Parent).Name) + "." + reader.GetString(member.Name)));
+    var found = uses.Where(name => name.StartsWith("Assembly.Load") || name is "AssemblyLoadContext" or "AssemblyBuilder" or "DynamicMethod" or "CSharpCompilation" or "AppDomain.Load" or "Environment.get_ProcessPath").Distinct()
+        .Concat(new[] { "-headless", "custom event", "customEvents", "CodeAnalysis" }.Where(word => new[] { Encoding.UTF8, Encoding.Unicode }.Any(encoding => image.AsSpan().IndexOf(encoding.GetBytes(word)) >= 0))).ToList();
+    check(found.Count == 0, "and it can't load code or start the game, and has no custom events: " + string.Join(", ", found));
+    check(!(Protocol.Rules + Protocol.AnswerRulesFor(true, true) + Protocol.WithAnswer(Protocol.Schema) + Protocol.ChapterRules + Protocol.ChapterSchema).Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI hears nothing of them");
+    check(File.Exists(Path.Combine(compiler, "Roslyn-ThirdPartyNotices.rtf")) && File.ReadAllText(Path.Combine(compiler, "Roslyn-LICENSE.txt")).Contains("Permission is hereby granted"), "the compiler comes with its licence texts");
+}
+
 // The debug data in our libraries gives the player's error logs line numbers. It must not tell who built them and where.
 static void NoPrivatePaths(Action<bool, string> check)
 {
     string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")).TrimEnd('\\', '/');
     string[] secrets = [.. new[] { root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) }.SelectMany(path => new[] { path, path.Replace('\\', '/'), path.Replace("\\", "\\\\") }).Distinct()]; // Also as in JSON.
-    foreach (string file in new[] { Path.Combine(root, "mod", "Assemblies", "RimSlop.dll"), Path.Combine(root, "mod", "Compiler", "RimSlop.Compiler.dll") })
+    foreach (string file in new[] { Path.Combine(root, "mod", "Assemblies", "RimSlop.dll"), Path.Combine(root, "custom-events", "mod", "Assemblies", "RimSlop.CustomEvents.dll"), Path.Combine(root, "custom-events", "mod", "Compiler", "RimSlop.Compiler.dll") })
     {
         if (!File.Exists(file)) { check(false, "no private paths: build the mod first: " + file); continue; }
         byte[] image = File.ReadAllBytes(file);

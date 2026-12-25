@@ -69,9 +69,10 @@ public static partial class Steps
     private const int MaxSteps = 20;
     private const int MaxDepth = 6;
 
-    private sealed record Block(Action<JsonObject, Check> Check, Func<JsonObject, Scene, Outcome> Run);
+    // Label: for one of an add-on, what it is called instead of its name. Such a step says itself with "threat" whether it is a big one.
+    internal sealed record Block(Action<JsonObject, Check> Check, Func<JsonObject, Scene, Outcome> Run, string Label = null);
 
-    private static readonly Dictionary<string, Block> Blocks = new()
+    internal static readonly Dictionary<string, Block> Blocks = new()
     {
         ["event"] = new(CheckEvent, RunEvent),
         ["quest"] = new(CheckQuest, RunQuest),
@@ -94,7 +95,6 @@ public static partial class Steps
         ["breakdown"] = new((step, _) => step.Remove("name"), RunBreakdown),
         ["delay"] = new((step, check) => Range(step, check, "hours", 0.5f, 240, 6), (_, _) => Outcome.Done), // Handled by RunList.
         ["chance"] = new(CheckChance, (_, _) => Outcome.Done), // Handled by RunList.
-        ["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => scene.Master.Workshop.Begin(step, scene)), // Only the workshop makes these.
     };
 
     // ---- Lists ----
@@ -193,12 +193,18 @@ public static partial class Steps
                     scene.Master.PlanRest(scene.Item, left, Hours(1), retry: true);
                     return;
                 }
-                string what = kind == "custom" ? "it" : $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim(); // The name of a custom event is only a fingerprint.
+                string what = Label(kind) ?? $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim();
                 outcome = scene.Fail($"the right moment for {what} never came, so it was skipped{(scene.WaitsFor == "" ? "" : ": " + scene.WaitsFor)}");
                 scene.Item.giveUpTick = Find.TickManager.TicksGame + GenDate.TicksPerDay / 2; // The steps after it may wait for their own moment.
                 if (left.Count == 0) scene.Item.why = ""; // It never happened.
             }
             string whyNot = Json.Str(step, "if_not");
+            if (Recorder.Asking && left.Count > 0)
+            {
+                if (whyNot != "") ForgetWhyNot(left);
+                scene.Master.PlanRest(scene.Item, left, 1, retry: false); // The game stands still until the player has answered.
+                return;
+            }
             if (outcome == Outcome.Failed) Excuse(scene.Item.title, whyNot, left);
             else if (whyNot != "") ForgetWhyNot(left);
         }
@@ -221,7 +227,10 @@ public static partial class Steps
         if (WhyNotOf(steps) is { } text) SendLetter(title, text, LetterDefOf.NegativeEvent);
     }
 
-    public static bool IsCustom(Planned item) => Json.Array(item.steps) is [JsonObject step, ..] && Json.Str(step, "do") == "custom";
+    private static string Label(string kind) => Blocks.TryGetValue(kind, out var block) ? block.Label : null;
+
+    // False if it begins with a step of an add-on that is gone. Those are never inside others.
+    public static bool Known(Planned item) => Json.Array(item.steps) is not [JsonObject step, ..] || Blocks.ContainsKey(Json.Str(step, "do"));
 
     // The reason these steps hold ready, or null.
     private static string WhyNotOf(IEnumerable<JsonObject> steps) =>
@@ -251,7 +260,7 @@ public static partial class Steps
             (tick, latest) = (tick + wait, latest + wait);
             if (kind == "event" && DefDatabase<IncidentDef>.GetNamedSilentFail(Json.Str(step, "name")) is { } def && Catalog.IsBigThreat(def)) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
             if (kind == "settlement") found.AddRange([(Rare.Settlement, tick), (Rare.Settlement, latest)]);
-            if (kind == "custom" && Json.Bool(step, "threat")) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
+            if (Label(kind) != null && Json.Bool(step, "threat")) found.AddRange([(Rare.BigThreat, tick), (Rare.BigThreat, latest)]);
             if (kind != "chance") continue;
             var (first, last) = (int.MaxValue, latest);
             foreach (string inner in (string[])["steps", "otherwise"])
@@ -301,11 +310,11 @@ public static partial class Steps
     {
         string In(JsonObject from, string key) => depth == 0 ? "[...]" : $"[{(Json.List(from, key).Any() ? Summary(Json.List(from, key), depth - 1) : "nothing")}]";
         string title = Json.Str(step, "title"), kind = Json.Str(step, "do"), about = kind + (title == "" ? "" : $" \"{title}\"");
+        if (Label(kind) is { } label) return label;
         switch (kind)
         {
             case "delay": return $"{Json.Num(step, "hours"):0.#}h later";
             case "chance": return $"{Json.Num(step, "percent"):0}% chance {In(step, "steps")}{(Json.List(step, "otherwise").Any() ? " otherwise " + In(step, "otherwise") : "")}";
-            case "custom": return "a custom event";
             case "letter": return about + (Json.List(step, "choices").Any() ? " with choices: " + string.Join("; ", Json.List(step, "choices").Select(choice => $"\"{Text.Clean(Json.Str(choice, "label"), 60)}\" {In(choice, "steps")}")) : "");
         }
         foreach (string key in (string[])["action", "kind", "name", "faction", "who", "with", "to"])
@@ -468,9 +477,20 @@ public static partial class Steps
             if (!CanFire(incident.Worker, parms)) return Outcome.Later;
         }
 
+        float share = normal > 0 ? parms.points / normal : Math.Min(Json.Num(step, "strength") ?? 1, GameMaster.Current.Rhythm.MaxStrength);
+        var windows = Find.WindowStack.Windows.ToHashSet();
         using (Recorder.Watch("AI", title, text))
+        using (OtherMods.Strength(parms, share))
         {
-            if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms))) return scene.Fail($"{incident.LabelCap} could not happen");
+            if (!Recorder.Fire(new FiringIncident(incident, null, parms), out string broken))
+                // Some say no although their letter is out, for example because they come later.
+                return broken == "" && title + text != "" && !Recorder.TakeWords() ? Outcome.Done : scene.Fail($"{incident.LabelCap} could not happen{broken}");
+            if (Recorder.NothingCame)
+            {
+                if (Find.WindowStack.Windows.FirstOrDefault(window => window.forcePause && !windows.Contains(window)) is not { } question) return scene.Fail($"{incident.LabelCap} was started, but nothing came of it so far");
+                Recorder.AwaitAnswer(question, scene.Master);
+                return Outcome.Done;
+            }
             // An event without a letter still gets its story told.
             if (title != "" && text != "" && Recorder.TakeWords()) SendLetter(title, text, LetterDefOf.NeutralEvent);
         }
@@ -492,7 +512,7 @@ public static partial class Steps
         var giver = IncidentDefOf.GiveQuest_Random;
         if (!CanFire(giver.Worker, parms)) return Outcome.Later;
         using (Recorder.Watch("AI"))
-            return Find.Storyteller.TryFire(new FiringIncident(giver, null, parms)) ? Outcome.Done : scene.Fail("the quest could not be offered");
+            return Recorder.Fire(new FiringIncident(giver, null, parms), out string broken) ? Outcome.Done : scene.Fail($"the quest {parms.questScriptDef.defName} could not be offered{broken}");
     }
 
     // ---- Letters ----
