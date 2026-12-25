@@ -19,6 +19,7 @@ public sealed record CustomIdea(string Title, float InDays, string Idea, string 
 
 public sealed class Plan
 {
+    public int MapId = -1; // The colony it was made and checked for.
     public CustomIdea Custom;
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
@@ -140,6 +141,7 @@ public sealed class Conversation
     {
         var plan = new Plan
         {
+            MapId = map.uniqueID,
             Reason = Text.Clean(Json.Str(answer, "reason"), 400),
             Notes = Text.Clean(Json.Str(answer, "notes"), 1000, lines: true),
             ChronicleAdd = Text.Clean(Json.Str(answer, "chronicle_add"), 400),

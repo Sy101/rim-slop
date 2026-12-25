@@ -101,7 +101,14 @@ public class Workshop : IExposable
         {
             if (Colony.Home == null) return;
             if (draft.tries >= MaxTries) { GiveUp(draft, "it was interrupted too often"); return; }
-            writer = new EventWriter(draft, Colony.Home);
+            // An error here would come back every frame, and the AI's plans would never be read again.
+            try { writer = new EventWriter(draft, Colony.Home); }
+            catch (Exception e)
+            {
+                Log.Warning("[Rim Slop] Could not start on a custom event. " + e);
+                GiveUp(draft, "something went wrong while preparing it");
+                return;
+            }
         }
         if (!writer.Poll()) return;
         var done = writer;
@@ -153,13 +160,14 @@ public class Workshop : IExposable
         // The player may have changed their mods since the rehearsal.
         if (built.Result.Type == null || EventBuilder.Missing(built.Result).Count > 0) return scene.Fail("it no longer fits this game");
         string title = scene.Item.title;
+        int mapId = scene.Map.uniqueID;
         if (Json.Bool(step, "threat")) lastThreatTick = Now;
         // After this tick, because the game is saved first. Not with one save only, there the player may not go back.
         // Not with the game's own queue for long work: that waits until the window is drawn, so never while the screen is locked.
         afterTick += () =>
         {
             if (!Find.GameInfo.permadeathMode) GameDataSaveLoader.SaveGame("Before a custom event");
-            Start(code, title, Colony.Home);
+            Start(code, title, Colony.HomeOf(mapId));
         };
         return Outcome.Done;
     }

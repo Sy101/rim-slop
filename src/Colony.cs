@@ -15,9 +15,15 @@ public static class Colony
         Find.Maps.Where(map => map.IsPlayerHome).OrderByDescending(map => map.mapPawns.FreeColonistsSpawnedCount).FirstOrDefault()
         ?? Find.Maps.Where(map => !map.IsPocketMap && map.mapPawns.FreeColonistsSpawnedCount > 0).FirstOrDefault();
 
-    public static List<(string key, IIncidentTarget target)> Places()
+    // The colony with this id. If it is gone, or its people moved on and left the map behind, the main one takes its place, as for -1.
+    public static Map HomeOf(int mapId) => Find.Maps.Find(map => map.uniqueID == mapId && Lived(map)) ?? Home;
+
+    private static bool Lived(Map map) => map.IsPlayerHome || (!map.IsPocketMap && map.mapPawns.FreeColonistsSpawnedCount > 0);
+
+    // As seen from this colony, or from the main one.
+    public static List<(string key, IIncidentTarget target)> Places(Map home = null)
     {
-        var home = Home;
+        home ??= Home;
         var places = new List<(string, IIncidentTarget)>();
         if (home != null) places.Add(("home", home));
         places.AddRange(Find.Maps.Where(map => map != home && !map.IsPocketMap && (map.IsPlayerHome || map.mapPawns.FreeColonistsSpawnedCount > 0))
@@ -28,7 +34,9 @@ public static class Colony
         return places;
     }
 
-    public static IIncidentTarget Place(string key) => Places().FirstOrDefault(place => place.key == key).target;
+    // "home" is the colony the plan was made for. A map keeps its key when it becomes the main one.
+    public static IIncidentTarget Place(string key, Map home) =>
+        Find.Maps.Find(map => key == "map" + map.uniqueID && Lived(map)) ?? Places(home).FirstOrDefault(place => place.key == key).target;
 
     public static List<Pawn> People() =>
         PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_Colonists
