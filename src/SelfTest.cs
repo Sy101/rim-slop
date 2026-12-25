@@ -408,6 +408,9 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("standin");
         foreach (int _ in Frames(20)) yield return 0;
+        // The last failure was one without any answer.
+        string copied = ProblemReport.Write();
+        Check(copied.Contains("Problem: " + Master.Problem) && copied.Contains("nothing came back") && copied.Contains("CAN HAPPEN NOW") && copied.Contains("- 0 hours ago: No new plan.") && NothingPrivate(copied), $"a problem report has the problem, the request and no user name: {copied.Length} characters");
 
         // 6. The call limit, and coming back.
         int asked = Asked;
@@ -695,6 +698,8 @@ public partial class SelfTest(Game game) : GameComponent
     }
 
     // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
+    private static bool NothingPrivate(string report) => !new[] { Environment.UserName, Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "sk-test" }.Any(each => report.Contains(each, StringComparison.OrdinalIgnoreCase));
+
     private static IEnumerable<int> WebService()
     {
         const string Secret = "sk-test-0123456789wxyz";
@@ -765,6 +770,32 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == asked && Master.Problem == "" && Master.Plans.Any(item => item.title == "From the web"), "a web service makes the plan, without Claude Code: " + Master.Problem);
         Check(body.IsCompletedSuccessfully && JsonNode.Parse(body.Result) is { } request && (string)request["model"] == "qwen3:8b" && ((string)request["messages"][1]["content"]).Contains("CAN HAPPEN NOW"), "it got the model name and the report");
+
+        // A service that repeats the key and names a folder of the player, in an answer that is no plan.
+        Set.Key = Secret;
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Log.Warning($"[Rim Slop] A test: {home} {Secret}");
+        var refusing = Task.Run(async () => (await server.GetContextAsync()).Response.Close(System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["note"] = $"No plan for {Secret} in {home}\\models. The end." }.ToJsonString()), false));
+        foreach (int _ in PlanRound()) yield return 0;
+        string report = ProblemReport.Write();
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "problem-report.txt"), report);
+        Check(report.Contains("(200) {\"note\":\"No plan for (key) in ") && report.Contains("models. The end.") && report.Contains("A test: ") && report.Contains("CAN HAPPEN NOW") && NothingPrivate(report), $"an answer that can't be read is in the problem report word for word, without the key and the user name: {report.Length} characters");
+        (Set.service, Set.model) = ("claude", "sonnet");
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        report = ProblemReport.Write();
+        Check(Master.Problem == "" && report.Contains("(200) {\"note\"") && report.Contains("\"reason\": \"test\"") && report.Split("CAN HAPPEN NOW").Length == 3 && NothingPrivate(report), $"the next try doesn't push the failed one out: {report.Length} characters");
+        ProblemReport.Sent("A long one", Set.Service, null, "x", "low", "THE START" + new string('x', 200_000) + "THE END").Reply = Task.FromResult(new AiReply(null, "No."));
+        report = ProblemReport.Write();
+        Check(report.Length is > 55_000 and <= 60_100 && report.Contains("THE START") && report.Contains("THE END") && report.Contains("characters left out"), $"a long report is cut in the middle, so it fits into an issue on GitHub: {report.Length} characters");
+        // The real clipboard, only if what is on it can be put back.
+        if (UnityEngine.GUIUtility.systemCopyBuffer is { Length: > 0 } before)
+        {
+            UnityEngine.GUIUtility.systemCopyBuffer = report;
+            bool same = UnityEngine.GUIUtility.systemCopyBuffer.ReplaceLineEndings() == report.ReplaceLineEndings();
+            UnityEngine.GUIUtility.systemCopyBuffer = before;
+            Check(same, "a report of full length fits on the clipboard");
+        }
         (Set.service, Set.model) = ("claude", "sonnet");
     }
 

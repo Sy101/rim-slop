@@ -24,6 +24,7 @@ public sealed class EventWriter
     private readonly Draft draft;
     private readonly string title;
     private Task<AiReply> asking;
+    private Exchange asked;
     private Task<Built> building;
     private RehearsalRun rehearsal;
     private int lookups, fixes, failures;
@@ -104,6 +105,7 @@ public sealed class EventWriter
         else if (asking is { IsCompleted: true })
         {
             var reply = asking.Result;
+            asked.Problem = reply.Error;
             asking = null;
             if (reply.Unsent) Settings.Current.ReturnCall();
             if (reply.Answer != null) { failures = 0; Handle(reply.Answer); }
@@ -148,9 +150,10 @@ public sealed class EventWriter
         counted = true;
         string text = message.ToString();
         var (model, effort, timeout) = fixes > 0 ? repairing : writing;
-        asking = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token)
-            : WebAi.Ask(service.Name, address, key, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token));
+        var sent = asked = ProblemReport.Sent(fixes > 0 ? "Correcting a custom event" : "Writing a custom event", service, program, model, effort, text);
+        asking = sent.Reply = Task.Run(() => service.Program != null
+            ? Programs.Ask(service, program, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token, sent.Hear)
+            : WebAi.Ask(service.Name, address, key, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token, sent.Hear));
     }
 
     private void Handle(JsonObject answer)

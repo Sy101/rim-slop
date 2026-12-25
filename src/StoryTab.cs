@@ -61,9 +61,16 @@ public class MainTabWindow_Story : MainTabWindow
         float y = 38, detailsHeight = Verse.Text.CalcHeight(details, inRect.width);
         Widgets.Label(new Rect(0, y, inRect.width, detailsHeight), details);
         y += detailsHeight;
+        var report = new Rect(inRect.width - 170, y, 170, 28);
+        TooltipHandler.TipRegion(report, "Something went wrong, or the AI did something odd? This copies its last request and answer, to paste into a bug report. Nothing is sent.\n\n" + ProblemReport.Warning);
+        if (Widgets.ButtonText(report, "Copy problem report"))
+        {
+            GUIUtility.systemCopyBuffer = ProblemReport.Write();
+            Messages.Message("Problem report copied. It contains your colony and spoilers, but no API keys. Read it before you post it.", MessageTypeDefOf.NeutralEvent, historical: false);
+        }
         if (settings.aiOn)
         {
-            var usage = new Rect(0, y, inRect.width, 24);
+            var usage = new Rect(0, y, report.x - 10, 24);
             GUI.color = ColoredText.SubtleGrayColor;
             Widgets.Label(usage, settings.Usage);
             GUI.color = Color.white;
@@ -189,7 +196,7 @@ public class Alert_StandIn : Alert
     }
 
     public override TaggedString GetExplanation() =>
-        $"{GameMaster.Current?.Backup.LabelCap}, your backup storyteller, is standing in, so events are chosen the normal way.\n\n{GameMaster.Current?.Problem}\n\nThe AI tries again by itself. Click to see more.";
+        $"{GameMaster.Current?.Backup.LabelCap}, your backup storyteller, is standing in, so events are chosen the normal way.\n\n{GameMaster.Current?.Problem}\n\nThe AI tries again by itself. Click to see more, or to copy a problem report.";
 
     public override AlertReport GetReport() => GameMaster.Current is { Active: true, AiInCharge: false, Problem: not "" } && Settings.Current.aiOn;
 

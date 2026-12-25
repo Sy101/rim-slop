@@ -149,14 +149,27 @@ static async Task<int> Checks()
         "five storytellers have a personality, and it is in the rules");
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && Protocol.RulesFor(new string('x', 1500), true).Length + Protocol.SchemaWithCustom.Length < 25_000 && Protocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
+    // What a problem report must never hold, in every way a program may write it.
+    const string Private = "sk-live-abcdef123456", Plain = "Zq8/x+Yw=0pLm";
+    string Hide(string text) => Text.WithoutPrivate(text, [Private, Plain, "", "x", null], ["Jörg O'Neil", "jo", "", null]);
+    foreach (string leak in (string[])[
+        @"Could not find C:\Users\Jörg O'Neil\AppData\x.exe", @"{""path"":""C:\\Users\\Jörg O'Neil\\x""}", new JsonObject { ["path"] = @"C:\Users\Jörg O'Neil\x", ["who"] = "'Jörg O'Neil'" }.ToJsonString(), "file:///C:/Users/J%C3%B6rg%20O%27Neil/x",
+        @"D:\profiles\JÖRG O'NEIL\x", "/home/Jörg O'Neil", "hi Jörg O'Neil!", @"projects\C--Users-Jörg-O-Neil-x", @"a\nJörg O'Neil\n", @"C:\Users\JRGO'N~1\Temp", @"C:\Users\someone else", "/Users/someone/else", "mail someone.else@example.com now",
+        "key " + Private, "KEY:" + Plain, new JsonObject { ["k"] = Plain }.ToJsonString(), "?key=" + Uri.EscapeDataString(Plain), "wrong key sk-old-***wxyz", "Authorization: Bearer 0a1b2c3d4e5f", @"token\neyJhbGciOi.eyJzdWIi.abc", "http://me:hunter2@localhost:11434/v1"])
+        Check(Hide(leak) is var hidden && !Regex.IsMatch(hidden, @"rg\W*(O|%20O|\\)|neil|JRGO'N~1|someone|sk-|abcdef|Zq8|0pLm|wxyz|0a1b2c|eyJ|hunter2", RegexOptions.IgnoreCase) && (hidden.Contains("(user)") || hidden.Contains("(key)") || hidden.Contains("(mail)")), $"private: {leak} -> {hidden}");
+    const string Harmless = "- #12 Jo, 34, at home: task-oriented, Bearer authentication required. x https://example.com/a?b=1 {\"do\":\"event\",\"target\":\"home\"}";
+    Check(Hide(Harmless) == Harmless, "the rest of a report stays as it is: " + Hide(Harmless));
+    Check(Text.WithoutPrivate("昨晚小明死了, 昨晚Rose死了, Rosemary", [], ["小明", "Rose"]) == "昨晚(user)死了, 昨晚(user)死了, Rosemary", "private: a user name in a language without spaces");
+
     string me = Environment.ProcessPath, folder = Path.Combine(Path.GetTempPath(), "rimslop-test", "offline");
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     Directory.CreateDirectory(folder);
     Environment.SetEnvironmentVariable("RIMSLOP_FAKE", folder);
     int count = 0;
     void Next(string mode, string answer = "null") => File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), $$"""{"mode":"{{mode}}","answer":{{answer}}}""");
+    string heard = null;
     Task<AiReply> Ask(double seconds = 20, CancellationToken cancel = default) => AskAs("claude", "claude-haiku-5-5", "max", seconds, cancel);
-    Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, "Héllo \"wörld\" \ud83d\ude00\nline 2", TimeSpan.FromSeconds(seconds), cancel);
+    Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, "Héllo \"wörld\" \ud83d\ude00\nline 2", TimeSpan.FromSeconds(seconds), cancel, text => heard = text);
 
     Next("answer", """{"reason":"é😀"}""");
     var reply = await Ask();
@@ -169,6 +182,7 @@ static async Task<int> Checks()
     Check((await Ask()).Error is { } crash && crash.Contains("code 3") && crash.Contains("Fake crash"), "a crash is reported");
     Next("garbage");
     Check((await Ask()).Error is { } garbage && !garbage.Contains('<') && !garbage.Contains('{'), "garbage is reported, cleaned");
+    Check(heard.Contains("Here is <b>your</b> plan: {\"events\": [oops"), "and kept word for word for a problem report");
     Next("limit");
     Check((await Ask()).Error == "Claude Code said: Usage limit reached", "Claude's own error is passed on");
     Next("hang");
@@ -264,7 +278,7 @@ static async Task<int> Checks()
     server.Start();
     async Task<(AiReply reply, JsonObject[] sent, string auth)> Web(string effort, string key, double seconds, params (int code, string body)[] answers)
     {
-        var asking = WebAi.Ask("Testco", address + "/", key, "some/model:1", effort, "RULES", """{"type":"object"}""", "Héllo", TimeSpan.FromSeconds(seconds), default);
+        var asking = WebAi.Ask("Testco", address + "/", key, "some/model:1", effort, "RULES", """{"type":"object"}""", "Héllo", TimeSpan.FromSeconds(seconds), default, text => heard = text);
         var sent = new JsonObject[answers.Length];
         string auth = null;
         for (int i = 0; i < answers.Length; i++)
@@ -291,6 +305,7 @@ static async Task<int> Checks()
     Check((string)web.reply.Answer?["reason"] == "parts", "an answer in parts is put together, without the thoughts");
     web = await Web("low", Key, 20, (401, """{"error":{"message":"Wrong \"key\" KEY","code":1}}""".Replace("KEY", Key)));
     Check(web.reply.Error == "Testco said (401): Wrong \"key\" (key)", "an error is passed on once, without the key: " + web.reply.Error);
+    Check(heard.StartsWith("(401) {") && heard.Contains("(key)") && !heard.Contains(Key), "what the service sent is kept for a problem report, without the key: " + heard);
     string[] shapes = ["""[{"error":{"code":400,"message":"why"}}]""", """{"detail":"why"}""", """{"code":"x","error":"why"}"""];
     foreach (string shape in shapes) Check((await Web("low", Key, 20, (429, shape))).reply.Error == "Testco said (429): why", "error text is found in " + shape);
     foreach (string bad in (string[])["<html>", "[]", "{}", Says("no plan today"), Says("{oops}"), Says(null), Says("[1]"), Says("""{"a":1,"a":2}""")])
