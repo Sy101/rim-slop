@@ -130,6 +130,7 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 1. **Idea:** a plan may contain `custom`: missing (what events and recipes can't do, no idea is taken without it), title, in_days (3 to 15) and the idea in words.
 2. **Writing** (`EventWriter.cs`): a second talk, with its own rules and model. The AI looks up what the game offers (`EventReference.cs` reads it from the running game, because models remember older versions) and sends one class, `Event : StoryEvent`.
 3. **Check** (`compiler/`, `Allowed.cs`): compiled with Roslyn in memory. The reference tables of the finished library may only name what is on the allow list: no files, network, processes, reflection or threads. This is the part that protects the computer, so read a type's members before adding it.
+   `CheckWrites` reads the source and refuses changes to definitions and to the game's static fields (`GenAdj.CardinalDirections.Shuffle()`), which would last until the game is restarted. It follows a variable only to the value it is declared with. Of the static properties of allowed types only `Rand.Seed` can be set, and that is refused by name: check this again when adding a type.
 4. **Rehearsal** (`Rehearsal.cs`): a hidden second copy of the game (`-headless`) loads a copy of the colony with the same mods, runs the event, saves and loads in the middle, tries every answer to the first question and looks for new errors, too many enemies or gifts, direct kills and slowdowns.
 5. **Fixing:** problems go back to Claude, six times at most. Only what passes is put on the calendar (`Workshop.cs`).
 
@@ -176,7 +177,7 @@ Steps 1 to 6 are done.
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
 Tests:
-- `dotnet run --project tests`: a few seconds, without the game. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
+- `dotnet run --project tests`: a few seconds, without the game. Never two at once, also not from two checkouts: they share a port, a temp folder and the check for left-over processes. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
 - `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
 - `./test.ps1 -Custom`: a few minutes. Custom events from idea to event, with a real rehearsal in a hidden second copy.
 - `./test.ps1 -Bench`: about half a minute. Measures how long each part of the mod keeps the game waiting, in a colony with a full history. Compare it before and after a change.
@@ -184,6 +185,7 @@ Tests:
 - `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
 
 ## Before publishing
+- **Private paths:** the debug data inside our DLLs (it gives error logs their line numbers) held the builder's folder and user name. `PathMap` in both project files removes it, and Source Link is off because its data held the path too. `DeterministicSourcePaths` is no alternative: without `.git` it leaves the path in. After changing such a property on the command line only, build with `--no-incremental`, otherwise the old DLL stays. The tests check the built DLLs, so build before testing and publishing.
 - **Compiler:** the mod folder needs `mod/Compiler` (about 10 MB, `dotnet build compiler -c Release`). Roslyn is MIT licensed, so add its licence text.
 - **Claude:** Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) don't let third-party developers offer Claude login or route requests through users' plans without approval. Starting the player's own unmodified Claude Code is a grey area, so ask Anthropic first. Never read or store login tokens.
 - **ChatGPT:** OpenAI has a [plan sign-in for open-source and local apps](https://developers.openai.com/siwc/token-sharing-open-source). Exact eligibility is unconfirmed.
