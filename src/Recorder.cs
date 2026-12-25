@@ -93,7 +93,7 @@ public static class Recorder
             {
                 string label = let.Label.Resolve();
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
-                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}");
+                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: true);
             });
         }
     }
@@ -139,7 +139,7 @@ public static class Recorder
 
     private static void Gone(GameMaster master, Pawn pawn, string how)
     {
-        master.Record($"{Colony.Tag(pawn)} was {how}"); // The game sends no letter about it.
+        master.Record($"{Colony.Tag(pawn)} was {how}", told: true); // The game sends no letter about it.
         master.Forget(pawn);
     }
 
@@ -154,7 +154,7 @@ public static class Recorder
             if (pawn.HostFaction == Faction.OfPlayer && what != AdaptationEvent.Downed) master.Forget(pawn);
             return;
         }
-        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down"); return; }
+        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down", told: true); return; }
         master.Milestone(Colony.Tag(pawn) + (what == AdaptationEvent.Died ? " died" : what == AdaptationEvent.Kidnapped ? " was kidnapped" : " was left behind"));
         master.Forget(pawn);
         master.PlanSoon();

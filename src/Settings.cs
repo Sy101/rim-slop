@@ -399,7 +399,7 @@ public class RimSlopMod : Mod
             "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
         Job(list, settings, "Plan the story", settings.model, settings.Planning.model, value => settings.model = value,
             settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Efforts.First(each => each.id == value).seconds), null,
-            "Decides what happens in your colony. This is the model from the AI page.");
+            "Decides what happens in your colony, and writes a chapter when you ask for one. This is the model from the AI page.");
         Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
             settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
             "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
