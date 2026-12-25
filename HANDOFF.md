@@ -197,6 +197,8 @@ A small loop of our own. The AI answers each round with either lookups (a coloni
 
 **People:** everybody has one line in the report. The lookup `colonist` gives the whole file of one person, up to 6,000 characters (about 1,500 tokens), or more on one topic with a word after the name ("#123 health"). It also finds prisoners, guests, visitors, faction leaders, relatives, the kidnapped and the dead, but steps can only be about the player's own people. The rules ask for it before the AI writes something personal.
 
+**Language:** the last line of the report names the language of the game, and the rules say to write everything the player reads in it (`Briefing.Language`). Names, internal names and the JSON stay as they are. The AI writes people as "Rose #123" in every language. The number is removed before the player sees it, also next to letters of a language without spaces, and when the name has another ending (`Text.EndsWithName`). The mod's own windows and lines are still English.
+
 **Broken mods:** every part, line and fact of what the AI reads is guarded on its own (`Briefing.Safely`). What throws is left out, with one warning in the log.
 
 Claude Code is used only as "text in, JSON out", with its own tools switched off, so no MCP server is needed. Codex and Antigravity are used the same way.
@@ -242,7 +244,7 @@ Tests:
 - `./test.ps1 -Bench`: about half a minute. Measures how long each part of the mod keeps the game waiting, in a colony with a full history. Compare it before and after a change.
 - `./test.ps1 -Live -Idea "..." -Model opus -MaxCalls 12`: the real Claude Code writes one custom event. The talk and the code end up in `%TEMP%\rimslop-test-custom\live`. Uses the plan.
 - `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
-- `./test.ps1 -Long`: a colony of seven plays 30 days without a person, to see how the story, the pacing and the difficulty hold up. `-Fake` does it for free, `-Continue` goes on from the last save. Other switches: `-Days`, `-MaxCalls` (a hard stop for the whole run, by default three a day), `-Difficulty`, `-Backup`, `-Seed`, `-Model`, `-Effort`.
+- `./test.ps1 -Long`: a colony of seven plays 30 days without a person, to see how the story, the pacing and the difficulty hold up. `-Fake` does it for free, `-Continue` goes on from the last save. Other switches: `-Language 'German (Deutsch)'` (also for `-Live`), `-Days`, `-MaxCalls` (a hard stop for the whole run, by default three a day), `-Difficulty`, `-Backup`, `-Seed`, `-Model`, `-Effort`.
   - Everything ends up in `%TEMP%\rimslop-long\<date-time>`, which no other test touches. Start with `summary.md`. `plans\` has every request, answer and accepted plan.
   - The colony is built by code (`Autopilot.cs`) and starts on day 60, only the clock is moved. The automatic player fights from behind sandbags, attacks sieges, fetches the downed, answers letters and accepts about half of the quests. It doesn't trade, travel, hunt or build more, and food, medicine and repair material are topped up when they run out. The summary lists each time.
   - The game stands still while the AI thinks. At this speed most of a day would pass during a request otherwise, and the pacing would say nothing. The limit per hour is replaced by `-MaxCalls`.
@@ -251,6 +253,7 @@ Tests:
 
 ## Before publishing
 - **Private paths:** the debug data inside our DLLs (it gives error logs their line numbers) held the builder's folder and user name. `PathMap` in both project files removes it, and Source Link is off because its data held the path too. `DeterministicSourcePaths` is no alternative: without `.git` it leaves the path in. After changing such a property on the command line only, build with `--no-incremental`, otherwise the old DLL stays. The tests check the built DLLs, so build before testing and publishing.
+- **Pictures:** `design/render.ps1` draws the Workshop preview and the mod icon from the files next to it. The title is the name in `About.xml` up to a colon, so run it again after a rename. The colony is a real screenshot of a staged scene, the rest is drawn by AI. Fake mods made AI thumbnails suspicious, so put ordinary screenshots on the Workshop page too.
 - **Compiler:** the mod folder needs `mod/Compiler` (about 10 MB, `dotnet build compiler -c Release`). Roslyn is MIT licensed, so add its licence text.
 - **Claude:** Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) don't let third-party developers offer Claude login or route requests through users' plans without approval. Starting the player's own unmodified Claude Code is a grey area. Decided on 25 December 2026: do as T3 Code does, which starts the player's own Claude Code too. That is no guarantee: [one of its users](https://github.com/pingdotgg/t3code/issues/52859) reports a Claude account put on hold, cause unknown. Never read or store login tokens.
 - **ChatGPT:** OpenAI has a [plan sign-in for open-source and local apps](https://developers.openai.com/siwc/token-sharing-open-source). Exact eligibility is unconfirmed.
