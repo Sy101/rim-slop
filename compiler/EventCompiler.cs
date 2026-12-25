@@ -101,10 +101,11 @@ public static class EventCompiler
     }
 
     private static readonly HashSet<string> Changes = ["Add", "AddRange", "AddDistinct", "AddItem", "Insert", "InsertRange", "Remove", "RemoveAt", "RemoveAll", "RemoveRange", "RemoveWhere", "RemoveLast", "Clear", "Sort", "SortBy",
-        "SortByDescending", "SortStable", "Reverse", "Shuffle", "SetOrAdd", "TryAdd", "UnionWith", "ExceptWith", "IntersectWith", "Enqueue", "Dequeue", "Push", "Pop"];
+        "SortByDescending", "SortStable", "Reverse", "Shuffle", "SetOrAdd", "TryAdd", "UnionWith", "ExceptWith", "IntersectWith", "Enqueue", "Dequeue", "Push", "Pop",
+        "AddUnique", "AddRangeUnique", "AddRangeFast", "PopFront", "SymmetricExceptWith", "Fill", "SetValue"];
 
-    // Game definitions are shared by everything of a kind, and changes to them are not undone by loading a save.
-    // shortcut: a list that is first put into a variable gets past this, follow variables if that ever happens. It lasts until the game is restarted.
+    // Game definitions are shared by everything of a kind, and changes to them and to the game's static fields are not undone by loading a save.
+    // shortcut: a variable is only followed to the value it is declared with. A list that gets into one later, or through a method, a foreach, a lambda, ?: or ??, gets past this, and so does copying into it with Array.Copy or CopyTo. It lasts until the game is restarted.
     private static void CheckWrites(SyntaxNode root, SemanticModel model, List<string> problems)
     {
         static IEnumerable<ExpressionSyntax> Parts(ExpressionSyntax target) => target is TupleExpressionSyntax tuple ? tuple.Arguments.SelectMany(argument => Parts(argument.Expression)) : [target];
@@ -119,6 +120,15 @@ public static class EventCompiler
             ConditionalAccessExpressionSyntax access => access.WhenNotNull,
             _ => null,
         };
+        // The list a call would change: what stands before the dot, or the first argument in Array.Sort(list). LINQ only reads, also in its Reverse.
+        ExpressionSyntax List(InvocationExpressionSyntax call) => model.GetSymbolInfo(call).Symbol switch
+        {
+            IMethodSymbol { ContainingType.Name: "Enumerable" } => null,
+            IMethodSymbol { IsStatic: true } => call.ArgumentList.Arguments.FirstOrDefault()?.Expression,
+            _ => Inner(call.Expression),
+        };
+        // What a variable was declared with, unless that made a copy, as with an IntVec3.
+        static ExpressionSyntax Source(ISymbol symbol) => symbol is ILocalSymbol { Type.IsReferenceType: true } && symbol.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax variable ? variable.Initializer?.Value : null;
         foreach (var node in root.DescendantNodes())
         {
             var changed = node switch
@@ -129,7 +139,7 @@ public static class EventCompiler
                 ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword } argument => argument.Expression,
                 RefExpressionSyntax reference => reference.Expression,
                 InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax or MemberBindingExpressionSyntax } call when Changes.Contains(Called(call))
-                    && Inner(call.Expression) is { } list && model.GetTypeInfo(list).Type?.SpecialType != SpecialType.System_String => list,
+                    && List(call) is { } list && model.GetTypeInfo(list).Type?.SpecialType != SpecialType.System_String => list,
                 _ => null,
             };
             foreach (var target in changed == null ? [] : Parts(changed)) for (var part = target; part != null;)
@@ -141,10 +151,17 @@ public static class EventCompiler
                     return false;
                 }
                 var symbol = model.GetSymbolInfo(part).Symbol;
-                var inner = Inner(part);
+                // Giving the variable itself another value changes nothing else.
+                var inner = Inner(part) ?? (part == target && node is not InvocationExpressionSyntax ? null : Source(symbol));
                 if (symbol is IFieldSymbol or IPropertySymbol && Shared(symbol.ContainingType) || inner != null && Shared(model.GetTypeInfo(inner).Type))
                 {
                     problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change a definition ({target}): it would change everything of that kind for good");
+                    break;
+                }
+                // The event has none of its own: CheckSource refuses them.
+                if (symbol is IFieldSymbol { IsStatic: true, IsConst: false })
+                {
+                    problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change the game's own static data ({part}): it would stay changed until the game is restarted. Use a variable of your own, for a list or array a copy made with ToList()");
                     break;
                 }
                 part = inner;

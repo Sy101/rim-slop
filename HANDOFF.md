@@ -44,8 +44,12 @@ Checked on 24 December 2026. The list is in `Service.cs`.
 | Open model on this computer | Ollama or LM Studio, over their OpenAI-style web API | Real plans with Ollama and `qwen3:8b`, outside the game: 16 s on an RTX 5070 Ti. LM Studio not tested |
 | API key: OpenAI, Gemini, Qwen, Mistral, DeepSeek, OpenRouter | The same web API | Addresses and error messages only. No real plan yet, because that needs keys |
 
+- **Only the plan:** a key in the environment comes before the plan's login, without a word. For Claude Code that is everything named `ANTHROPIC_...` or `CLAUDE_CODE_USE_...`, for Codex `CODEX_API_KEY` and the `OPENAI_...` workload identity (0.180 ignores `OPENAI_API_KEY` and `OPENAI_BASE_URL`). `Programs.Run` removes them. `CLAUDE_CODE_OAUTH_TOKEN` and `CODEX_ACCESS_TOKEN` are plan logins and stay.
+- **Claude Code's settings files** can hold a key or another address too, and `claude auth status` doesn't show the address, so both calls get `--setting-sources ""`. A proxy that is set only in those files is then ignored as well. An administrator's settings still count.
+- **Sign-in check:** before each request and for the connection test, `claude auth status` (JSON), `codex login status` (on the error output) or `agy login --status`. It costs no request. `codex login status` never mentions `CODEX_API_KEY`.
+- **Trying again:** what cost no request (no program, no key, signed out) is tried again every 4 hours of the game, real failures wait longer each time. Closing the settings tries at once, because the game then calls `Mod.WriteSettings`.
 - **Codex** has no single switch for "no tools", so we turn off each one. It stops at a switch it doesn't know, so a very old Codex has to be updated.
-- **Antigravity** has no place for rules, so they go in front of the report. The reasoning level is part of the model name. Signed out, it opens the browser at every try, so the mod asks `agy login --status` first. Google's [terms](https://antigravity.google/terms/) allow starting the unmodified program this way. The older Gemini CLI is left out: its terms call this a violation.
+- **Antigravity** has no place for rules, so they go in front of the report. The reasoning level is part of the model name. Signed out, it opens the browser at every try, so the sign-in check matters most there. Whether a key can replace its plan is not known. Google's [terms](https://antigravity.google/terms/) allow starting the unmodified program this way. The older Gemini CLI is left out: its terms call this a violation.
 - **Local models:** Ollama lets a model read only 4,000 tokens on graphics cards under 24 GB, and silently drops the rest, rules included. The mod notices and says so. `qwen3:8b` makes more mistakes than the big models, such as an event without a name.
 - **Web API:** models differ in which reasoning levels they accept. If one refuses, the mod asks again without the extras.
 - **Alibaba's Coding Plan** forbids use outside coding tools, so it is not offered.
@@ -62,6 +66,7 @@ Checked in the 1.7.5041 game code.
 - **Regular checks.** The game calls each component every 1,000 ticks, 60 times per in-game day.
 - **Don't use the game's event queue.** If an event in `Find.Storyteller.incidentQueue` throws, it is never removed: it throws again every tick and stops the rest of `StorytellerTick`. We need our own small scheduler that runs each event in its own try/catch.
 - **`CanFireNow` is cached per tick.** It ignores the parameters on a second call in the same tick, so checking one event for two targets can give a wrong answer. Spread checks over ticks and catch errors from modded events.
+- **Events that say yes and do nothing.** `IncidentWorker.TryExecute` returns true without running if the event has `requireColonistsPresent` (traders, visitors, refugee pods and more) and no free colonist is on the map. We ask that ourselves first (`Catalog.NobodyThere`), so such an event waits, and is not written down as if it had happened.
 - **AI-written letters.** `IncidentParms.customLetterText` only works on some events, and others show its `{BASETEXT}` mark to the player. So we put the AI's words on the first letter that arrives while the event runs (`Recorder.cs`).
 - **Raid strength has a floor.** Below `StorytellerUtility.GlobalPointsMin()` a raid can't pay for one raider and silently fails, which hits young colonies.
 - **A faction that is set is not checked.** With `IncidentParms.faction` filled in, `CanFireNow` skips the game's own test of who can come. A raid by someone who isn't hostile then silently becomes somebody else's, and one with fewer points than the faction needs logs an error. So we ask `FactionCanBeGroupSource`, the least points and the raid strategies ourselves (`Arrivals.cs`).
@@ -101,6 +106,10 @@ Decided: no difficulty setting of our own. There was one (Harshness), and it cou
 - **The choice** is on the game's storyteller screen, below our description. The game creates the colony's `Game`, with its components, before that screen opens, so the choice goes straight into `GameMaster` and is saved with the colony. The last one is kept in the mod settings as the default. Colonies from before take over the old setting. A mod that replaces that screen hides the choice, and the default counts.
 - **Past threats:** the game keeps only the last big threat of each map, and none for caravans. `GameMaster` keeps the last 50, whoever sent them and wherever they were, and all of them count for the gap.
 - **No stacking:** after a big threat of the AI, the backup storyteller's are skipped until the gap is over. Its own may come as close to each other as it likes.
+
+### More than one colony
+- The main colony is the one with the most colonists, so it can change at any time. A plan, a letter and what comes of them keep the id of the colony they were made for (`Colony.HomeOf`). "home" in a step means that colony.
+- If that colony is gone, the main one takes over. A gravship destroys the map it leaves, also the last one, so there may be no map at all during the flight. With a grav anchor the old map stays. If it is still a home of the player, plans and prices stay there, even with nobody on it.
 
 ### Settings
 Three pages: **AI** (which one, how often), **Story** (what the AI decides) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
@@ -143,6 +152,7 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 1. **Idea:** a plan may contain `custom`: missing (what events and recipes can't do, no idea is taken without it), title, in_days (3 to 15) and the idea in words.
 2. **Writing** (`EventWriter.cs`): a second talk, with its own rules and model. The AI looks up what the game offers (`EventReference.cs` reads it from the running game, because models remember older versions) and sends one class, `Event : StoryEvent`.
 3. **Check** (`compiler/`, `Allowed.cs`): compiled with Roslyn in memory. The reference tables of the finished library may only name what is on the allow list: no files, network, processes, reflection or threads. This is the part that protects the computer, so read a type's members before adding it.
+   `CheckWrites` reads the source and refuses changes to definitions and to the game's static fields (`GenAdj.CardinalDirections.Shuffle()`), which would last until the game is restarted. It follows a variable only to the value it is declared with. Of the static properties of allowed types only `Rand.Seed` can be set, and that is refused by name: check this again when adding a type.
 4. **Rehearsal** (`Rehearsal.cs`): a hidden second copy of the game (`-headless`) loads a copy of the colony with the same mods, runs the event, saves and loads in the middle, tries every answer to the first question and looks for new errors, too many enemies or gifts, direct kills and slowdowns.
 5. **Fixing:** problems go back to Claude, six times at most. Only what passes is put on the calendar (`Workshop.cs`).
 
@@ -199,7 +209,7 @@ Steps 1 to 6 are done.
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
 Tests:
-- `dotnet run --project tests`: a few seconds, without the game. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
+- `dotnet run --project tests`: a few seconds, without the game. Never two at once, also not from two checkouts: they share a port, a temp folder and the check for left-over processes. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
 - `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
   The THREATS part of the report for Cassandra, Phoebe and Randy ends up in `%TEMP%\rimslop-test\threats.txt`.
 - `./test.ps1 -Custom`: a few minutes. Custom events from idea to event, with a real rehearsal in a hidden second copy.
@@ -214,6 +224,7 @@ Tests:
   - The game draws people where they were while time is paused, and the tests always move time themselves. So a test has to reset `pawn.Drawer.tweener` before a screenshot.
 
 ## Before publishing
+- **Private paths:** the debug data inside our DLLs (it gives error logs their line numbers) held the builder's folder and user name. `PathMap` in both project files removes it, and Source Link is off because its data held the path too. `DeterministicSourcePaths` is no alternative: without `.git` it leaves the path in. After changing such a property on the command line only, build with `--no-incremental`, otherwise the old DLL stays. The tests check the built DLLs, so build before testing and publishing.
 - **Compiler:** the mod folder needs `mod/Compiler` (about 10 MB, `dotnet build compiler -c Release`). Roslyn is MIT licensed, so add its licence text.
 - **Claude:** Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) don't let third-party developers offer Claude login or route requests through users' plans without approval. Starting the player's own unmodified Claude Code is a grey area, so ask Anthropic first. Never read or store login tokens.
 - **ChatGPT:** OpenAI has a [plan sign-in for open-source and local apps](https://developers.openai.com/siwc/token-sharing-open-source). Exact eligibility is unconfirmed.

@@ -105,7 +105,7 @@ public static partial class Steps
 
         problem = WrongFaction(incident.Worker, faction);
         if (problem != null && !faction.defeated && !(faction.def.permanentEnemy && incident.Worker is not IncidentWorker_RaidEnemy) && (!check.Soon || check.Swayed.Contains(faction.Name))) return; // It may have changed sides by then.
-        var target = Colony.Place(Json.Str(step, "target"));
+        var target = Colony.Place(Json.Str(step, "target"), check.Map);
         if (problem == null && check.Soon && target != null)
         {
             var parms = ParmsFor(incident, target, step, out float normal);

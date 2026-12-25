@@ -50,7 +50,7 @@ public static class Allowed
         -Verse.Map..ctor
         -*.ExposeData -*.PostExposeData -*.PostLoad -*.ResolveReferences -*.ClearCachedData -*.FinalizeLoading -*.FinalizeInit -*.ConstructComponents -*.InitializeComps
         -Verse.Map.Dispose -Verse.TickManager.DoSingleTick -Verse.TickManager.DebugSetTicksGame -Verse.TickManager.TickManagerUpdate -Verse.Rand.PopState -Verse.Rand.PushState -Verse.Rand.set_Seed
-        -RimWorld.FactionManager.Remove -RimWorld.FactionManager.Add -RimWorld.FactionUtility.ResetAllFactionRelations
+        -RimWorld.StatExtension.SetStatBaseValue -RimWorld.FactionManager.Remove -RimWorld.FactionManager.Add -RimWorld.FactionUtility.ResetAllFactionRelations
         """;
 
     public static readonly HashSet<string> Names = [.. Read(Game), .. Read(Basics), .. Refused.Split((char[])[' ', '\n', '\r'], System.StringSplitOptions.RemoveEmptyEntries)];

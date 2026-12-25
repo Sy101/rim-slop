@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,8 +16,8 @@ using System.Threading.Tasks;
 using System.Xml;
 using RimSlop;
 
-if (args is ["login", "--status"]) return Environment.GetEnvironmentVariable("RIMSLOP_SIGNED_OUT") == "1" ? 1 : 0;
-if (args.Length > 0 && args[0] is "-p" or "exec" or "--input-format") return FakeProgram(args);
+if (args is ["--setting-sources", "", "auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
+if (args.Length > 0 && args[0] is "--setting-sources" or "exec" or "--input-format") return FakeProgram(args);
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
 
@@ -32,6 +36,16 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     return reply.Error == null ? 0 : 1;
 }
 
+// Says how it is signed in: as in RIMSLOP_LOGIN, in Claude Code's words, or else with the plan. A key in the environment comes first, as with the real one.
+static int FakeSignIn(string id)
+{
+    string login = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") ?? (id == "claude" && Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") != null ? "api_key" : "claude.ai");
+    if (login == "crash") { Console.Error.WriteLine("Fake crash"); return 3; }
+    if (id == "claude") Console.Write(new JsonObject { ["loggedIn"] = login != "none", ["authMethod"] = login }.ToJsonString());
+    if (id == "codex") Console.Error.WriteLine(login switch { "none" => "Not logged in", "api_key" => "API key configured - sk-fake-***67890", _ => "Logged in using ChatGPT" });
+    return login == "none" ? 1 : 0;
+}
+
 // Plays Claude Code, Codex or Antigravity, going by the arguments. Takes the first answer file from the folder in RIMSLOP_FAKE. Its "mode" says how to behave.
 static int FakeProgram(string[] args)
 {
@@ -41,6 +55,7 @@ static int FakeProgram(string[] args)
     int number = Directory.GetFiles(folder, "prompt-*.txt").Length + 1;
     File.WriteAllText(Path.Combine(folder, $"prompt-{number:00}.txt"), prompt);
     File.WriteAllLines(Path.Combine(folder, $"args-{number:00}.txt"), args);
+    File.WriteAllLines(Path.Combine(folder, $"env-{number:00}.txt"), Environment.GetEnvironmentVariables().Keys.Cast<string>());
 
     string next = Directory.GetFiles(folder, "answer-*.json").Order().FirstOrDefault();
     var script = next == null ? [] : JsonNode.Parse(File.ReadAllText(next)).AsObject();
@@ -155,14 +170,40 @@ static async Task<int> Checks()
     reply = await AskAs("antigravity", "gemini-helium", "max");
     Check((string)reply.Answer?["reason"] == "é😀" && Sent("args").Contains("gemini-helium-high"), "Antigravity: the answer arrives, and the level goes into the model name " + reply.Error);
     Check(Sent("prompt").TrimEnd() is { } line && !line.Contains('\n') && (string)JsonNode.Parse(line)["message"]["content"] is { } told && told.StartsWith(Protocol.Rules) && told.EndsWith("Héllo \"wörld\" \ud83d\ude00\nline 2"), "Antigravity: rules and report are one line");
-    int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
-    Environment.SetEnvironmentVariable("RIMSLOP_SIGNED_OUT", "1");
-    Check((await AskAs("antigravity", "x", "low")).Error.Contains("not signed in") && Directory.GetFiles(folder, "prompt-*.txt").Length == prompts, "Antigravity: signed out, nothing is asked and the player is told");
-    Environment.SetEnvironmentVariable("RIMSLOP_SIGNED_OUT", null);
     Next("answer", """{"reason":"x"}""");
     Check((await AskAs("antigravity", "gemini-4-neon-low", "low")).Error == null && Sent("args").ReplaceLineEndings("\n").Contains("\ngemini-4-neon-low\n"), "Antigravity: an exact model name stays as it is");
     Next("failed");
     Check((await AskAs("antigravity", "x", "low")).Error == "Antigravity said: Quota used up", "Antigravity: its own error is passed on");
+
+    // Only ever on the player's plan.
+    string[] costly = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"], plan = ["CLAUDE_CODE_OAUTH_TOKEN", "CODEX_ACCESS_TOKEN"];
+    foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, "x");
+    foreach (var (id, starts) in new[] { ("claude", new[] { "ANTHROPIC_", "CLAUDE_CODE_USE_" }), ("codex", ["OPENAI_", "CODEX_API_KEY"]) })
+    {
+        Next("answer", """{"reason":"x"}""");
+        reply = await AskAs(id, "x", "low");
+        var passed = Sent("env").ReplaceLineEndings("\n").Split('\n');
+        Check(reply.Error == null && !passed.Any(name => starts.Any(name.StartsWith)) && plan.All(passed.Contains), $"{id}: keys, cloud services and other addresses are not passed on, plan logins are {reply.Error}");
+    }
+    async Task<bool> Refused(string id, string login, string because = "is not signed in with a ")
+    {
+        int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", login);
+        var refusal = await AskAs(id, "x", "low");
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        return refusal.Unsent && refusal.Error.Contains(because) && Directory.GetFiles(folder, "prompt-*.txt").Length == prompts;
+    }
+    foreach (string login in (string[])["none", "api_key", "api_key_helper", "third_party", "something_new"]) Check(await Refused("claude", login), $"Claude Code: with the login \"{login}\" nothing is asked and the player is told");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
+    Check(await Programs.SignInProblem(Service.Get("claude"), me, default) == null, "Claude Code: a plan token is fine");
+    foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, null);
+    Check(await Refused("claude", "oauth_token"), "Claude Code: a token from somewhere else is not");
+    Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+    Check((await Programs.SignInProblem(Service.Get("codex"), me, default)).Contains("is not used") && !(await Programs.SignInProblem(Service.Get("antigravity"), me, default)).Contains("is not used"), "only where keys are taken out does the message say that they are not used");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+    Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
+    Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
     // The web services, played by a small server of our own.
     const string Key = "sk-secret-0123456789";
@@ -218,6 +259,7 @@ static async Task<int> Checks()
     Check(Service.All.All(each => each.Models.Length == 0 || each.Models.Any(model => model.id == each.DefaultModel)) && Service.All.Select(each => each.Id).Distinct().Count() == Service.All.Length, "every default model is in its list");
 
     CustomEvents(Check);
+    NoPrivatePaths(Check);
     Console.WriteLine(failed == 0 ? "PASS" : $"FAIL {failed}");
     return failed;
 }
@@ -255,6 +297,15 @@ static void CustomEvents(Action<bool, string> check)
         int Fact(int n) => n < 2 ? 1 : n * Fact(n - 1); Memory["n"] = Fact(5).ToString(); End();
         """, "private IEnumerable<Pawn> Hurt() { foreach (var p in Colonists) if (p.Downed) yield return p; }\n private const int Days = 3;"));
     check(plenty.Image != null, "ordinary code passes: " + plenty.Problems);
+    var copies = Build(Start("""
+        var around = GenAdj.CardinalDirections.ToList(); around.Shuffle(); around[0] = IntVec3.North; Array.Sort(new[] { 2, 1 }); int[] mine = { 1, 2 }; Array.Reverse(mine); GenCollection.SortBy(around, c => c.x);
+        foreach (var side in GenAdj.CardinalDirections.Reverse()) { var cell = Map.Center + side; cell.x++; } var first = GenAdj.CardinalDirections[0]; first.x = 5; var spot = IntVec3.Invalid; spot = Map.Center; spot.z = 1;
+        var sides = GenAdj.DiagonalDirections; sides = GenAdj.CardinalDirections; int count = sides.Length; count++; bool allowed = Thing.allowDestroyNonDestroyable; allowed = true; var def = ThingDefOf.Steel; def = ThingDefOf.WoodLog;
+        var parts = ThingDefOf.Human.race.body.AllParts.ToList(); parts.Clear(); var label = def.label; label = label.Remove(1); string name = def.LabelCap; name += "x"; var wanted = new List<ThingDef>(); wanted.Add(ThingDefOf.Steel); wanted.Remove(def);
+        var weather = Find.CurrentMap.weatherManager; weather.curWeatherAge = 0; Find.TickManager.CurTimeSpeed = TimeSpeed.Normal; Map.weatherManager.curWeatherAge++;
+        foreach (var pawn in Colonists) { var health = pawn.health; health.hediffSet.hediffs.RemoveAll(h => h.def.isBad); pawn.needs.mood.CurLevel = 1; } End();
+        """));
+    check(copies.Image != null, "copies, the event's own lists and the state of this game may be changed: " + copies.Problems);
 
     // Each of these must be refused by the check of the finished library or by a rule about the source.
     foreach (var (what, body, more) in new[]
@@ -275,6 +326,12 @@ static void CustomEvents(Action<bool, string> check)
         ("moving time", "Find.TickManager.DoSingleTick();", ""),
         ("changing a definition in a tuple", "(ThingDefOf.Steel.stackLimit, _) = (1, 2);", ""), ("changing a definition by reference", "var r = __makeref(ThingDefOf.Steel.stackLimit); __refvalue(r, int) = 5;", ""),
         ("changing a definition's list", "ThingDefOf.Steel.statBases.Clear();", ""), ("changing a definition's list, carefully", "ThingDefOf.Steel.statBases?.Clear();", ""), ("a new definition of another kind", "var d = new IncidentDef();", ""),
+        ("changing a definition's list in a variable", "var stats = ThingDefOf.Steel.statBases; stats.Clear();", ""),
+        ("shuffling the game's own list", "GenAdj.CardinalDirections.Shuffle();", ""), ("changing the game's own array", "GenRadial.RadialPattern[0] = IntVec3.Zero;", ""), ("one part of a value in it", "GenRadial.RadialPattern[0].x++;", ""), ("a switch of the game", "Thing.allowDestroyNonDestroyable = true;", ""),
+        ("a definition through a method of the game", "ThingDefOf.Steel.SetStatBaseValue(StatDefOf.MarketValue, 100);", ""), ("a definition's shortcut", "ThingDefOf.Steel = ThingDefOf.WoodLog;", ""), ("the game's own array by ref", "ref var cell = ref GenAdj.CardinalDirections[0]; cell = IntVec3.Zero;", ""),
+        ("sorting it with Array", "Array.Sort(GenRadial.RadialPatternRadii);", ""), ("turning it around with Array", "System.Array.Reverse(GenAdj.CardinalDirections);", ""), ("filling it", "Array.Fill(GenAdj.CardinalDirections, IntVec3.Zero);", ""),
+        ("shuffling it without the dot", "GenList.Shuffle(GenAdj.CardinalDirections);", ""), ("shuffling it in a variable", "var d = GenAdj.CardinalDirections; d.Shuffle();", ""), ("over two variables", "var d = GenAdj.CardinalDirections; IList<IntVec3> e = d; GenList.Shuffle(e);", ""),
+        ("changing it in a variable", "var d = GenAdj.CardinalDirections; d[0] = IntVec3.Zero;", ""),
         ("throwing the map away", "((IDisposable)(object)Map).Dispose();", ""), ("goto case", "switch (HoursPassed) { case 0: goto case 1; case 1: goto case 0; }", ""), ("delegate { }", "Func<int> f = null; f = delegate { return f() + 1; };", ""),
         ("operators", "", "public static Event operator +(Event a, Event b) => a + b;"), ("indexers", "", "int this[int i] => this[i];"), ("query syntax", "var n = (from a in Colonists from b in Colonists select a).Count();", ""),
     })
@@ -310,5 +367,37 @@ static void CustomEvents(Action<bool, string> check)
             for (int at; (at = code.IndexOf(call)) >= 0; code = code[(at + 5)..]) count++;
             return count;
         });
+    }
+}
+
+// The debug data in our libraries gives the player's error logs line numbers. It must not tell who built them and where.
+static void NoPrivatePaths(Action<bool, string> check)
+{
+    string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")).TrimEnd('\\', '/');
+    string[] secrets = [.. new[] { root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) }.SelectMany(path => new[] { path, path.Replace('\\', '/'), path.Replace("\\", "\\\\") }).Distinct()]; // Also as in JSON.
+    foreach (string file in new[] { Path.Combine(root, "mod", "Assemblies", "RimSlop.dll"), Path.Combine(root, "mod", "Compiler", "RimSlop.Compiler.dll") })
+    {
+        if (!File.Exists(file)) { check(false, "no private paths: build the mod first: " + file); continue; }
+        byte[] image = File.ReadAllBytes(file);
+        var found = new List<string>();
+        // Latin1 keeps every byte, so text in any encoding can be found in it.
+        void Look(string where, byte[] bytes)
+        {
+            string text = Encoding.Latin1.GetString(bytes);
+            if (secrets.Any(secret => new[] { Encoding.UTF8, Encoding.Unicode }.Any(encoding => text.Contains(Encoding.Latin1.GetString(encoding.GetBytes(secret)), StringComparison.OrdinalIgnoreCase)))) found.Add(where);
+        }
+        Look("the library", image);
+        using var library = new PEReader(new MemoryStream(image));
+        var embedded = library.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
+        using var raw = new MemoryStream();
+        using (var packed = new DeflateStream(new MemoryStream(image, embedded.DataPointer + 8, embedded.DataSize - 8), CompressionMode.Decompress)) packed.CopyTo(raw); // After "MPDB" and the size.
+        Look("the debug data", raw.ToArray()); // With every blob in it, such as Source Link.
+        using var symbols = library.ReadEmbeddedPortablePdbDebugDirectoryData(embedded);
+        var reader = symbols.GetMetadataReader();
+        // Names of files are stored in parts, so they are not found above.
+        var documents = reader.Documents.Select(handle => reader.GetString(reader.GetDocument(handle).Name)).ToList();
+        foreach (string name in documents) Look("document " + name, Encoding.UTF8.GetBytes(name));
+        int lines = reader.MethodDebugInformation.Sum(handle => reader.GetMethodDebugInformation(handle).GetSequencePoints().Count());
+        check(found.Count == 0 && documents.Count > 0 && lines > 0, $"no private paths in {Path.GetFileName(file)}, but {lines} line numbers in {documents.Count} files like {documents.FirstOrDefault()}: {string.Join(", ", found)}");
     }
 }

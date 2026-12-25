@@ -19,6 +19,7 @@ public class Planned : IExposable
     public string rollKey = ""; // Set when this began as one of the game's own dice rolls.
     public string why = ""; // The AI's reason. Told to the player once it has happened.
     public bool promised; // The player picked this, and may have paid for it, so the AI can't cancel it any more.
+    public int mapId = -1; // The colony it belongs to, even if another one becomes the main one meanwhile. -1 until it first runs, if nobody said which.
 
     public void ExposeData()
     {
@@ -30,6 +31,7 @@ public class Planned : IExposable
         Scribe_Values.Look(ref rollKey, "rollKey", "");
         Scribe_Values.Look(ref why, "why", "");
         Scribe_Values.Look(ref promised, "promised");
+        Scribe_Values.Look(ref mapId, "mapId", -1);
     }
 }
 
@@ -125,7 +127,6 @@ public class GameMaster : GameComponent
     private StandIn standIn;
     private Rhythm rhythm;
     private bool fighting;
-    private bool atLimit;
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
 
@@ -201,32 +202,52 @@ public class GameMaster : GameComponent
         var done = talk;
         talk = null;
         if (done.Result != null) Accept(done.Result);
-        else PlanningFailed(done.Problem, done.HitLimit);
+        else PlanningFailed(done.Problem, done.HitLimit, done.Unsent);
     }
 
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
-        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings."); return; }
+        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
-        scan = new Scan();
+        try { scan = new Scan(); }
+        catch (Exception e) { ReportFailed(e); }
     }
 
     private void ScanTick()
     {
-        if (!scan.Tick()) return;
-        var done = scan;
+        try
+        {
+            if (!scan.Tick()) return;
+            var done = scan;
+            scan = null;
+            // Ticks run before GameComponentUpdate, so the switch has to count here too. With another main colony by now, it starts again for that one.
+            if (done.Map == null || done.Map != Colony.Home || !Settings.Current.aiOn) return;
+            goneMeanwhile.Clear();
+            planAgainSoon = false;
+            talk = new Conversation(this, done, done.Map);
+        }
+        catch (Exception e) { ReportFailed(e); }
+    }
+
+    // Without this, nobody would hear of it, and with the AI seemingly at work no other storyteller would step in.
+    private void ReportFailed(Exception e)
+    {
+        Verse.Log.Warning("[Rim Slop] Could not make the report for the AI. " + e);
         scan = null;
-        if (Colony.Home == null || !Settings.Current.aiOn) return; // Ticks run before GameComponentUpdate, so the switch has to count here too.
-        goneMeanwhile.Clear();
-        planAgainSoon = false;
-        talk = new Conversation(this, done, Colony.Home);
+        PlanningFailed("The report for the AI could not be made: " + Text.Clean(e.GetBaseException().Message, 120));
     }
 
     public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
     public void PlanNow() => nextPlanTick = Now;
+
+    // The player may just have fixed what was wrong.
+    public void TryAgain()
+    {
+        if (problem != "") PlanNow();
+    }
 
     // After a big moment: soon, but never right after the last plan, so a bad day can't use up the player's calls.
     public void PlanSoon(int apart = MinTicksBetweenPlans)
@@ -236,14 +257,15 @@ public class GameMaster : GameComponent
         nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
     }
 
-    private void PlanningFailed(string why, bool limit = false)
+    private void PlanningFailed(string why, bool limit = false, bool unsent = false)
     {
+        bool known = (limit || unsent) && why == problem;
         problem = why;
-        if (!limit) failures++;
-        nextPlanTick = Now + (limit ? GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
-        // At a daily or weekly limit this comes back every hour of the game, and would push everything else out of the list.
-        if (!limit || !atLimit) Decide(limit ? why : "No new plan. " + why, problem: true);
-        atLimit = limit;
+        if (unsent) failures = Math.Max(failures, 1); // Trying again costs nothing, so the wait doesn't grow.
+        else if (!limit) failures++;
+        nextPlanTick = Now + (limit ? GenDate.TicksPerHour : unsent ? 4 * GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
+        // Until the player does something, these come back every few hours of the game, and would push everything else out of the list.
+        if (!known) Decide(limit ? why : "No new plan. " + why, problem: true);
     }
 
     // ---- Plans ----
@@ -251,7 +273,6 @@ public class GameMaster : GameComponent
     private void Accept(Plan plan)
     {
         failures = 0;
-        atLimit = false;
         problem = "";
         lastPlanTick = Now;
         nextPlanTick = Now + (int)(Settings.Current.planDays * GenDate.TicksPerDay);
@@ -262,16 +283,15 @@ public class GameMaster : GameComponent
             Record($"You cancelled \"{title}\"");
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
         workshop.Cancel(plan.Cancel);
-        if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay) });
+        if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay), mapId = plan.MapId });
         foreach (var item in plan.Events)
             // From now, not from when the AI was asked: a long think at full speed can take a day, and then everything would come at once.
-            Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours)).why = item.Why;
-        if (plan.Weather.Count > 0)
+            Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours), mapId: plan.MapId).why = item.Why;
+        if (plan.Weather.Count > 0 && Colony.HomeOf(plan.MapId) is { } map)
         {
-            int map = Colony.Home?.uniqueID ?? -1;
-            sky.RemoveAll(entry => entry.mapId == map);
-            sky.AddRange(plan.Weather.Select(entry => new SkyPlan { mapId = map, weather = entry.Name, ticks = Steps.Hours(entry.Hours) }));
-            if (Colony.Home is { } home) Rolls.StartPlannedWeather(home); // Not when the current one ends, because that can take days.
+            sky.RemoveAll(entry => entry.mapId == map.uniqueID);
+            sky.AddRange(plan.Weather.Select(entry => new SkyPlan { mapId = map.uniqueID, weather = entry.Name, ticks = Steps.Hours(entry.Hours) }));
+            Rolls.StartPlannedWeather(map); // Not when the current one ends, because that can take days.
         }
         foreach (var choice in plan.Rolls) DecideRoll(choice);
         foreach (var pawn in goneMeanwhile) Forget(pawn);
@@ -290,11 +310,11 @@ public class GameMaster : GameComponent
         if (Prefs.DevMode) Verse.Log.Message($"[Rim Slop] New plan with {plan.Events.Count} events.");
     }
 
-    public Planned Schedule(string title, JsonArray steps, int tick, int giveUpTick = 0, string rollKey = "")
+    public Planned Schedule(string title, JsonArray steps, int tick, int giveUpTick = 0, string rollKey = "", int mapId = -1)
     {
         var item = new Planned
         {
-            id = nextId++, tick = tick, title = title, steps = steps.ToJsonString(), rollKey = rollKey,
+            id = nextId++, tick = tick, title = title, steps = steps.ToJsonString(), rollKey = rollKey, mapId = mapId,
             giveUpTick = giveUpTick > 0 ? giveUpTick : tick + GenDate.TicksPerDay / 2,
         };
         plans.Add(item);
@@ -312,8 +332,9 @@ public class GameMaster : GameComponent
 
     private void Run(Planned item)
     {
-        var map = Colony.Home;
+        var map = Colony.HomeOf(item.mapId);
         if (map == null) { PlanAgain(item, Json.Array(item.steps), GenDate.TicksPerHour, retry: true); return; }
+        item.mapId = map.uniqueID; // What comes later stays there too.
         Rolls.Releasing = true;
         try { Steps.RunList(Json.Array(item.steps), new Scene(this, map, item)); }
         catch (Exception e) { Verse.Log.Warning($"[Rim Slop] \"{item.title}\" was stopped. {e}"); }
@@ -334,7 +355,7 @@ public class GameMaster : GameComponent
             Steps.TellWhyNot(item.title, left.OfType<JsonObject>());
             return;
         }
-        var rest = Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey);
+        var rest = Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey, item.mapId);
         (rest.why, rest.promised) = (why, item.promised);
     }
 
@@ -358,10 +379,10 @@ public class GameMaster : GameComponent
     }
 
     // The player picked something in one of our letters, or let it time out.
-    public void Answered(string title, string choice, JsonArray steps)
+    public void Answered(string title, string choice, JsonArray steps, int mapId = -1)
     {
         Record($"The player answered \"{title}\" with: {choice}");
-        if (steps is { Count: > 0 }) Schedule(title, steps, Now).promised = true;
+        if (steps is { Count: > 0 }) Schedule(title, steps, Now, mapId: mapId).promised = true;
         PlanSoon();
     }
 

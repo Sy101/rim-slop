@@ -381,7 +381,7 @@ public static partial class Steps
         if (found == null) return;
         if (Catalog.IsBigThreat(found)) CheckBigThreat(check);
         var places = soon ? check.Scan.Events.Where(option => option.def == found).Select(option => option.place).ToList()
-            : Colony.Places().Where(place => found.TargetAllowed(place.target)).Select(place => place.key).ToList();
+            : Colony.Places(check.Map).Where(place => found.TargetAllowed(place.target)).Select(place => place.key).ToList();
         if (places.Count == 0) { check.Fail($"{found.defName} has no place to happen"); return; }
         string wanted = Json.Str(step, "target");
         if (wanted != "" && !places.Contains(wanted)) check.Fail($"{found.defName} can't happen at \"{Text.Clean(wanted, 30)}\". Possible: {string.Join(", ", places)}");
@@ -437,9 +437,9 @@ public static partial class Steps
     private static Outcome RunEvent(JsonObject step, Scene scene)
     {
         var incident = Def<IncidentDef>(step);
-        var target = Colony.Place(Json.Str(step, "target"));
+        var target = Colony.Place(Json.Str(step, "target"), scene.Map);
         if (target == null) return scene.Fail($"{incident.LabelCap} no longer has a place to happen");
-        if (Catalog.IsBigThreat(incident) && scene.NoBigThreatNow(target)) return Outcome.Later;
+        if (Catalog.NobodyThere(incident, target) || (Catalog.IsBigThreat(incident) && scene.NoBigThreatNow(target))) return Outcome.Later;
 
         var parms = ParmsFor(incident, target, step, out float normal);
         // The AI's letter names them, so if they can't come, nobody comes in their place.
@@ -514,6 +514,7 @@ public static partial class Steps
             letter.title = Colony.ForPlayer(title);
             letter.about = title + "\n" + text;
             letter.choices = choices.ToJsonString();
+            letter.mapId = scene.Map.uniqueID;
             letter.StartTimeout(Hours(Json.Num(step, "hours") ?? 24));
             Find.LetterStack.ReceiveLetter(letter);
         }
@@ -824,6 +825,7 @@ public class ChoiceLetter_Story : ChoiceLetter
 {
     public string choices = "[]"; // Kept as text, so a save never depends on our classes for the steps.
     public string about = ""; // Title and text as the AI wrote them, with the #numbers of the people they are about.
+    public int mapId = -1; // The colony that is asked: it pays, and gets what comes of it.
     private bool answered;
 
     public override bool CanDismissWithRightClick => false;
@@ -837,7 +839,7 @@ public class ChoiceLetter_Story : ChoiceLetter
             foreach (var choice in Json.Array(choices).OfType<JsonObject>())
             {
                 string label = Json.Str(choice, "label");
-                var (cost, canPay) = Steps.Price(choice, Colony.Home);
+                var (cost, canPay) = Steps.Price(choice, Colony.HomeOf(mapId));
                 string shown = Colony.ForPlayer(label);
                 var option = new DiaOption(cost == "" ? shown : $"{shown} (costs {cost})") { resolveTree = true, action = () => Pick(label, choice) };
                 if (!canPay) option.Disable("not enough");
@@ -853,10 +855,11 @@ public class ChoiceLetter_Story : ChoiceLetter
     public void Pick(string label, JsonObject choice)
     {
         // The prices were checked when the window opened. If that no longer holds, the player chooses again from what is still possible.
-        if (!Steps.Pay(choice, new Scene(GameMaster.Current, Colony.Home, new Planned { title = title }))) { OpenLetter(); return; }
+        var map = Colony.HomeOf(mapId);
+        if (!Steps.Pay(choice, new Scene(GameMaster.Current, map, new Planned { title = title }))) { OpenLetter(); return; }
         answered = true;
         Find.LetterStack.RemoveLetter(this);
-        GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray);
+        GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray, map?.uniqueID ?? mapId);
     }
 
     // True if the letter was about this person and is now gone.
@@ -888,6 +891,7 @@ public class ChoiceLetter_Story : ChoiceLetter
         base.ExposeData();
         Scribe_Values.Look(ref choices, "choices", "[]");
         Scribe_Values.Look(ref about, "about", "");
+        Scribe_Values.Look(ref mapId, "mapId", -1);
         Scribe_Values.Look(ref answered, "answered");
     }
 }
