@@ -15,12 +15,13 @@ using Verse.AI.Group;
 
 namespace RimSlop;
 
-// Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude) or -rimsloplive (the real one) and reads selftest.txt.
+// Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude), -rimsloplive (the real one) or -rimsloplong (LongRun.cs) and reads selftest.txt.
 public partial class SelfTest(Game game) : GameComponent
 {
     private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
     private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
     private static readonly bool Custom = Environment.GetCommandLineArgs().Contains("-rimslopcustom");
+    private static bool On => Enabled || Live || Bench || Long;
     private static readonly string Idea = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_IDEA") ?? "";
     private static readonly string Fake = Environment.GetEnvironmentVariable("RIMSLOP_FAKE");
     private static readonly List<string> Results = [];
@@ -34,7 +35,7 @@ public partial class SelfTest(Game game) : GameComponent
 
     public override void StartedNewGame()
     {
-        if (!Enabled && !Live && !Bench) return;
+        if (!On) return;
         game.storyteller.def = Catalog.Ours;
         game.storyteller.Notify_DefChanged();
         Prefs.PauseOnLoad = false;
@@ -43,9 +44,9 @@ public partial class SelfTest(Game game) : GameComponent
 
     public override void GameComponentUpdate()
     {
-        if ((!Enabled && !Live && !Bench) || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
+        if (!On || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Bench ? Benchmark() : Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
+        script ??= (Long ? LongRun() : Bench ? Benchmark() : Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
@@ -55,7 +56,7 @@ public partial class SelfTest(Game game) : GameComponent
     private static void Finish()
     {
         var errors = Log.Messages.Where(message => message.type == LogMessageType.Error).Select(message => message.text.Split('\n')[0]).Distinct().ToList();
-        Check(errors.Count == 0, $"no errors in the log: {string.Join(" | ", errors.Take(8))}");
+        if (!Long) Check(errors.Count == 0, $"no errors in the log: {string.Join(" | ", errors.Take(8))}"); // In weeks of play the game has errors of its own. Those about the mod are checked there.
         bool ok = !Results.Any(line => line.StartsWith("FAIL"));
         File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "selftest.txt"), $"{(ok ? "PASS" : "FAIL")} {Results.Count} checks\n{string.Join("\n", Results)}\n");
         Root.Shutdown();
