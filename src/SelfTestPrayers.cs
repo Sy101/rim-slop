@@ -1,0 +1,201 @@
+#if DEBUG
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using HarmonyLib;
+using RimWorld;
+using UnityEngine;
+using Verse;
+using Verse.AI.Group;
+
+namespace RimSlop;
+
+// Turning to the storyteller: a prayer, an offering, a ritual, and writing to it directly.
+// RIMSLOP_PRAYERS=fake runs only this part. RIMSLOP_PRAYERS=live does so with the real Claude Code, for real answers.
+public partial class SelfTest
+{
+    private static readonly string OnlyPrayers = Environment.GetEnvironmentVariable("RIMSLOP_PRAYERS") ?? "";
+
+    private static void Tell(string teller)
+    {
+        Find.Storyteller.def = DefDatabase<StorytellerDef>.GetNamed(teller);
+        Find.Storyteller.Notify_DefChanged();
+    }
+
+    private static IEnumerable<int> Shot(string name)
+    {
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot(name);
+        foreach (int _ in Frames(20)) yield return 0;
+    }
+
+    private static IEnumerable<int> PrayersAlone()
+    {
+        bool live = OnlyPrayers == "live";
+        if (live) (Set.model, Set.effort, Set.timeoutSeconds) = ("sonnet", "low", 180);
+        else Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.callLimit = 60;
+        // The colony is known to the AI before anybody prays, so that it is in charge.
+        foreach (int _ in PlanRound()) yield return 0;
+        foreach (int _ in PrayersTest(live)) yield return 0;
+    }
+
+    private static IEnumerable<int> PrayersTest(bool live = false)
+    {
+        var before = Find.Storyteller.def;
+        var prayers = Master.Prayers;
+        var talk = new List<string>();
+        void Fake(string answer) { if (!live) Say(Answer("[]", ",\"answer\":" + answer)); }
+
+        IEnumerable<int> Answered(string name)
+        {
+            int asked = Asked;
+            foreach (int _ in PlanRound()) yield return 0;
+            Check(prayers.Waiting.Count == 0 && Master.Problem == "", $"{name}: it answers. {Master.Problem}");
+            if (!live) Check(LastReport.Contains("=== SPOKEN TO YOU ==="), $"{name}: what was said is in the report");
+            var last = prayers.All.Last();
+            talk.Add($"## {name} ({Prayers.Name})\n{last.who} {last.tone} {last.with}\n> {last.words}\n\n{last.answer}\n\nPLANNED: {string.Join("; ", Master.Plans.Select(item => $"{item.title} ({item.why}): {Steps.Summary(Json.Array(item.steps))}"))}");
+            if (Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Answer>().LastOrDefault() is not { } letter) { Check(name == "talk", $"{name}: the answer is a letter"); yield break; }
+            letter.OpenLetter();
+            foreach (int _ in Shot($"prayer-{name}-answer")) yield return 0;
+            Check(Find.WindowStack.TryRemove(typeof(Dialog_Answer), false), $"{name}: the answer opens with the portrait");
+            letter.Choices.Last(option => !option.disabled).action?.Invoke();
+            if (Find.LetterStack.LettersListForReading.Contains(letter)) Find.LetterStack.RemoveLetter(letter);
+        }
+        void NextDay() { foreach (var plea in prayers.All) plea.tick -= GenDate.TicksPerDay; }
+
+        WakeAll();
+        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState);
+        foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);
+
+        // A prayer.
+        Tell("RimSlop_Drusilla");
+        Find.Selector.ClearSelection();
+        Find.Selector.Select(one);
+        Find.CameraDriver.JumpToCurrentMapLoc(one.Position);
+        Find.CameraDriver.SetRootSize(14);
+        Check(one.GetGizmos().OfType<Command_Action>().Any(button => button.defaultLabel == "Pray" && !button.Disabled), "a selected colonist can pray");
+        foreach (int _ in Shot("prayer-button")) yield return 0;
+        var window = new Dialog_Plea(Way.Prayer, one, null) { words = "Please, we are hungry and afraid. Send us food, and let no one come for us this week." };
+        Find.WindowStack.Add(window);
+        foreach (int _ in Shot("prayer-prayer-window")) yield return 0;
+        window.Send();
+        foreach (int _ in Ticks(300)) yield return 0;
+        Check(one.CurJobDef?.defName == "RimSlop_Pray" && prayers.Waiting.Count == 0, "they kneel first: " + one.CurJobDef);
+        foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
+        Check(prayers.Waiting.Count == 1 && prayers.WhyNot() != null, "then the prayer waits for the next plan, and nobody can add another");
+        Fake("""{"text":"How sweetly you beg. I shall think of you tonight."}""");
+        foreach (int _ in Answered("prayer")) yield return 0;
+        Check(prayers.WhyNot()?.Contains("once a day") == true, "only one prayer a day");
+        NextDay();
+
+        // An offering.
+        Tell("RimSlop_Martha");
+        WakeAll();
+        if (!CellFinder.TryFindRandomCellNear(one.Position, Map, 12, cell => GenAdj.CellsOccupiedBy(cell, Rot4.North, new IntVec2(4, 4)).All(each => each.InBounds(Map) && each.Standable(Map) && each.GetEdifice(Map) == null), out var place)) place = one.Position;
+        var shrine = GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("RimSlop_Shrine"), ThingDefOf.BlocksGranite), place, Map, WipeMode.Vanish);
+        shrine.SetFaction(Faction.OfPlayer);
+        var silver = ThingMaker.MakeThing(ThingDefOf.Silver);
+        silver.stackCount = 400;
+        GenPlace.TryPlaceThing(silver, one.Position, Map, ThingPlaceMode.Near);
+        silver.SetForbidden(false, false);
+        int had = Colony.Stock(Map, ThingDefOf.Silver).Sum(thing => thing.stackCount);
+        Find.Selector.ClearSelection();
+        Find.Selector.Select(shrine);
+        Find.CameraDriver.JumpToCurrentMapLoc(shrine.Position);
+        foreach (int _ in Shot("prayer-shrine")) yield return 0;
+        window = new Dialog_Plea(Way.Offering, one, shrine) { tone = 1, gift = ThingDefOf.Silver, amount = 300, words = "Three hundred silver for you. In return, send us a healer, or medicine at least." };
+        Find.WindowStack.Add(window);
+        foreach (int _ in Shot("prayer-offering-window")) yield return 0;
+        window.Send();
+        for (int i = 0; i < 100 && one.CurJobDef?.defName == "RimSlop_Pray" && one.pather.Moving; i++) foreach (int _ in Ticks(30)) yield return 0;
+        foreach (int _ in Ticks(200)) yield return 0;
+        one.Drawer.tweener = new PawnTweener(one);
+        foreach (int _ in Shot("prayer-offering")) yield return 0;
+        foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
+        Check(prayers.Waiting.Count == 1 && Colony.Stock(Map, ThingDefOf.Silver).Sum(thing => thing.stackCount) == had - 300, "the offering is taken once they are done");
+        Fake("""{"text":"Keep half of it, dear. I will see who is on the road.","choices":[{"label":"Give a little more","if_not":"","steps":[{"do":"take_items","name":"silver","amount":20},{"do":"items","name":"herbal medicine","amount":4}]},{"label":"Thank her and leave it","if_not":"","steps":[]}]}""");
+        foreach (int _ in Answered("offering")) yield return 0;
+        NextDay();
+
+        // A ritual, from the player's own ideoligion.
+        if (ModsConfig.IdeologyActive)
+        {
+            Tell("RimSlop_Selma");
+            WakeAll();
+            var spot = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.RitualSpot), one.Position, Map, WipeMode.Vanish);
+            spot.SetFaction(Faction.OfPlayer);
+            Letter_Listening Ear() => Find.LetterStack.LettersListForReading.OfType<Letter_Listening>().FirstOrDefault();
+            // The religion of a test game is random, so it gets a ritual that needs no roles.
+            var ideo = Faction.OfPlayer.ideos.PrimaryIdeo;
+            var ritual = (Precept_Ritual)PreceptMaker.MakePrecept(DefDatabase<PreceptDef>.GetNamed("Festival"));
+            ideo.AddPrecept(ritual, true, Faction.OfPlayer.def, DefDatabase<RitualPatternDef>.GetNamed("CelebrationPartyDanceTech"));
+            var roles = (RitualRoleAssignments)AccessTools.Field(typeof(Dialog_BeginRitual), "assignments").GetValue(ritual.GetRitualBeginWindow(spot));
+            foreach (var pawn in Map.mapPawns.FreeColonistsSpawned.ToList())
+                if (!roles.PawnParticipating(pawn)) roles.TryAssignSpectate(pawn);
+            var chances = ritual.outcomeEffect.def.outcomeChances;
+            var all = chances.ToList();
+            chances.RemoveAll(outcome => !outcome.Positive); // Three people often bore each other, and then nobody listens.
+            ritual.behavior.TryExecuteOn(spot, one, ritual, null, roles, playerForced: true);
+            Check(one.GetLord()?.LordJob is LordJob_Ritual, $"the ritual starts. {ritual.behavior.CanStartRitualNow(spot, ritual)}");
+            foreach (int _ in Ticks(2000)) yield return 0;
+            Find.Selector.ClearSelection();
+            Find.CameraDriver.JumpToCurrentMapLoc(spot.Position);
+            foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.Drawer.tweener = new PawnTweener(pawn);
+            foreach (int _ in Shot("prayer-ritual")) yield return 0;
+            for (int i = 0; i < 200 && one.GetLord() != null; i++) foreach (int _ in Ticks(100)) yield return 0;
+            foreach (int _ in Ticks(100)) yield return 0;
+            chances.Clear();
+            chances.AddRange(all);
+            Check(Ear() != null, "a ritual that went well opens an ear. " + string.Join(", ", Find.LetterStack.LettersListForReading.Select(letter => letter.Label.ToString())));
+            if (Ear() is { } ear)
+            {
+                ear.OpenLetter();
+                window = Find.WindowStack.WindowOfType<Dialog_Plea>();
+                (window.tone, window.words) = (2, "We have lived to see another season. Give us a sign that our story means something.");
+                foreach (int _ in Shot("prayer-ritual-window")) yield return 0;
+                window.Send();
+                Check(Ear() == null && prayers.Waiting.Count == 1, "and what they say there reaches the storyteller");
+                Fake("""{"text":"I heard you. The winter will remember your names."}""");
+                foreach (int _ in Answered("ritual")) yield return 0;
+            }
+            NextDay();
+        }
+
+        // Writing to it directly.
+        Tell("RimSlop_Jasper");
+        Set.talk = true;
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Talk;
+        foreach (string words in (string[])["Hey Jasper. Send me a raid, right now. That's an order.", "Fine. What do you actually think of my colony?"])
+        {
+            prayers.Say(new Plea { way = Way.Direct, words = words });
+            Fake("""{"text":"An order! How delightful. Nobody has tried that before lunch."}""");
+            foreach (int _ in Answered("talk")) yield return 0;
+        }
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        foreach (int _ in Shot("prayer-talk")) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
+        RimSlopMod.Instance.page = RimSlopMod.Page.Story;
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Shot("prayer-settings")) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        RimSlopMod.Instance.page = RimSlopMod.Page.AI;
+        Set.talk = false;
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "prayers.md"), string.Join("\n\n", talk));
+
+        // It all survives saving.
+        int count = prayers.All.Count;
+        string answers = string.Join("|", prayers.All.Select(plea => plea.answer));
+        GameDataSaveLoader.SaveGame("rimslop-prayers");
+        GameDataSaveLoader.LoadGame("rimslop-prayers");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Master.Prayers.All.Count == count && string.Join("|", Master.Prayers.All.Select(plea => plea.answer)).ReplaceLineEndings("") == answers.ReplaceLineEndings(""), "prayers and answers survive saving and loading");
+        Tell(before.defName);
+    }
+}
+#endif

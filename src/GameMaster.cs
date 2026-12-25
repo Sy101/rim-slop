@@ -117,6 +117,7 @@ public class GameMaster : GameComponent
     private int failures;
     private Workshop workshop = new();
     private Fights fights = new();
+    private Prayers prayers = new();
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
     private string backup = Settings.Current.backup;
     private string personality = Settings.Current.personality;
@@ -205,6 +206,7 @@ public class GameMaster : GameComponent
     public List<SkyPlan> Sky => sky;
     public Workshop Workshop => workshop;
     public Fights Fights => fights;
+    public Prayers Prayers => prayers;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
@@ -377,6 +379,7 @@ public class GameMaster : GameComponent
         foreach (var choice in plan.Rolls) DecideRoll(choice);
         foreach (var pawn in goneMeanwhile) Forget(pawn);
         if (planAgainSoon) PlanSoon();
+        prayers.Answer(this, plan);
 
         notes = plan.Notes;
         if (plan.ChronicleRewrite != "" && ChronicleFull)
@@ -667,6 +670,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref failures, "failures");
         Scribe_Deep.Look(ref workshop, "workshop");
         Scribe_Deep.Look(ref fights, "fights");
+        Scribe_Deep.Look(ref prayers, "prayers");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
         Scribe_Values.Look(ref personality, "personality", "");
@@ -684,6 +688,7 @@ public class GameMaster : GameComponent
         breakHeldSince ??= [];
         workshop ??= new Workshop();
         fights ??= new Fights();
+        prayers ??= new Prayers();
     }
 
     public override void LoadedGame()
