@@ -29,6 +29,25 @@
     <letterClass>RimSlop.ChoiceLetter_Send</letterClass>
   </LetterDef>
 
+  <LetterDef ParentName="RimSlop_Choice">
+    <defName>RimSlop_Answer</defName>
+    <letterClass>RimSlop.ChoiceLetter_Answer</letterClass>
+    <color>(214, 190, 255)</color>
+  </LetterDef>
+
+  <LetterDef ParentName="RimSlop_Choice">
+    <defName>RimSlop_Listening</defName>
+    <letterClass>RimSlop.Letter_Listening</letterClass>
+    <color>(214, 190, 255)</color>
+  </LetterDef>
+
+  <JobDef>
+    <defName>RimSlop_Pray</defName>
+    <driverClass>RimSlop.JobDriver_Pray</driverClass>
+    <reportString>praying.</reportString>
+    <casualInterruptible>false</casualInterruptible>
+  </JobDef>
+
   <ThoughtDef>
     <defName>RimSlop_StoryMood</defName>
     <thoughtClass>RimSlop.Thought_Story</thoughtClass>

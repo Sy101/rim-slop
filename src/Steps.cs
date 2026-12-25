@@ -833,7 +833,7 @@ public class ChoiceLetter_Story : ChoiceLetter
     public string choices = "[]"; // Kept as text, so a save never depends on our classes for the steps.
     public string about = ""; // Title and text as the AI wrote them, with the #numbers of the people they are about.
     public int mapId = -1; // The colony that is asked: it pays, and gets what comes of it.
-    private bool answered;
+    protected bool answered;
 
     public override bool CanDismissWithRightClick => false;
 
