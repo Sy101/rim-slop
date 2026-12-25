@@ -493,10 +493,10 @@ public partial class SelfTest(Game game) : GameComponent
         Set.program = @"C:\nowhere\claude.exe";
         var usual = Find.Storyteller.def;
         Find.Storyteller.def = StorytellerDefOf.Cassandra;
-        bool chosen = Set.serviceChosen;
+        bool picked = Set.serviceChosen;
         Set.serviceChosen = true;
         Check(Dialog_Welcome.Status(Set) == "Claude Code was not found on this computer.", "it says what is missing for the service the player chose: " + Dialog_Welcome.Status(Set));
-        Set.serviceChosen = chosen;
+        Set.serviceChosen = picked;
         foreach (int _ in Frames(5)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("welcome-nothing");
         foreach (int _ in Frames(20)) yield return 0;
