@@ -13,7 +13,16 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="RimSlop.CustomEvents" />
     <Reference Include="Assembly-CSharp;UnityStubs;Waylith;Waylith.Windowing" HintPath="$(RimWorldDir)\%(Identity).dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(HarmonyDir)\0Harmony.dll" Private="false" />
   </ItemGroup>
+  <!-- A number for this state of the code. The add-on takes it over when it is built, and so notices at the start of the game when the two don't belong together. -->
+  <Target Name="NumberTheCode" BeforeTargets="CoreCompile">
+    <GetFileHash Files="@(Compile)"><Output TaskParameter="Items" ItemName="Hashed" /></GetFileHash>
+    <PropertyGroup><AllHashes>@(Hashed->'%(FileHash)', '')</AllHashes></PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)BuildNumber.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+        Lines="namespace RimSlop%3B internal static class BuildNumber { public const int Built = $([MSBuild]::StableStringHash($(AllHashes)))%3B public static readonly int Loaded = Built%3B }" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)BuildNumber.cs" /></ItemGroup>
+  </Target>
 </Project>

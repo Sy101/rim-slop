@@ -1,4 +1,5 @@
 bin/
 obj/
 mod/Assemblies/
-mod/Compiler/
+custom-events/mod/Assemblies/
+custom-events/mod/Compiler/

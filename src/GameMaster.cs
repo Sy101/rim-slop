@@ -120,7 +120,7 @@ public class GameMaster : GameComponent
     private int condensedUntil;
     private int markedFrom; // The log lines before this tick are from a version that didn't mark what the player saw.
     private int failures;
-    private Workshop workshop = new();
+    private readonly AddOn addOn = AddOn.Make();
     private Fights fights = new();
     private Prayers prayers = new();
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
@@ -148,14 +148,13 @@ public class GameMaster : GameComponent
         this.game = game;
         instance?.talk?.Cancel();
         instance?.writer?.Cancel();
-        instance?.workshop?.Stop(); // Null after a load that broke halfway.
+        instance?.addOn.Stop();
         instance = this;
     }
 
     public static GameMaster Current => instance != null && instance.game == Verse.Current.Game ? instance : null;
 
-    // In the hidden copy that rehearses a custom event, nothing else is told.
-    public bool Active => !Rehearsal.On && game.storyteller?.def is { } def && Catalog.IsOurs(def);
+    public bool Active => !addOn.Alone && game.storyteller?.def is { } def && Catalog.IsOurs(def);
     private static int Now => Find.TickManager.TicksGame;
 
     // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
@@ -201,7 +200,7 @@ public class GameMaster : GameComponent
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
     public bool Thinking => talk != null || scan != null;
-    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.askFirst && (readyToPlan || talk?.AwaitsClick == true || workshop.AwaitsClick);
+    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.askFirst && (readyToPlan || talk?.AwaitsClick == true || addOn.AwaitsClick);
     public string Problem => problem;
     public string Notes => notes;
     public int NextPlanTick => nextPlanTick;
@@ -213,7 +212,7 @@ public class GameMaster : GameComponent
     public bool WritesChapter => writer != null;
     public IReadOnlyList<LogLine> Decisions => decisions;
     public List<SkyPlan> Sky => sky;
-    public Workshop Workshop => workshop;
+    public AddOn AddOn => addOn;
     public Fights Fights => fights;
     public Prayers Prayers => prayers;
     public int NextId() => nextId++;
@@ -225,7 +224,7 @@ public class GameMaster : GameComponent
 
     public override void GameComponentTick()
     {
-        if (Active || Rehearsal.On) workshop.Tick();
+        if (Active || addOn.Alone) addOn.Tick();
         if (!Active) return;
         int now = Now;
         if (scan != null) ScanTick();
@@ -239,7 +238,7 @@ public class GameMaster : GameComponent
     // Every frame, also while the game is paused, so an answer never waits.
     public override void GameComponentUpdate()
     {
-        if (Rehearsal.On) { Rehearsal.Update(); return; }
+        if (addOn.Alone) { addOn.Update(); return; }
         // After the scenario's own introduction, which pauses the game too. With any storyteller, because the player may still have to pick one of ours.
         if (!Settings.Current.welcomed && !Find.WindowStack.WindowsForcePause) Find.WindowStack.Add(new Dialog_Welcome());
         Work();
@@ -263,8 +262,8 @@ public class GameMaster : GameComponent
 
     private void Work()
     {
-        if (Active) workshop.Update();
-        else workshop.Stop();
+        if (Active) addOn.Update();
+        else addOn.Stop();
         if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; writer?.Cancel(); writer = null; scan = null; readyToPlan = clicked = false; return; }
         if (writer?.Poll() == true) ChapterDone();
         if (talk == null || !talk.Poll()) return;
@@ -332,7 +331,7 @@ public class GameMaster : GameComponent
         clickedAt = UnityEngine.Time.realtimeSinceStartup;
         if (talk?.AwaitsClick == true) talk.Click();
         else if (readyToPlan) (clicked, readyToPlan) = (true, false);
-        else workshop.Click();
+        else addOn.Click();
         TakeLetter(); // If something else is waiting too, it gets its own.
     }
 
@@ -390,11 +389,11 @@ public class GameMaster : GameComponent
         coveredUntil = nextPlanTick + GraceTicks;
 
         if (plan.Reason != "") Decide(plan.Reason);
-        foreach (string title in plans.Where(item => plan.Cancel.Contains(item.id)).Select(item => item.title).Concat(workshop.Drafts.Where(draft => plan.Cancel.Contains(draft.id)).Select(draft => draft.title)).ToList())
+        foreach (string title in plans.Where(item => plan.Cancel.Contains(item.id)).Select(item => item.title).ToList())
             Record($"You cancelled \"{title}\"");
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
-        workshop.Cancel(plan.Cancel);
-        if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay), mapId = plan.MapId });
+        addOn.Cancel(plan.Cancel);
+        plan.Extra?.Invoke();
         foreach (var item in plan.Events)
             // From now, not from when the AI was asked: a long think at full speed can take a day, and then everything would come at once.
             Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours), mapId: plan.MapId).why = item.Why;
@@ -475,7 +474,7 @@ public class GameMaster : GameComponent
     public void Forget(Pawn gone)
     {
         if (talk != null) goneMeanwhile.Add(gone);
-        workshop.Forget(gone);
+        addOn.Forget(gone);
         held.RemoveAll(roll => Steps.Strip([JsonNode.Parse(roll.step)], gone));
         foreach (var item in plans.ToList())
         {
@@ -699,7 +698,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
         Scribe_Values.Look(ref markedFrom, "markedFrom", -1);
         Scribe_Values.Look(ref failures, "failures");
-        Scribe_Deep.Look(ref workshop, "workshop");
+        addOn.ExposeData();
         Scribe_Deep.Look(ref fights, "fights");
         Scribe_Deep.Look(ref prayers, "prayers");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
@@ -719,14 +718,19 @@ public class GameMaster : GameComponent
         decisions = Whole(decisions);
         threats = Whole(threats);
         breakHeldSince ??= [];
-        workshop ??= new Workshop();
         fights ??= new Fights();
         prayers ??= new Prayers();
     }
 
     public override void LoadedGame()
     {
-        if (Active) workshop.WarmUp();
+        // Planned by an add-on that is gone. The AI must not read of it, and it would seem to have happened.
+        foreach (var item in plans.Where(item => !Steps.Known(item)).ToList())
+        {
+            plans.Remove(item);
+            Note($"\"{item.title}\" was cancelled, because the mod it needs is missing.");
+        }
+        addOn.Loaded();
     }
 
     private static List<T> Whole<T>(List<T> list) => list?.Where(entry => entry != null).ToList() ?? [];

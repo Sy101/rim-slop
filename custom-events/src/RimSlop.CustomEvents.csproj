@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Also builds Rim Slop itself, because the two only fit together when they come from the same state of the code. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RimWorldDir>C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldDir>
+    <HarmonyDir>$(RimWorldDir)\..\..\workshop\content\294100\2009463077\1.7\Assemblies</HarmonyDir>
+    <OutputPath>..\mod\Assemblies\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>embedded</DebugType>
+    <!-- Nobody has to know in which folder this was built. Source Link would name it too. The doubled signs are for folders with = or , in their name. -->
+    <PathMap>$(MSBuildProjectDirectory.Replace('=', '==').Replace(',', ',,'))=custom-events</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RimSlop.csproj" Private="false" />
+    <Reference Include="Assembly-CSharp;UnityStubs;Waylith" HintPath="$(RimWorldDir)\%(Identity).dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(HarmonyDir)\0Harmony.dll" Private="false" />
+  </ItemGroup>
+</Project>

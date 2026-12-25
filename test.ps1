@@ -1,9 +1,10 @@
 # Builds the mod, runs it in a small muted RimWorld window with its own save folder, and checks the result.
 # Your normal saves, settings and mod list are not used.
 # Several can run at once, also from different checkouts: just start them. Results are in %TEMP%\rimslop-test\<checkout>\<test, custom, live or bench>.
-#   ./test.ps1          uses a fake Claude with fixed answers
+#   ./test.ps1          Rim Slop alone, without the add-on for custom events. Uses a fake Claude with fixed answers
 #   ./test.ps1 -Live    plays a few days with the real Claude Code (uses your plan)
-#   ./test.ps1 -Custom  custom events only: writing, rehearsal in a second hidden copy of the game, and the event itself (a few minutes)
+#   ./test.ps1 -Custom  only the add-on: writing a custom event, rehearsal in a second hidden copy of the game, and the event itself.
+#                       Then loads that colony without the add-on, and once more with it (a few minutes)
 #   ./test.ps1 -Bench   measures how long each part of the mod keeps the game waiting, with a fake Claude
 #   ./test.ps1 -Long    plays a developed colony for 30 days with the real Claude Code (uses your plan), and writes down how the story went
 #                       -Fake (free) -Days 30 -MaxCalls 90 -Difficulty Rough -Backup Cassandra -Seed 1 -Model sonnet -Effort low -Continue (goes on from the last save)
@@ -19,7 +20,8 @@ param(
     [string]$Language = 'English' # As its folder is called, for example 'German (Deutsch)'. Only for -Live and -Long: the other tests look for English words.
 )
 $ErrorActionPreference = 'Stop'
-if (($Custom -or $Idea) -and -not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 3000 }
+$addOn = [bool]($Custom -or $Idea)
+if ($addOn -and -not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 3000 }
 if ($Long) {
     if (-not $PSBoundParameters.ContainsKey('MaxCalls')) { $MaxCalls = if ($Fake) { 1000 } else { 3 * $Days } }
     if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 900 + 300 * $Days }
@@ -30,7 +32,7 @@ function Wait-Lock($lock) { try { [void]$lock.WaitOne() } catch [System.Threadin
 
 $env:TEMP = [IO.Path]::GetFullPath($env:TEMP) # Without short names like JOHNSM~1: the game doesn't find its own textures and sounds in such a folder.
 $checkout = Split-Path $PSScriptRoot -Leaf
-$data = Join-Path $env:TEMP "rimslop-test\$checkout\$(if ($Custom -or $Idea) { 'custom' } elseif ($Bench) { 'bench' } elseif ($Live) { 'live' } else { 'test' })"
+$data = Join-Path $env:TEMP "rimslop-test\$checkout\$(if ($addOn) { 'custom' } elseif ($Bench) { 'bench' } elseif ($Live) { 'live' } else { 'test' })"
 if ($Long) { # Each in a folder of its own, which no later test touches.
     $data = Join-Path $env:TEMP "rimslop-long\$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss')"
     if ($Continue) {
@@ -72,14 +74,16 @@ $workshop = foreach ($id in $WorkshopMods) {
 }
 $mods = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
 $version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
+function Set-Mods($active) {
 @"
 <?xml version="1.0" encoding="utf-8"?>
 <ModsConfigData>
   <version>$version</version>
-  <activeMods>$(($mods | ForEach-Object { "<li>$_</li>" }) -join '')</activeMods>
+  <activeMods>$(($active | ForEach-Object { "<li>$_</li>" }) -join '')</activeMods>
   <knownExpansions>$(($expansions | ForEach-Object { "<li>$_</li>" }) -join '')</knownExpansions>
 </ModsConfigData>
 "@ | Set-Content "$data\Config\ModsConfig.xml" -Encoding utf8
+}
 
 function Build($project, $configuration, $optimize = $configuration -eq 'Release') {
     # From scratch: the build doesn't notice when only Optimize changes, and would test or measure the wrong one.
@@ -111,20 +115,23 @@ function New-GameFolder {
     foreach ($mod in $workshop) { New-Item -ItemType Junction -Path $mod.Link -Target $mod.Folder | Out-Null }
     # Copies, so that the next build can start while this test still runs.
     Copy-Item "$PSScriptRoot\mod" "$gameFolder\Mods\RimSlop" -Recurse
+    if ($addOn) { Copy-Item "$PSScriptRoot\custom-events\mod" "$gameFolder\Mods\RimSlopCustomEvents" -Recurse }
     Copy-Item "$PSScriptRoot\tests\bin\Debug\net10.0" "$gameFolder\FakeClaude" -Recurse
 }
 
 # The player's own game loads the checkout that was tested last. Skipped when an older checkout is testing, or when the player has a copy of the mod there.
-$link = Join-Path $RimWorldDir 'Mods\RimSlop'
-$modFolder = Join-Path $PSScriptRoot 'mod'
 $free = try { $linking.WaitOne(3000) } catch [System.Threading.AbandonedMutexException] { $true }
 if ($free) {
     try {
-        $old = Get-Item $link -Force -ErrorAction SilentlyContinue
-        if (-not $old -or ($old.LinkType -eq 'Junction' -and $old.Target -ne $modFolder)) {
-            if ($old) { [IO.Directory]::Delete($link) } # Deletes only the link.
-            New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
-            New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
+        foreach ($pair in @('RimSlop', 'mod'), @('RimSlopCustomEvents', 'custom-events\mod')) { # Always both, because they only fit together from the same checkout.
+            $link = Join-Path $RimWorldDir "Mods\$($pair[0])"
+            $modFolder = Join-Path $PSScriptRoot $pair[1]
+            $old = Get-Item $link -Force -ErrorAction SilentlyContinue
+            if (-not $old -or ($old.LinkType -eq 'Junction' -and $old.Target -ne $modFolder)) {
+                if ($old) { [IO.Directory]::Delete($link) } # Deletes only the link.
+                New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
+                New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
+            }
         }
     }
     finally { $linking.ReleaseMutex() }
@@ -132,13 +139,14 @@ if ($free) {
 
 Wait-Lock $build
 try {
-    Build compiler Release
+    Build custom-events\compiler Release
     Build tests Debug
     try {
-        Build src Debug $Bench # Measured as players run it.
+        if ($addOn) { Build custom-events\src Debug } # Builds Rim Slop too.
+        else { Build src Debug $Bench } # Measured as players run it.
         New-GameFolder
     }
-    finally { Build src Release } # For the player's own game.
+    finally { Build custom-events\src Release } # For the player's own game, and always both.
 }
 finally { $build.ReleaseMutex() }
 
@@ -154,7 +162,19 @@ $env:RIMSLOP_LONG = @{ days = $Days; seed = $Seed; backup = $Backup; difficulty 
 Get-ChildItem env: | Where-Object Name -Match '^CLAUDE' | ForEach-Object { Remove-Item "env:$($_.Name)" }
 
 $resultFile = "$data\selftest.txt"
-Remove-Item $resultFile -ErrorAction SilentlyContinue
+
+# Runs the game once and returns what the test inside it wrote down.
+function Play($active, $arguments, $saved = '') {
+    Set-Mods $active
+    Remove-Item $resultFile, "$fakeFolder\*" -ErrorAction SilentlyContinue
+    $env:RIMSLOP_SAVED = $saved
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    # All games write to the same log file, so this one writes to its output instead.
+    $game = Start-Process "$gameFolder\RimWorld.exe" -PassThru -WorkingDirectory $gameFolder -RedirectStandardOutput "$data\Player.log" -RedirectStandardError "$data\Player-errors.log" -ArgumentList '-quicktest', '-NoFileLog', $arguments, "`"-savedatafolder=$data`""
+    if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
+    Write-Host "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds. Everything it wrote is in $data"
+    if (Test-Path $resultFile) { Get-Content $resultFile -Raw -Encoding utf8 } else { "FAIL no result, see $data\Player.log" }
+}
 
 $mine = @()
 try {
@@ -165,13 +185,12 @@ try {
     }
     # Never next to the player's own game.
     while (Get-CimInstance Win32_Process -Filter "Name='RimWorld.exe'" | Where-Object CommandLine -NotMatch '-rimslop') { Start-Sleep 5 }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    # All games write to the same log file, so this one writes to its output instead.
-    $game = Start-Process "$gameFolder\RimWorld.exe" -PassThru -WorkingDirectory $gameFolder -RedirectStandardOutput "$data\Player.log" -RedirectStandardError "$data\Player-errors.log" -ArgumentList `
-        '-quicktest', '-NoFileLog', $(if ($Long) { '-rimsloplong' } elseif ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
-    if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
-    "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds. Everything it wrote is in $data"
-    $result = if (Test-Path $resultFile) { Get-Content $resultFile -Raw -Encoding utf8 } else { "FAIL no result, see $data\Player.log" }
+    $withAddOn = $mods + 'sy101.rimslop.customevents'
+    $results = @(Play $(if ($addOn) { $withAddOn } else { $mods }) $(if ($Long) { '-rimsloplong' } elseif ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }))
+    if ($Custom -and -not $Live -and $results[0] -like 'PASS*') {
+        $results += Play $mods '-rimsloptest' 'rimslop-with' # The add-on is gone.
+        $results += Play $withAddOn '-rimsloptest -rimslopcustom' 'rimslop-without' # And back again.
+    }
 }
 finally { foreach ($slot in $mine) { $slot.ReleaseMutex() } }
 }
@@ -180,5 +199,5 @@ finally {
     $turn.ReleaseMutex()
 }
 
-$result
-if ($result -notlike 'PASS*') { exit 1 }
+$results
+if ($results -notlike 'PASS*') { exit 1 }

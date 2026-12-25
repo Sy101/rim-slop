@@ -39,7 +39,7 @@ public class Dialog_Welcome : Window
         // This window stays open below the other two, to come back to.
         height = 76;
         bool works = RimSlopMod.Instance.Works;
-        if (Step(inRect.width, "Your AI", Status(settings), works, works ? "AI settings" : "Connect your AI"))
+        if (Step(ref height, inRect.width, "Your AI", Status(settings), works, works ? "AI settings" : "Connect your AI"))
         {
             RimSlopMod.Instance.page = RimSlopMod.Page.AI;
             Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
@@ -47,7 +47,7 @@ public class Dialog_Welcome : Window
         height += 10;
         var teller = Find.Storyteller.def;
         bool ours = Catalog.IsOurs(teller);
-        if (Step(inRect.width, "Your storyteller", ours ? $"{teller.LabelCap} is played by the AI." : $"{teller.LabelCap} is not played by the AI. Pick one that is.", ours, "Choose storyteller"))
+        if (Step(ref height, inRect.width, "Your storyteller", ours ? $"{teller.LabelCap} is played by the AI." : $"{teller.LabelCap} is not played by the AI. Pick one that is.", ours, "Choose storyteller"))
             Find.WindowStack.Add(new Page_SelectStorytellerInGame());
 
         var start = new Rect(inRect.center.x - ButtonSize.x / 2, inRect.height - ButtonSize.y, ButtonSize.x, ButtonSize.y);
@@ -55,10 +55,10 @@ public class Dialog_Welcome : Window
         if (Widgets.ButtonText(start, "Start playing")) Close();
     }
 
-    private static readonly Vector2 ButtonSize = new(190, 38);
+    internal static readonly Vector2 ButtonSize = new(190, 38);
 
     // One thing to set up: always the same box, with a tick once it is done.
-    private bool Step(float width, string title, string status, bool done, string button)
+    internal static bool Step(ref float height, float width, string title, string status, bool done, string button)
     {
         const float Padding = 14, TitleHeight = 24;
         float textWidth = width - ButtonSize.x - 3 * Padding, statusHeight = Verse.Text.CalcHeight(status, textWidth), text = TitleHeight + statusHeight;
