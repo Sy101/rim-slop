@@ -118,6 +118,7 @@ public class GameMaster : GameComponent
     private int failures;
     private readonly AddOn addOn = AddOn.Make();
     private Fights fights = new();
+    private Prayers prayers = new();
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
     private string backup = Settings.Current.backup;
     private string personality = Settings.Current.personality;
@@ -205,6 +206,7 @@ public class GameMaster : GameComponent
     public List<SkyPlan> Sky => sky;
     public AddOn AddOn => addOn;
     public Fights Fights => fights;
+    public Prayers Prayers => prayers;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
@@ -290,7 +292,7 @@ public class GameMaster : GameComponent
             // Ticks run before GameComponentUpdate, so the switch has to count here too. With another main colony by now, it starts again for that one.
             if (done.Map == null || done.Map != Colony.Home || !Settings.Current.aiOn) return;
             goneMeanwhile.Clear();
-            planAgainSoon = false;
+            planAgainSoon = clicked = false; // A message written since the click goes along with this one.
             talk = new Conversation(this, done, done.Map);
         }
         catch (Exception e) { ReportFailed(e); }
@@ -375,10 +377,11 @@ public class GameMaster : GameComponent
             Rolls.StartPlannedWeather(map); // Not when the current one ends, because that can take days.
         }
         foreach (var choice in plan.Rolls) DecideRoll(choice);
+        prayers.Answer(this, plan); // Before the next line, because its answer can be a letter about them.
         foreach (var pawn in goneMeanwhile) Forget(pawn);
         if (planAgainSoon) PlanSoon();
 
-        notes = plan.Notes;
+        if (plan.Notes != "" || plan.Heard.Count == 0) notes = plan.Notes; // A plan that is hardly more than an answer must not wipe them.
         if (plan.ChronicleRewrite != "" && ChronicleFull)
         {
             chronicle.RemoveAll(line => !line.lasting);
@@ -455,7 +458,7 @@ public class GameMaster : GameComponent
             plans.Remove(item);
             if (item.rollKey == "") Note($"\"{item.title}\" was cancelled, because it was about {Colony.Tag(gone)}.");
         }
-        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().ToList())
+        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().Where(letter => letter.choices != "[]").ToList())
             if (letter.Forget(gone)) Note($"The letter \"{letter.title}\" was withdrawn, because it was about {Colony.Tag(gone)}.");
     }
 
@@ -667,6 +670,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref failures, "failures");
         addOn.ExposeData();
         Scribe_Deep.Look(ref fights, "fights");
+        Scribe_Deep.Look(ref prayers, "prayers");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
         Scribe_Values.Look(ref personality, "personality", "");
@@ -683,6 +687,7 @@ public class GameMaster : GameComponent
         threats = Whole(threats);
         breakHeldSince ??= [];
         fights ??= new Fights();
+        prayers ??= new Prayers();
     }
 
     public override void LoadedGame()

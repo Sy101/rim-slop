@@ -19,7 +19,7 @@ Most plans have no custom event, and most colonies need one rarely. If you leave
 - It shows up under CUSTOM EVENTS and, once it is ready, under ALREADY PLANNED. Both can be cancelled by id.
 """;
 
-    public static readonly string SchemaWithCustom = Protocol.Schema.Replace("\"cancel\":", """
+    public static string WithCustom(string schema) => schema.Replace("\"cancel\":", """
 "custom":{"type":"object","additionalProperties":false,"required":["missing","title","in_days","idea","why"],"properties":{"missing":{"type":"string"},"title":{"type":"string"},"in_days":{"type":"number"},"idea":{"type":"string"},"why":{"type":"string"}}},
 "cancel":
 """);

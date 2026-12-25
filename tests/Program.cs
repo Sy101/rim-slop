@@ -30,10 +30,14 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     var clock = Stopwatch.StartNew();
     var service = Service.Get(id);
     string address = service.Local ? Environment.GetEnvironmentVariable("RIMSLOP_ADDRESS") ?? Service.LocalAddress : service.Url;
-    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("RIMSLOP_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : ""); // A wrong name stops here.
+    string text = File.ReadAllText(report);
+    bool written = text.Contains("\nThe player writes to you: «"), prayed = !written && text.Contains("\n=== SPOKEN TO YOU ===\n");
+    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("RIMSLOP_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : "") + (prayed || written ? Protocol.AnswerRulesFor(prayed, written) : ""); // A wrong name stops here.
+    string schema = custom ? EventProtocol.WithCustom(Protocol.Schema) : Protocol.Schema;
+    if (prayed || written) schema = Protocol.WithAnswer(schema);
     var reply = service.Program != null
-        ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, custom ? EventProtocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default)
-        : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("RIMSLOP_KEY") ?? "", model, effort, rules, custom ? EventProtocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default);
+        ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default)
+        : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("RIMSLOP_KEY") ?? "", model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default);
     Console.OutputEncoding = new UTF8Encoding(false);
     Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s\n{reply.Error}{reply.Answer}");
     return reply.Error == null ? 0 : 1;
@@ -150,7 +154,8 @@ static async Task<int> Checks()
     var personalities = Personalities();
     Check(personalities.Count == 5 && personalities.Values.All(text => text.Length is > 300 and <= 1500 && Protocol.RulesFor(text) is var rules && rules.Contains(text) && !rules.Contains("[PERSONALITY]")),
         "five storytellers have a personality, and it is in the rules");
-    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + EventProtocol.SchemaWithCustom).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
+    string whole = Protocol.WithAnswer(EventProtocol.WithCustom(Protocol.Schema));
+    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(whole)["properties"] is JsonObject parts && parts["answer"] != null && parts["custom"] != null && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + Protocol.AnswerRulesFor(true, true) + whole).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
     string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
@@ -518,7 +523,7 @@ static void NothingInTheBase(Action<bool, string> check)
     var found = uses.Where(name => name.StartsWith("Assembly.Load") || name is "AssemblyLoadContext" or "AssemblyBuilder" or "DynamicMethod" or "CSharpCompilation" or "AppDomain.Load" or "Environment.get_ProcessPath").Distinct()
         .Concat(new[] { "-headless", "custom event", "customEvents", "CodeAnalysis" }.Where(word => new[] { Encoding.UTF8, Encoding.Unicode }.Any(encoding => image.AsSpan().IndexOf(encoding.GetBytes(word)) >= 0))).ToList();
     check(found.Count == 0, "and it can't load code or start the game, and has no custom events: " + string.Join(", ", found));
-    check(!(Protocol.Rules + Protocol.Schema).Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI hears nothing of them");
+    check(!(Protocol.Rules + Protocol.AnswerRulesFor(true, true) + Protocol.WithAnswer(Protocol.Schema)).Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI hears nothing of them");
     check(File.Exists(Path.Combine(compiler, "Roslyn-ThirdPartyNotices.rtf")) && File.ReadAllText(Path.Combine(compiler, "Roslyn-LICENSE.txt")).Contains("Permission is hereby granted"), "the compiler comes with its licence texts");
 }
 

@@ -68,7 +68,7 @@ public class Workshop : AddOn
     public override void Offer(ref string rules, ref string schema)
     {
         offered = WantsIdea;
-        if (offered) (rules, schema) = (rules + EventProtocol.CustomRules, EventProtocol.SchemaWithCustom);
+        if (offered) (rules, schema) = (rules + EventProtocol.CustomRules, EventProtocol.WithCustom(schema));
     }
 
     // The last resort: without a reason why events and steps can't do it, there is none.

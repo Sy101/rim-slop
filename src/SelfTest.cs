@@ -47,7 +47,7 @@ public partial class SelfTest(Game game) : GameComponent
     {
         if (!On || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Other != null ? Other() : Long ? LongRun() : Bench ? Benchmark() : Live ? LiveScript() : Saved != null ? WithoutAddOn() : Script()).GetEnumerator();
+        script ??= (Other != null ? Other() : Long ? LongRun() : Bench ? Benchmark() : Live ? LiveScript() : Saved != null ? WithoutAddOn() : OnlyPrayers != "" ? PrayersAlone() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
@@ -761,6 +761,8 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Ticks(600)) yield return 0;
         Check(Asked == asked && !Master.Thinking, "and Claude is not started");
         Find.Storyteller.def = Catalog.Ours;
+
+        foreach (int _ in PrayersTest()) yield return 0;
 
         // 9. When nobody is left standing, the man in black comes.
         bool Rescue()

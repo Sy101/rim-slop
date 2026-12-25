@@ -39,6 +39,8 @@ public class Settings : ModSettings
     public string backup = "Cassandra"; // The last choice of a backup storyteller, for the next new colony. Each colony saves its own.
     public string personality = "", portrait = ""; // The same for the personality the player wrote and the picture they chose.
     public string program = "";
+    public bool everyonePrays; // With Ideology: not only leaders and moral guides.
+    public bool talk; // The player may write to the AI directly.
     public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
     // The most the report to the AI lists.
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
@@ -165,6 +167,8 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Values.Look(ref program, "program", "");
+        Scribe_Values.Look(ref everyonePrays, "everyonePrays");
+        Scribe_Values.Look(ref talk, "talk");
         Scribe_Values.Look(ref correctionModel, "correctionModel", "");
         Scribe_Values.Look(ref correctionEffort, "correctionEffort", "");
         Scribe_Values.Look(ref peopleListed, "peopleListed", 24);
@@ -471,6 +475,10 @@ public class RimSlopMod : Mod
             if (on) settings.leftToGame.Remove(kind);
             else settings.leftToGame.Add(kind);
         }
+        list.GapLine();
+
+        if (ModsConfig.IdeologyActive) list.CheckboxLabeled("Everyone can pray to the storyteller", ref settings.everyonePrays, "Otherwise only the leader and the moral guides of your ideoligions can. Either way, one prayer a day is heard.");
+        list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your people can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
     }
 
     // Only for players who want to tune it.

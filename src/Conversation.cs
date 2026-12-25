@@ -25,9 +25,11 @@ public sealed class Plan
     public HashSet<int> Cancel = [];
     public string Reason = "", Notes = "", ChronicleAdd = "", ChronicleRewrite = "";
     public int CondensedUntil;
+    public IReadOnlyList<Plea> Heard = []; // What was said to the storyteller before this plan, and its answer as a letter step. Without a text it ignored them. Null: it gave no answer that could be used.
+    public JsonObject Answer;
 
     // A quiet day is fine, but the AI says so in the reason. Taken as a plan, this would only wipe its notes.
-    public bool Empty => Extra == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
+    public bool Empty => Extra == null && Answer == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
 }
 
 // One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
@@ -55,6 +57,7 @@ public sealed class Conversation
     private readonly Service service = Settings.Current.Service;
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key;
     private readonly (string model, string effort, TimeSpan timeout) planning = Settings.Current.Planning, correcting = Settings.Current.Correcting;
+    private readonly List<Plea> heard = GameMaster.Current.Prayers.Next;
     private readonly string rules, schema;
 
     public Plan Result { get; private set; }
@@ -67,7 +70,8 @@ public sealed class Conversation
     {
         (this.master, this.scan, this.map, rules, schema) = (master, scan, map, Protocol.RulesFor(master.Personality), Protocol.Schema);
         master.AddOn.Offer(ref rules, ref schema);
-        message.Append(Briefing.Write(master, scan, map, out condensedUntil));
+        if (heard.Count > 0) (rules, schema) = (rules + Protocol.AnswerRulesFor(heard.Any(plea => !plea.Direct), heard.Any(plea => plea.Direct)), Protocol.WithAnswer(schema));
+        message.Append(Briefing.Write(master, scan, map, out condensedUntil)).Append(master.Prayers.Report(heard));
         Send();
     }
 
@@ -216,7 +220,23 @@ public sealed class Conversation
         plan.Extra = master.AddOn.Read(answer, map.uniqueID);
 
         foreach (var entry in Json.List(answer, "rolls").Take(30)) ReadRoll(entry, plan, errors);
+        if (heard.Count > 0) ReadAnswer(answer["answer"] as JsonObject ?? [], plan, errors);
         return plan;
+    }
+
+    // Checked like a letter with choices, so a deal keeps to the same rules as any other.
+    private void ReadAnswer(JsonObject said, Plan plan, List<string> errors)
+    {
+        plan.Heard = heard;
+        if (said["ignore"] is JsonValue ignore && ignore.TryGetValue(out bool ignored) && ignored) { plan.Answer = []; return; }
+        string text = Text.Clean(Json.Str(said, "text"), 900, lines: true);
+        if (text == "") { errors.Add("answer: has no text, but somebody spoke to you. Set ignore to true if you mean to ignore them"); return; }
+        plan.Answer = new JsonObject { ["do"] = "letter", ["title"] = "Answer", ["text"] = text, ["choices"] = said["choices"]?.DeepClone() };
+        var check = new Check(scan, map) { At = "answer" };
+        Steps.CheckList([plan.Answer], check);
+        if (check.Errors.Count == 0) return;
+        errors.AddRange(check.Errors);
+        plan.Answer.Remove("choices");
     }
 
     private void ReadRoll(JsonObject entry, Plan plan, List<string> errors)
