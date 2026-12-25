@@ -231,12 +231,15 @@ Steps 1 to 6 are done.
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
 Tests:
-- `dotnet run --project tests`: a few seconds, without the game. Never two at once, also not from two checkouts: they share a port, a temp folder and the check for left-over processes. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
-- `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
-  The THREATS part of the report for Cassandra, Phoebe and Randy ends up in `%TEMP%\rimslop-test\threats.txt`.
+- `dotnet run --project tests`: a few seconds, without the game. Never two at once from the same checkout. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
+- `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\<checkout>\test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the player's own game loads the version tested last.
+  - **Several at once:** different tests, or the same one from different checkouts. The game looks for its mods next to its own program, so every run gets a game folder of its own in `%TEMP%\rimslop-game`, made of links (no space, half a second), with a copy of the mod. It is removed at the end. All games also write to the same `Player.log`, so tests use `-NoFileLog` and keep the output in their own folder.
+  - Only builds of the same checkout take turns. At most three games run at a time (`$slots`), because of memory. `-Bench` waits until no other test runs, because it measures time. All of them wait while the player's own game is open.
+  - A checkout with the older script still waits until no other game runs. While it tests, `Mods\RimSlop` stays with it.
+  The THREATS part of the report for Cassandra, Phoebe and Randy ends up in `%TEMP%\rimslop-test\<checkout>\test\threats.txt`.
 - `./test.ps1 -Custom`: a few minutes. Custom events from idea to event, with a real rehearsal in a hidden second copy.
 - `./test.ps1 -Bench`: about half a minute. Measures how long each part of the mod keeps the game waiting, in a colony with a full history. Compare it before and after a change.
-- `./test.ps1 -Live -Idea "..." -Model opus -MaxCalls 12`: the real Claude Code writes one custom event. The talk and the code end up in `%TEMP%\rimslop-test-custom\live`. Uses the plan.
+- `./test.ps1 -Live -Idea "..." -Model opus -MaxCalls 12`: the real Claude Code writes one custom event. The talk and the code end up in `%TEMP%\rimslop-test\<checkout>\custom\live`. Uses the plan.
 - `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
 - `./test.ps1 -Long`: a colony of seven plays 30 days without a person, to see how the story, the pacing and the difficulty hold up. `-Fake` does it for free, `-Continue` goes on from the last save. Other switches: `-Language 'German (Deutsch)'` (also for `-Live`), `-Days`, `-MaxCalls` (a hard stop for the whole run, by default three a day), `-Difficulty`, `-Backup`, `-Seed`, `-Model`, `-Effort`.
   - Everything ends up in `%TEMP%\rimslop-long\<date-time>`, which no other test touches. Start with `summary.md`. `plans\` has every request, answer and accepted plan.
