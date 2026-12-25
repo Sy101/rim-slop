@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -107,9 +108,11 @@ public sealed class RehearsalRun : IDisposable
         {
             string copy = Path.Combine(config, Path.GetRelativePath(own, file));
             Directory.CreateDirectory(Path.GetDirectoryName(copy));
-            // Our own settings hold the player's API keys, which the copy doesn't need. Greedy, because a saved list of pairs has a <keys> of its own inside.
-            if (Path.GetFileName(file).Contains("RimSlop")) File.WriteAllText(copy, Regex.Replace(File.ReadAllText(file), "<keys>.*</keys>", "", RegexOptions.Singleline));
-            else File.Copy(file, copy, true);
+            if (!Path.GetFileName(file).Contains("RimSlop")) { File.Copy(file, copy, true); continue; }
+            // Our own settings hold the player's API keys and what they cost, which the copy doesn't need.
+            var settings = XDocument.Load(file);
+            settings.Descendants("keys").Concat(settings.Descendants("spent")).Remove();
+            settings.Save(copy);
         }
         // With this the game loads "autostart" by itself.
         string prefs = Path.Combine(config, "Prefs.xml");

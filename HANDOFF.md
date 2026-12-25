@@ -170,10 +170,11 @@ Decided: the AI writes events as data, not code. A recipe is a list of steps mad
 Tested outside the game on a made-up colony: linking steps by ID gave 2 of 6 valid recipes, nesting them inside choices gave 4 of 6. The checker caught every bad one.
 
 ### Custom events written as code (an experimental add-on)
-Decided on 25 December 2026: a mod of its own (`custom-events/`). It compiles code while the game runs and starts a hidden second game, which looks suspicious while fake mods with malware are appearing on the Workshop (since 30 November 2026). So Rim Slop itself ships without a compiler and without any of this, and only the add-on carries the warnings. It is still off until the player switches it on in its own settings.
+Decided on 25 December 2026: a mod of its own (`custom-events/`). It compiles code while the game runs and starts a hidden second game, which looks suspicious while fake mods with malware are appearing on the Workshop (since 30 November 2026). So Rim Slop itself ships without a compiler and without any of this, and only the add-on carries the warnings. It is still off until the player switches it on.
 
 - **How it joins:** `AddOn.cs` in Rim Slop is a class that does nothing. The add-on puts `Workshop` in its place (`AddOn.Make`), adds the step `custom` to `Steps.Blocks` and names the models it uses. It sees Rim Slop's internals (`InternalsVisibleTo`), so both have to be built and published from the same state. Steam may still update one before the other. So each build of Rim Slop has a number (`NumberTheCode` in its project file), the add-on keeps the one it was built with, and stays off when they differ. Without that, one missing method in `Tick` would stop the whole storyteller.
 - **Saves:** the add-on writes its node `workshop` into the data of `GameMaster`, where it was before the split. So old colonies go on, and without the add-on nobody reads the node: the game reports an error for every class it can't find, also for a `GameComponent`. Plans with a step nobody knows are cancelled when the colony loads (`Steps.Known`). The game keeps old letters for a long time, so `LostLetters` turns the add-on's into ordinary ones. That is a patch and no `BackCompatibilityConverter`, because the game skips those when the mod list hasn't changed.
+- **Its settings** are on the Advanced page of Rim Slop, as decided by the user (`RimSlopMod.AddOnPage`), but in a file of their own. Only when its version doesn't fit it has a page of its own, which says so. `Dialog_CustomEvents` comes up once after the welcome, says what the add-on does and leads to the switch.
 - **Mod list:** without Harmony or Rim Slop the add-on stays off (`IfModActiveAll`).
 
 Recipes only combine what we built. As a last resort the AI may also invent an event of its own, which is real C# code. Decided order: events and quests of the game, then recipes, and code only if the heart of the idea is impossible with both. Made at least 3 days ahead, so there is time to test it:
@@ -208,6 +209,13 @@ A small loop of our own. The AI answers each round with either lookups (a coloni
 Claude Code is used only as "text in, JSON out", with its own tools switched off, so no MCP server is needed. Codex and Antigravity are used the same way.
 
 Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none.
+
+### What it costs with an API key
+- **Tokens, not guesses:** every answer says how many tokens it used, also a useless one. Claude Code (`modelUsage`, with `costBasis`) and OpenRouter (`usage.cost`) report the amount too. For the others the price list is in `Costs.cs`, with its sources and date. Look the prices up again now and then, and when a model is added. Without a price only the tokens are shown.
+- **"So far"** means every request to that service, in all colonies, since the first one counted. It is kept in the mod's settings: in a save, loading an older one would make spent money disappear.
+- **Too low by:** requests that end without an answer (a time limit, a cancelled plan), because nobody says what they used. **Too high by:** discounts and free quotas.
+- Google counts the thinking only in `total_tokens`. That is known from its other API, not from a real answer.
+- Not yet tried with a real key. The answers in the tests are from the documentation, and one amount is from a real Claude Code session.
 
 ### Memory
 Each part has a size limit, so the briefing doesn't grow with the colony's age. What is left out is counted:
@@ -268,6 +276,6 @@ Tests:
 - **RimWorld [licence](https://rimworldgame.com/eula/):** the mod must be free, contain no substantial part of the game's code or art, and show Ludeon's disclaimer.
 
 ## Open decisions
-- Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 20 requests per hour)? Needs real play.
+- Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 40 requests per hour)? Needs real play.
 - Should the storyteller have a chat window?
 - Do the personalities hold up over weeks? They were tried on single reports only.

@@ -138,6 +138,7 @@ public class Workshop : AddOn
     public override void Update()
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
+        if (Settings.Current.welcomed && !CustomEventsSettings.Current.welcomed && !Find.WindowStack.WindowsForcePause) Find.WindowStack.Add(new Dialog_CustomEvents());
         var now = afterTick;
         afterTick = null;
         now?.Invoke();

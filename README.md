@@ -102,12 +102,22 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 |---|---|---|
 | Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
 | Five-hour and weekly limit | | Bars that show how much of your plan is used, by everything you do with it. Only for Claude Code and Codex |
-| Request limit | 20 per real hour | A plan usually takes one or two |
+| Request limit | 40 per real hour | A plan usually takes one or two. With an API key, the tokens and the estimated cost so far are next to it ([below](#what-an-api-key-costs)) |
 | Days between plans | 1 | Shorter reacts faster and costs more |
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Which model does what (advanced) | all as planning | A model and a reasoning level for each job: planning and correcting a plan. You can type any other model name |
+| Custom events (advanced) | off | Only there with the add-on ([below](#custom-events-experimental-add-on)) |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
 | Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. If you don't, your backup storyteller takes over once the last plan has run out |
+
+### What an API key costs
+
+If you pay with a key, the settings and the **Story** tab show the tokens used so far and what they cost, for example "310,000 tokens so far, about $1.23 (estimate)". Point at it for the details and the day the count began.
+
+- It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
+- It is worked out from the tokens in each answer. Claude Code and OpenRouter report the amount themselves. For OpenAI, Google Gemini, Qwen, Mistral and DeepSeek the mod uses the prices on their websites on 25 December 2026.
+- For a model without a known price you see the tokens, but no amount.
+- Requests that ended without an answer are missing, and discounts, free quotas, fees and taxes are not counted. Only your bill is exact.
 
 ### Custom events (experimental add-on)
 
@@ -126,7 +136,7 @@ dotnet build custom-events/compiler -c Release
 dotnet build custom-events/src -c Release
 ```
 
-Then switch it on under **Options > Mod options > Rim Slop: Custom Events**. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
+Then switch it on under **Options > Mod options > Rim Slop > Advanced**, where the add-on puts its part. A window reminds you of it once, after the welcome. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
 
 Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Rim Slop, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
 
@@ -213,6 +223,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Rolls.cs` | Hooks into the game's dice |
 | `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |
 | `Service.cs`, `Programs.cs`, `WebAi.cs` | The AI services and how to ask them |
+| `Costs.cs`, `Spent.cs` | What a request cost, with the price list, and the total so far |
 | `Settings.cs`, `StoryTab.cs`, `StorytellerScreen.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
 | `AddOn.cs` | Where a separate mod can join in. Does nothing by itself |
@@ -291,7 +302,7 @@ If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test
 
 **A dice roll:** add it to `Kinds` in `Rolls.cs`, with a Harmony patch that calls `Hold`. It needs a building block with the same name, which runs when the AI lets it happen.
 
-**An AI service:** if it speaks OpenAI's chat completions, add one entry in `Service.cs`. A program on the player's computer also needs its arguments and an answer reader in `Programs.cs`.
+**An AI service:** if it speaks OpenAI's chat completions, add one entry in `Service.cs` and the prices of its models in `Costs.cs`. A program on the player's computer also needs its arguments and an answer reader in `Programs.cs`.
 
 **Something the AI should know:** add a `Part` in `Briefing.Write`. For details it can ask for, add a kind to `Briefing.Lookup` and to both halves of `Protocol.cs`.
 
