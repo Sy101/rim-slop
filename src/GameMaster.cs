@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using RimWorld;
+using RimWorld.Planet;
 using Verse;
 
 namespace RimSlop;
@@ -113,10 +114,14 @@ public class GameMaster : GameComponent
     private int failures;
     private Workshop workshop = new();
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
+    private string backup = Settings.Current.backup;
+    private List<PastThreat> threats = []; // The latest ones.
+    private int threatsInAll = -1; // Not counted yet.
 
     private Scan scan;
     private Conversation talk;
     private StandIn standIn;
+    private Rhythm rhythm;
     private bool fighting;
     private bool atLimit;
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
@@ -138,6 +143,19 @@ public class GameMaster : GameComponent
 
     // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
     public bool AiInCharge => Active && Settings.Current.aiOn && (Now < coveredUntil || (failures == 0 && Thinking));
+
+    // The normal storyteller that stands in, and whose rhythm is the AI's reference. If its mod is gone, Cassandra.
+    public StorytellerDef Backup
+    {
+        get => DefDatabase<StorytellerDef>.GetNamedSilentFail(backup) is { } def && def != Catalog.Ours ? def : StorytellerDefOf.Cassandra;
+        set
+        {
+            backup = Settings.Current.backup = value.defName;
+            Settings.Current.Write();
+        }
+    }
+
+    public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
     public bool Thinking => talk != null || scan != null;
     public string Problem => problem;
@@ -459,26 +477,51 @@ public class GameMaster : GameComponent
         fighting = now;
     }
 
-    public static int FirstBigThreatTick => Find.TickManager.SettleTick + (int)(Settings.Current.FirstBigThreatDay * GenDate.TicksPerDay);
+    // ---- Threats ----
+
+    private const int MaxThreats = 50;
+
+    public IReadOnlyList<PastThreat> Threats => threats;
+    // Those from before the mod wrote them down are only in the game's own statistics.
+    public int ThreatsInAll => threatsInAll >= 0 ? threatsInAll : threatsInAll = Find.StoryWatcher.statsRecord.numThreatBigs;
+
+    public void RecordThreat(string what, string by, IIncidentTarget target)
+    {
+        threatsInAll = ThreatsInAll + 1;
+        threats.Add(new PastThreat
+        {
+            tick = Now, what = Text.Clean(what, 60), by = Text.Clean(by, 60),
+            place = target is Caravan ? "a caravan" : target is Map map && map != Colony.Home ? Text.Clean(map.Parent?.LabelCap ?? "another map", 40) : "home",
+        });
+        if (threats.Count > MaxThreats) threats.RemoveAt(0);
+    }
+
+    // When big threats happened. The game itself remembers only the last one for each map, and none on a caravan, but it also knows those from before the mod.
+    public List<int> ThreatTicks(Map map) => Find.Maps.Where(other => other == map || other.IsPlayerHome).Select(other => other.StoryState.LastThreatBigTick).Where(tick => tick >= 0)
+        .Concat(threats.Select(threat => threat.tick)).Distinct().ToList();
+
+    public bool TooSoon(Map map) => ThreatTicks(map).Any(tick => Now - tick < Gap(Rare.BigThreat));
+    public bool TooSoonAfterAi => threats.Any(threat => threat.by == PastThreat.ByAi && Now - threat.tick < Gap(Rare.BigThreat));
+
+    public static int FirstBigThreatTick => Find.TickManager.SettleTick + (int)(Current.Rhythm.FirstDay * GenDate.TicksPerDay);
 
     // How far two of a kind must be apart.
-    public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? Settings.Current.DaysBetweenBigThreats : 3) * GenDate.TicksPerDay);
+    public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? Current.Rhythm.GapDays : 3) * GenDate.TicksPerDay);
 
-    // The last big threat at any colony, the last settlement change and the planned ones.
+    // The big threats that happened, the last settlement change and the planned ones.
     public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)
     {
         var found = new List<(Rare, int)>();
         var maps = Find.Maps.Where(other => other == map || other.IsPlayerHome).ToList();
-        found.AddRange(maps.Select(other => other.StoryState.LastThreatBigTick).Where(tick => tick >= 0).Select(tick => (Rare.BigThreat, tick)));
+        found.AddRange(ThreatTicks(map).Select(tick => (Rare.BigThreat, tick)));
         foreach (var other in maps.Where(Catalog.ShipSiege))
         {
-            // Nothing fits in before the ship is ready. The game doesn't count the raids of that time itself.
+            // Nothing fits in before the ship is ready.
             int end = Math.Max(Now, Catalog.SiegeEnd(other));
             for (int tick = Now; tick < end; tick += GenDate.TicksPerDay) found.Add((Rare.BigThreat, tick));
             found.Add((Rare.BigThreat, end));
         }
         if (lastSettlementTick >= 0) found.Add((Rare.Settlement, lastSettlementTick));
-        if (workshop.LastThreatTick >= 0) found.Add((Rare.BigThreat, workshop.LastThreatTick));
         foreach (var item in plans.Where(item => !cancelled.Contains(item.id)))
         {
             int tick = item.tick, latest = tick;
@@ -510,6 +553,9 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref failures, "failures");
         Scribe_Deep.Look(ref workshop, "workshop");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
+        Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
+        Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
+        Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
         plans = Whole(plans);
         held = Whole(held);
@@ -517,6 +563,7 @@ public class GameMaster : GameComponent
         log = Whole(log);
         chronicle = Whole(chronicle);
         decisions = Whole(decisions);
+        threats = Whole(threats);
         breakHeldSince ??= [];
         workshop ??= new Workshop();
     }
@@ -537,7 +584,7 @@ public sealed class StandIn
 
     public void Run(GameMaster master)
     {
-        if (def != Settings.Current.StandIn) Load();
+        if (def != master.Backup) Load(master.Backup);
         var storyteller = Find.Storyteller;
         var ours = storyteller.storytellerComps;
         foreach (var comp in comps)
@@ -549,23 +596,24 @@ public sealed class StandIn
                 storyteller.storytellerComps = comps;
                 found.AddRange(storyteller.MakeIncidentsForInterval(comp, storyteller.AllIncidentTargets.ToList()));
             }
-            catch (Exception e) { Log.WarningOnce($"[Rim Slop] Part of the stand-in storyteller failed: {comp}. {e}", comp.GetType().GetHashCode()); }
+            catch (Exception e) { Log.WarningOnce($"[Rim Slop] Part of the backup storyteller failed: {comp}. {e}", comp.GetType().GetHashCode()); }
             finally { storyteller.storytellerComps = ours; }
 
             foreach (var incident in found)
             {
+                if (Catalog.IsBigThreat(incident.def) && master.TooSoonAfterAi) continue; // Otherwise it keeps its own rhythm.
                 try
                 {
-                    using (Recorder.Watch("the stand-in storyteller " + def.label)) storyteller.TryFire(incident);
+                    using (Recorder.Watch("the backup storyteller " + def.label)) storyteller.TryFire(incident);
                 }
                 catch (Exception e) { Log.Warning($"[Rim Slop] The event {incident.def.defName} failed and was skipped. {e}"); }
             }
         }
     }
 
-    private void Load()
+    private void Load(StorytellerDef backup)
     {
-        def = Settings.Current.StandIn;
+        def = backup;
         // Skip what our own storyteller already runs, or endings and story quests would come twice.
         comps = def.comps.Where(props => props.Enabled && !Catalog.Ours.comps.Any(own => Same(own, props))).Select(props =>
         {

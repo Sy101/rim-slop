@@ -522,6 +522,8 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!tooSoon && Rescue(), $"the man in black is on his way once all {standing.Count} are down");
         foreach (int _ in Ticks(240)) yield return 0;
         Check(!Rescue() && Map.mapPawns.FreeColonistsSpawned.Any(pawn => pawn.kindDef.defName == "StrangerInBlack" && !pawn.Downed), "and he arrives");
+
+        foreach (int _ in RhythmAndBackup()) yield return 0;
     }
 
     // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
@@ -930,6 +932,7 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (var (step, worked) in blocks)
         {
             WakeAll();
+            NoThreats();
             var steps = new JsonArray(JsonNode.Parse(step));
             var check = new Check(scan, Map) { At = "test", InChoice = true };
             Steps.CheckList(steps, check);
@@ -1200,9 +1203,10 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!plans.Any(item => item.id == -7) && deal.tick > Find.TickManager.TicksGame && plans.Remove(deal) && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
 
         // Time goes on while Claude thinks. A plan is checked for the time it is accepted.
-        int gap = (int)(Set.DaysBetweenBigThreats * GenDate.TicksPerDay);
+        int gap = GameMaster.Gap(Rare.BigThreat);
         var lastBig = AccessTools.Field(typeof(StoryState), "lastThreatBigTick");
         object realLastBig = lastBig.GetValue(Map.StoryState);
+        NoThreats();
         void StartTalk()
         {
             plans.Clear();

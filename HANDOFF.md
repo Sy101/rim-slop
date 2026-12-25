@@ -75,18 +75,30 @@ All C#, inside the mod, with no helper program:
 - `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format.
 - `Conversation.cs` runs one planning talk. `Service.cs` lists the AI services, `Programs.cs` starts Claude Code, Codex or Antigravity in the background, `WebAi.cs` asks local models and API services.
 - `Steps.cs` checks and runs the building blocks, `World.cs` those for the world map. `Catalog.cs` finds every event and quest, also from other mods.
-- `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls and brings in the stand-in storyteller.
+- `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls, remembers past threats and brings in the backup storyteller.
+- `Rhythm.cs` reads the backup storyteller's pace, `StorytellerScreen.cs` adds its choice to the game's own screen.
 - `Rolls.cs` catches the game's own dice. `Settings.cs` and `StoryTab.cs` are what the player sees.
 
 ### Rules the checker enforces
 - What comes within a day must be possible now. Later steps and consequences of a choice only need to exist.
-- Big threats keep their distance, delays counted. What the player chooses themselves is exempt.
+- Big threats keep their distance, delays counted. What the player chooses themselves is exempt. This is asked again when a planned one is due, because the backup storyteller, a quest or a mod may have sent one since. It then waits up to half a day (a custom event two days) and is dropped after that.
 - Settlement changes do the same: 3 days apart. A settlement stays if it is its faction's last one, if a quest, a trade request, pods or a player's caravan on their way need it, or if it has a map open. No new one closer than 7 tiles, or with 12 already within 27 tiles. At most 3 camps within 27 tiles. This holds for later steps too, and is asked again when the step runs.
 - The last choice of a letter is always free. Its window can't be put off forever, so a colony with nothing would be stuck.
 - When someone dies, is taken, sold, released, banished or sent to another faction in a pod, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
+### Difficulty and rhythm
+Decided: no difficulty setting of our own. There was one (Harshness), and it counted on top of the game's.
+
+- **Strength** comes from the game's difficulty. `StorytellerUtility.DefaultThreatPointsNow` already contains its `threatScale`, so strength 1 is what the game itself would send.
+- **Rhythm** comes from the backup storyteller, read from its def and not from its name, so storytellers of other mods work. `Rhythm.cs` knows the timers `OnOffCycle`, `RandomMain`, `CategoryMTB` and `SingleMTB` that count for the player's home. Without any of these for big threats, Cassandra's are used and the report says so.
+- **Hard limits** are few: the first big threat (`minDaysPassed`), the least gap (`minSpacingDays`, or `offDays` if there is at most one per cycle, never under a day) and the strongest event (1.3, or the top of `randomPointsFactorRange`). The rest is a reference that the AI may leave for the story.
+- **Randy's average** is one big threat every 7.1 days. His weights alone would give 8.9, but after 13 days without one (`maxThreatBigIntervalDays`) his next event is always a big threat. A simulation gave the same.
+- **The choice** is on the game's storyteller screen, below our description. The game creates the colony's `Game`, with its components, before that screen opens, so the choice goes straight into `GameMaster` and is saved with the colony. The last one is kept in the mod settings as the default. Colonies from before take over the old setting. A mod that replaces that screen hides the choice, and the default counts.
+- **Past threats:** the game keeps only the last big threat of each map, and none for caravans. `GameMaster` keeps the last 50, whoever sent them and wherever they were, and all of them count for the gap.
+- **No stacking:** after a big threat of the AI, the backup storyteller's are skipped until the gap is over. Its own may come as close to each other as it likes.
+
 ### Settings
-Three pages: **AI** (which one, how often), **Story** (how it feels) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
+Three pages: **AI** (which one, how often), **Story** (what the AI decides) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
 
 - **AI service and model:** a list of models for each service, plus a free text field for others. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Request limit:** a number per real hour, day or week, counted back from now.
@@ -97,8 +109,8 @@ Three pages: **AI** (which one, how often), **Story** (how it feels) and **Advan
 Decided: the AI controls everything that can happen, unless a mod or quest forces an event at that moment.
 
 - **Storyteller events and new quests:** only the AI starts them. Our storyteller inherits `BaseStoryteller`, but has its own list of components (`Storyteller.xml`): the game endings, one-time story quests and direct consequences such as drilling infestations. Its randomly timed components (work sites, epic quests, beggars, pilgrims, Gauranlen pods, Polux trees, noxious haze) are left out, so the AI decides those too.
-- **Exceptions that come by themselves,** as with every storyteller of the game, also while the AI is in charge. The stand-in skips them, so nothing comes twice:
-  - the raids while the ship starts up. The AI can plan no big threat for that time, as the game's storytellers send no others either. One that was planned before is skipped,
+- **Exceptions that come by themselves,** as with every storyteller of the game, also while the AI is in charge. The backup storyteller skips them, so nothing comes twice:
+  - the raids while the ship starts up. The AI can plan no big threat for that time, as the game's storytellers send no others either. One that was planned before is skipped. These raids count as past threats, so the AI knows of them,
   - the man in black, when no colonist is left standing. The AI can't send him, because he comes at most every 60 days,
   - allies who help in a fight (`AlliedHelp.cs`). The AI can send them too. The game's component picks its moments all over the year, which meets only a few percent of the fights. Ours throws its dice every 1,000 ticks of high danger, at most once every 2 days. In nine raids timed in the game that means help in about half of them: 10 to 30 percent of the quick ones, most of the sieges.
 - **The game's own random rolls:** mental breaks, weather, inspirations, parties, prison breaks, slave rebellions, social fights, random illness and breakdowns. These don't go through the storyteller, so each kind needs its own Harmony hook. A roll becomes a proposal that the AI can release, delay, change or drop. The AI can also start one itself.
@@ -106,7 +118,7 @@ Decided: the AI controls everything that can happen, unless a mod or quest force
 - **The world map:** the AI can make two other factions hostile, neutral or allied, destroy a settlement, let another faction take it, found a new one near the colony, and set up a camp the player can raid. The game does all of this silently, so each step sends its own letter with a link to the place. Relations with the player stay with the goodwill step. Raid sources and condition causers are left out, because they attack outside our threat spacing.
 - **Forced events:** anything a mod, scenario or accepted quest starts directly goes ahead. One hook on `IncidentWorker.TryExecute` records most of them, and the AI plans around them. We can't tell a mod's scripted event from its private random timer, so both count as forced.
 - **Direct consequences** such as wounds, starvation and fire spreading stay with the game.
-- **AI unavailable:** a normal storyteller and the game's own rolls take over.
+- **AI unavailable:** the backup storyteller and the game's own rolls take over.
 
 ### Other mods' events
 Read every `IncidentDef` and `QuestScriptDef` when the game loads and hard-code none. In a library of 1,416 installed mods, 64 add about 278 events on top of the 91 in the base game and DLCs. Almost none have a description, so send name, letter text, category and source mod. Leave out events with a base chance of 0 by default, because their mod normally starts them itself.
@@ -174,6 +186,7 @@ Rules to keep: the AI only chooses from events that can fire now, and the mod ha
 Tests:
 - `dotnet run --project tests`: a few seconds, without the game. `dotnet run --project tests -- ask codex gpt-6-luna low report.txt` sends one real report to any service.
 - `./test.ps1`: about a minute, in the real game with a fake Claude. It uses a small muted window and a separate save folder, prints PASS or FAIL, and saves screenshots in `%TEMP%\rimslop-test\Screenshots` (not while the screen is locked). It points `Mods\RimSlop` at this checkout, so the game loads the version tested last.
+  The THREATS part of the report for Cassandra, Phoebe and Randy ends up in `%TEMP%\rimslop-test\threats.txt`.
 - `./test.ps1 -Custom`: a few minutes. Custom events from idea to event, with a real rehearsal in a hidden second copy.
 - `./test.ps1 -Bench`: about half a minute. Measures how long each part of the mod keeps the game waiting, in a colony with a full history. Compare it before and after a change.
 - `./test.ps1 -Live -Idea "..." -Model opus -MaxCalls 12`: the real Claude Code writes one custom event. The talk and the code end up in `%TEMP%\rimslop-test-custom\live`. Uses the plan.

@@ -46,6 +46,9 @@ public sealed class Scene(GameMaster master, Map map, Planned item)
     public readonly Map Map = map;
     public readonly Planned Item = item;
 
+    // Asked again when it is due, because another storyteller, a quest or a mod may have sent one since. What the player chose themselves may come close to others.
+    public bool NoBigThreatNow(IIncidentTarget target) => Catalog.NoBigThreatNow(target) || (!Item.promised && Master.TooSoon(Map));
+
     public Outcome Fail(string why)
     {
         Master.Note($"\"{Item.title}\": {why}");
@@ -374,10 +377,12 @@ public static partial class Steps
     // Never below what the game itself uses at the least: with fewer points a raid can't pay for a single raider and silently fails.
     // The same goes for the least an event itself needs, if the colony is big enough for it.
     public static float Points(float normal, JsonObject step, float least = 0) =>
-        Math.Max(Math.Min(normal, least), Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax));
+        Math.Max(Math.Min(normal, least), Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, GameMaster.Current.Rhythm.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax));
+
+    public const float LeastStrength = 0.3f;
 
     private static void Strength(JsonObject step) =>
-        step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, 0.3f, Settings.Current.MaxStrength);
+        step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, LeastStrength, GameMaster.Current.Rhythm.MaxStrength);
 
     private static readonly FieldInfo LastCheck = AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick");
 
@@ -394,7 +399,7 @@ public static partial class Steps
         var incident = Def<IncidentDef>(step);
         var target = Colony.Place(Json.Str(step, "target"));
         if (target == null) return scene.Fail($"{incident.LabelCap} no longer has a place to happen");
-        if (Catalog.IsBigThreat(incident) && Catalog.NoBigThreatNow(target)) return Outcome.Later;
+        if (Catalog.IsBigThreat(incident) && scene.NoBigThreatNow(target)) return Outcome.Later;
 
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
         float normal = parms.points;

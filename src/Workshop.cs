@@ -41,10 +41,8 @@ public class Workshop : IExposable
     private EventWriter writer;
     private Action afterTick;
     private int nextIdeaTick;
-    private int lastThreatTick = -1; // The game itself only counts the threats it sends.
 
     public IReadOnlyList<Draft> Drafts => drafts;
-    public int LastThreatTick => lastThreatTick;
     public IReadOnlyList<RunningEvent> Running => running;
     public string Status => writer?.Status ?? "waiting";
 
@@ -145,7 +143,7 @@ public class Workshop : IExposable
     {
         string code = Json.Str(step, "name");
         if (!Settings.Current.customEvents) return scene.Fail("custom events are switched off");
-        if (Json.Bool(step, "threat") && Catalog.NoBigThreatNow(scene.Map)) return Outcome.Later;
+        if (Json.Bool(step, "threat") && scene.NoBigThreatNow(scene.Map)) return Outcome.Later;
         if (GameDataSaveLoader.SavingIsTemporarilyDisabled) return Outcome.Later;
         var built = EventBuilder.Approved(code);
         if (built == null) return scene.Fail("this computer has not tested it, so it is not started");
@@ -153,7 +151,7 @@ public class Workshop : IExposable
         // The player may have changed their mods since the rehearsal.
         if (built.Result.Type == null || EventBuilder.Missing(built.Result).Count > 0) return scene.Fail("it no longer fits this game");
         string title = scene.Item.title;
-        if (Json.Bool(step, "threat")) lastThreatTick = Now;
+        if (Json.Bool(step, "threat")) Master.RecordThreat($"custom event \"{title}\"", PastThreat.ByAi, scene.Map);
         // After this tick, because the game is saved first. Not with one save only, there the player may not go back.
         // Not with the game's own queue for long work: that waits until the window is drawn, so never while the screen is locked.
         afterTick += () =>
@@ -248,7 +246,6 @@ public class Workshop : IExposable
         Scribe_Collections.Look(ref drafts, "drafts", LookMode.Deep);
         Scribe_Collections.Look(ref running, "running", LookMode.Deep);
         Scribe_Values.Look(ref nextIdeaTick, "nextIdeaTick");
-        Scribe_Values.Look(ref lastThreatTick, "lastThreatTick", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
         drafts = drafts?.Where(entry => entry != null).ToList() ?? [];
         running = running?.Where(entry => entry != null).ToList() ?? [];

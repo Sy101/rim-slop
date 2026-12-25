@@ -9,7 +9,6 @@ using Verse;
 
 namespace RimSlop;
 
-public enum Harshness { Gentle, Fair, Harsh }
 public enum Period { Hour, Day, Week }
 
 public class Settings : ModSettings
@@ -33,8 +32,7 @@ public class Settings : ModSettings
     public Period callPeriod = Period.Hour;
     public int timeoutSeconds = 90;
     public float planDays = 1;
-    public Harshness harshness = Harshness.Fair;
-    public string standIn = "Cassandra";
+    public string backup = "Cassandra"; // The last choice of a backup storyteller, for the next new colony. Each colony saves its own.
     public string program = "";
     public bool customEvents;
     public string customModel = ""; // Empty: chosen by CustomModel.
@@ -42,12 +40,6 @@ public class Settings : ModSettings
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
     private List<long> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
-
-    public float MaxStrength => harshness switch { Harshness.Gentle => 0.9f, Harshness.Fair => 1.3f, _ => 1.8f };
-    public float DaysBetweenBigThreats => harshness switch { Harshness.Gentle => 5, Harshness.Fair => 2.5f, _ => 1 };
-    public float FirstBigThreatDay => harshness switch { Harshness.Gentle => 9, Harshness.Fair => 5, _ => 3 };
-
-    public StorytellerDef StandIn => DefDatabase<StorytellerDef>.GetNamedSilentFail(standIn) ?? StorytellerDefOf.Cassandra;
 
     public Service Service => Service.Get(service);
     public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
@@ -109,8 +101,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref callPeriod, "callPeriod", Period.Hour);
         Scribe_Values.Look(ref timeoutSeconds, "timeoutSeconds", 90);
         Scribe_Values.Look(ref planDays, "planDays", 1);
-        Scribe_Values.Look(ref harshness, "harshness", Harshness.Fair);
-        Scribe_Values.Look(ref standIn, "standIn", "Cassandra");
+        Scribe_Values.Look(ref backup, "standIn", "Cassandra"); // Its name from when this was a setting.
         Scribe_Values.Look(ref program, "program", "");
         Scribe_Values.Look(ref customEvents, "customEvents");
         Scribe_Values.Look(ref customModel, "customModel", "");
@@ -206,7 +197,7 @@ public class RimSlopMod : Mod
     // Which AI, and how often it may be asked.
     private void AiPage(Listing_Standard list, Settings settings)
     {
-        list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, the stand-in storyteller runs the game and no AI is asked. What is already planned still happens.");
+        list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, your backup storyteller runs the game and no AI is asked. What is already planned still happens. You choose the backup on the game's storyteller screen.");
         list.GapLine();
 
         Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
@@ -242,7 +233,7 @@ public class RimSlopMod : Mod
         }
         list.GapLine();
 
-        var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, the stand-in storyteller takes over until requests are free again.");
+        var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, your backup storyteller takes over until requests are free again.");
         Widgets.TextFieldNumeric(limit.LeftPart(0.35f), ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
         if (Widgets.ButtonText(limit.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
@@ -252,12 +243,7 @@ public class RimSlopMod : Mod
     // How the story feels.
     private static void StoryPage(Listing_Standard list, Settings settings)
     {
-        Choose(list, "How harsh the story may be", settings.harshness.ToString(), Enum.GetValues<Harshness>(), value => value.ToString(), value => settings.harshness = value,
-            "Limits how strong events may be and how often big threats may come. Your difficulty setting still counts too.");
-        Hint(list, $"Events up to {settings.MaxStrength:P0} of normal strength. Big threats from day {settings.FirstBigThreatDay:0}, at least {settings.DaysBetweenBigThreats:0.#} days apart.");
         settings.planDays = Mathf.Round(list.SliderLabeled($"In-game days between plans: {settings.planDays:0.#}", settings.planDays, 0.5f, 3, 0.6f, "Shorter means a story that reacts faster, and more requests.") * 2) / 2;
-        Choose(list, "Stand-in storyteller", settings.StandIn.LabelCap, DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder),
-            def => def.LabelCap, def => settings.standIn = def.defName, "Takes over whenever the AI is off or not available.");
         list.GapLine();
 
         list.Label("The AI also decides");

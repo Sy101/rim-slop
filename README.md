@@ -44,12 +44,28 @@ Using a plan starts that company's own program on your computer. Check that your
 
 ### Play
 
-1. Pick **Rim Slop** as the storyteller. In a running game, change it on the storyteller screen.
-2. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
-3. Some letters let you choose. The price is on the choice, and the last choice is always free.
-4. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
+1. Pick **Rim Slop** as the storyteller, for a new colony or on the storyteller screen of a running game.
+2. On the same screen, pick the **difficulty** and a **backup storyteller** ([below](#difficulty-and-backup-storyteller)). You can change both at any time.
+3. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
+4. Some letters let you choose. The price is on the choice, and the last choice is always free.
+5. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
 
-If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
+If the AI can't be reached or you hit your request limit, your backup storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
+
+### Difficulty and backup storyteller
+
+These two decide how hard and how often threats come. The AI knows both and stays near them, but may deviate for the story.
+
+- **Difficulty** is the game's own. It sets how strong a normal threat is, also with your own custom difficulty.
+- **Backup storyteller** is any other storyteller, also from mods. It stands in when the AI is away, and its rhythm is the AI's reference. It is saved with the colony, and your last choice is the default for the next one. The mod reads three limits from it that the AI can't break:
+
+| Backup storyteller | Usual rhythm of big threats | First one | Least time between two | Strongest event |
+|---|---|---|---|---|
+| Cassandra Classic (default) | 1 to 2 every 10.6 days | day 11 | 1.9 days | 130% of normal |
+| Phoebe Chillax | 1 every 16 days | day 13 | 8 days | 130% |
+| Randy Random | about 1 every 7 days, at random | day 1 | 1 day | 150% |
+
+What you choose in a letter may come on top of that.
 
 ### Settings worth knowing
 
@@ -60,17 +76,9 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
 | Request limit | 20 per real hour | A plan usually takes one or two |
 | Days between plans | 1 | Shorter reacts faster and costs more |
-| Harshness | Fair | How strong events may be and how often big threats come (below) |
-| Stand-in storyteller | Cassandra | Who takes over when the AI is away |
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
 | Advanced | | Reasoning level, any other model name, and how much the AI is told |
-
-| Harshness | Strongest event | First big threat | Least time between big threats |
-|---|---|---|---|
-| Gentle | 90% of normal | day 9 | 5 days |
-| Fair | 130% | day 5 | 2.5 days |
-| Harsh | 180% | day 3 | 1 day |
 
 ### Custom events (experimental)
 
@@ -139,7 +147,8 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 
 | File in `src/` | Job |
 |---|---|
-| `GameMaster.cs` | When to plan, what is due, held rolls, memory, the stand-in storyteller. Most of what is saved |
+| `GameMaster.cs` | When to plan, what is due, held rolls, memory, past threats, the backup storyteller. Most of what is saved |
+| `Rhythm.cs` | Reads from a storyteller how often and how strong its threats come: the reference for the AI |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
 | `Briefing.cs` | Writes the report and answers lookups |
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
@@ -148,10 +157,10 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Rolls.cs` | Hooks into the game's dice |
 | `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |
 | `Service.cs`, `Programs.cs`, `WebAi.cs` | The AI services and how to ask them |
-| `Settings.cs`, `StoryTab.cs` | What the player sees |
+| `Settings.cs`, `StoryTab.cs`, `StorytellerScreen.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
 | `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
-| `SelfTest.cs` | The tests in the game (debug builds only) |
+| `SelfTest.cs`, `RhythmTest.cs` | The tests in the game (debug builds only) |
 
 [HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
 

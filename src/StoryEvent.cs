@@ -114,7 +114,7 @@ public class RunningEvent : IExposable
     public Map Map => Find.Maps.Find(map => map.uniqueID == mapId);
 
     // What the enemies it brings may be worth, in the game's own measure.
-    public float Points => Map == null ? 0 : Math.Clamp(StorytellerUtility.DefaultThreatPointsNow(Map) * Settings.Current.MaxStrength * (Find.Storyteller.difficulty.allowBigThreats ? 1 : 0.3f), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax);
+    public float Points => Map == null ? 0 : Math.Clamp(StorytellerUtility.DefaultThreatPointsNow(Map) * GameMaster.Current.Rhythm.MaxStrength * (Find.Storyteller.difficulty.allowBigThreats ? 1 : 0.3f), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax);
 
     // Runs one part of the AI's code. Null if all went well, otherwise what went wrong. The event is over then.
     internal string Call(Action<StoryEvent> part)

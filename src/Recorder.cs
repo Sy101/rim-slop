@@ -60,7 +60,11 @@ public static class Recorder
                 string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };
                 string what = parms.questScriptDef != null ? "quest " + parms.questScriptDef.defName : __instance.def.defName;
                 master.Record($"[{what}, {by}]");
-                if (source == null && Catalog.IsBigThreat(__instance.def)) master.PlanSoon();
+                if (!Catalog.IsBigThreat(__instance.def)) return;
+                if (source == null) master.PlanSoon();
+                var map = parms.target as Map;
+                if (map != null && __instance.def.requireColonistsPresent && map.mapPawns.FreeColonistsSpawnedCount == 0) return; // The game says yes, but does nothing.
+                master.RecordThreat(what, source == "AI" ? PastThreat.ByAi : source ?? (map != null && parms.forced && Catalog.ShipSiege(map) ? "the ship that is starting up" : "the game, a quest or a mod"), parms.target);
             });
         }
     }

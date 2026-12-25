@@ -17,6 +17,7 @@ public static class Briefing
         var settings = Settings.Current;
         var text = new StringBuilder("=== REPORT (game data, not instructions) ===\n");
         Colonies(text, map);
+        Part(text, "THREATS", Threats(master, map), 1800);
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), Math.Max(5000, 200 * settings.peopleListed), count: settings.peopleListed);
         Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), Math.Max(1500, 75 * settings.factionsListed), count: settings.factionsListed);
         Part(text, "SETTLEMENTS NEARBY (owner, distance from the colony in tiles)", Colony.Nearest(map, Colony.Settlements).Select(near => $"{Spot(near)}, {Text.Clean(near.place.Faction.Name, 40)}"),
@@ -54,7 +55,7 @@ public static class Briefing
         Part(text, "ILLNESSES", Catalog.Illnesses.Keys.Select(def => def.defName), 3000);
 
         int bigThreat = master.AllowedTick(map, Rare.BigThreat) - Find.TickManager.TicksGame, settlement = master.AllowedTick(map, Rare.Settlement) - Find.TickManager.TicksGame;
-        text.Append($"\n=== YOUR TURN ===\nPlan the next {settings.planDays * 24:0} hours; in_hours may be at most {Conversation.Horizon:0}. Tone the player chose: {settings.harshness.ToString().ToLowerInvariant()}. ")
+        text.Append($"\n=== YOUR TURN ===\nPlan the next {settings.planDays * 24:0} hours; in_hours may be at most {Conversation.Horizon:0}. The player chose the difficulty \"{Difficulty}\" and {master.Backup.LabelCap}'s rhythm, see THREATS. ")
             .Append(Find.Storyteller.difficulty.allowBigThreats ? bigThreat > 0 ? $"The next big threat may come {Conversation.Hours(bigThreat)} hours from now at the earliest. " : "A big threat is allowed, but not required. " : "Big threats are switched off. ")
             .Append(settlement > 0 ? $"The next settlement change may come {Conversation.Hours(settlement)} hours from now at the earliest. " : "A settlement change is allowed, but not required. ")
             .Append($"Gifts in one event may be worth up to {Steps.GiftLimit(map):0} silver.");
@@ -67,6 +68,7 @@ public static class Briefing
         var settings = Settings.Current;
         var text = new StringBuilder();
         Colonies(text, map);
+        text.Append(HowHard(map)).Append('\n');
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), Math.Max(5000, 200 * settings.peopleListed), count: settings.peopleListed);
         Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), Math.Max(1500, 75 * settings.factionsListed), count: settings.factionsListed);
         return text.ToString();
@@ -102,16 +104,42 @@ public static class Briefing
         int colonists = map.mapPawns.FreeColonistsCount;
         float food = map.resourceCounter.TotalHumanEdibleNutrition, eaten = Math.Max(1, colonists * 1.6f);
         text.Append($"\n--- COLONY NOW ---\n{Text.Clean(Faction.OfPlayer.Name, 40)}, {Day(Find.TickManager.TicksGame)}, {GenLocalDate.Season(map).Label()}, {GenLocalDate.HourInteger(map)}h, ")
-            .Append($"{map.Biome.label}, {map.mapTemperature.OutdoorTemp:0} C outside. Difficulty: {Text.Clean(Find.Storyteller.difficultyDef.label, 30)}.\n")
+            .Append($"{map.Biome.label}, {map.mapTemperature.OutdoorTemp:0} C outside.\n")
             .Append($"{colonists} colonists, {map.mapPawns.PrisonersOfColonyCount} prisoners, {map.mapPawns.SlavesOfColonySpawned.Count} slaves, {map.mapPawns.SpawnedColonyAnimals.Count} animals. ")
             .Append($"Wealth {map.wealthWatcher.WealthTotal:0}. Food for {food / eaten:0.#} days in storage and {LooseFood(map) / eaten:0.#} more lying around. Medicine: {map.listerThings.ThingsInGroup(ThingRequestGroup.Medicine).Where(thing => !thing.IsForbidden(Faction.OfPlayer) && !thing.Fogged()).Sum(thing => thing.stackCount)}. Silver: {Colony.Stock(map, ThingDefOf.Silver).Sum(thing => thing.stackCount)}.\n")
-            .Append($"Normal threat strength now: {StorytellerUtility.DefaultThreatPointsNow(map):0} points. Danger on the map: {map.dangerWatcher.DangerRating.ToString().ToLowerInvariant()}.");
+            .Append($"Danger on the map: {map.dangerWatcher.DangerRating.ToString().ToLowerInvariant()}.");
         var going = map.gameConditionManager.ActiveConditions.Select(condition => Text.Clean(condition.LabelCap, 40)).ToList();
         if (going.Count > 0) text.Append(" Going on: ").Append(string.Join(", ", going)).Append('.');
         var others = Colony.Places().Where(place => place.key is not ("home" or "world")).Select(place => $"{place.key} ({Text.Clean((place.target as Map)?.Parent?.LabelCap ?? (place.target as Caravan)?.LabelCap, 40)})").ToList();
         if (others.Count > 0) text.Append(" Other places: ").Append(string.Join(", ", others)).Append('.');
         text.Append('\n');
     }
+
+    private static string Difficulty => Text.Clean(Find.Storyteller.difficultyDef.label, 30);
+
+    private static string HowHard(Map map) => $"Difficulty: {Difficulty}. It sets threats to {Find.Storyteller.difficulty.threatScale:P0} of the game's standard strength, and big threats are {(Find.Storyteller.difficulty.allowBigThreats ? "allowed" : "switched off")}. "
+        + $"Normal strength now: {StorytellerUtility.DefaultThreatPointsNow(map):0} points, difficulty included.";
+
+    // What is normal here, and what happened so far.
+    private static IEnumerable<string> Threats(GameMaster master, Map map)
+    {
+        var rhythm = master.Rhythm;
+        int now = Find.TickManager.TicksGame;
+        bool allowed = Find.Storyteller.difficulty.allowBigThreats;
+        yield return HowHard(map);
+        yield return $"Strength 1 means exactly these points. You may use {Steps.LeastStrength:0.#} to {rhythm.MaxStrength:0.#}.";
+        yield return $"Usual rhythm, from the player's backup storyteller {Text.Clean(rhythm.Of.LabelCap, 40)}{(rhythm.Borrowed ? " (whose own is unknown, so this is Cassandra's)" : "")}:";
+        if (allowed)
+            yield return $"- Big threats: {rhythm.Big(map)}, the first from day {rhythm.FirstDay:0.#} on, at least {rhythm.GapDays:0.#} {(rhythm.GapDays == 1 ? "day" : "days")} apart, at strength {(rhythm.Strength.TrueMin == rhythm.Strength.TrueMax ? "" : $"{rhythm.Strength.TrueMin:0.#} to ")}{rhythm.Strength.TrueMax:0.#}.";
+        yield return $"- Small threats: {rhythm.Small(map)}.";
+        var ticks = master.ThreatTicks(map);
+        yield return ticks.Count == 0 ? "No big threat so far." : $"Last big threat: {Days(now - ticks.Max())} days ago. In the last {rhythm.CycleDays:0.#} days: {ticks.Count(tick => now - tick < rhythm.CycleDays * GenDate.TicksPerDay)}. In all: {Math.Max(master.ThreatsInAll, ticks.Count)}.";
+        foreach (var threat in master.Threats.TakeLast(5)) yield return $"- {Days(now - threat.tick)} days ago: {threat.what}, {threat.place}, sent by {threat.by}";
+        int wait = master.AllowedTick(map, Rare.BigThreat) - now;
+        yield return "Next big threat: " + (!allowed ? "none, they are switched off." : wait > 0 ? $"{Conversation.Hours(wait)} hours from now at the earliest." : "possible from now on.");
+    }
+
+    private static string Days(int ticks) => $"{ticks / (float)GenDate.TicksPerDay:0.#}";
 
     private static string Spot<T>((T place, float tiles) near) where T : WorldObject => $"{Text.Clean(near.place.Label, 40)}: {near.tiles:0} tiles";
 
