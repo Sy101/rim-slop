@@ -129,6 +129,7 @@ public class GameMaster : GameComponent
     private bool fighting;
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
+    private bool readyToPlan, clicked; // Only when the player sends every request.
 
     public GameMaster(Game game)
     {
@@ -145,7 +146,7 @@ public class GameMaster : GameComponent
     private static int Now => Find.TickManager.TicksGame;
 
     // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
-    public bool AiInCharge => Active && Settings.Current.aiOn && (Now < coveredUntil || (failures == 0 && Thinking));
+    public bool AiInCharge => Active && Settings.Current.aiOn && (Now < coveredUntil || (failures == 0 && Thinking && talk?.AwaitsClick != true));
 
     // The normal storyteller that stands in, and whose rhythm is the AI's reference. If its mod is gone, Cassandra.
     public StorytellerDef Backup
@@ -161,6 +162,7 @@ public class GameMaster : GameComponent
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
     public bool Thinking => talk != null || scan != null;
+    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.askFirst && (readyToPlan || talk?.AwaitsClick == true || workshop.AwaitsClick);
     public string Problem => problem;
     public string Notes => notes;
     public int NextPlanTick => nextPlanTick;
@@ -208,9 +210,12 @@ public class GameMaster : GameComponent
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
+        readyToPlan = false;
         if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
+        if (Settings.Current.askFirst && !clicked) { readyToPlan = true; return; }
+        clicked = false;
         try { scan = new Scan(); }
         catch (Exception e) { ReportFailed(e); }
     }
@@ -242,6 +247,14 @@ public class GameMaster : GameComponent
     public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
     public void PlanNow() => nextPlanTick = Now;
+
+    // The player sends what is ready: one click, one request. "Plan now" counts as one too.
+    public void Click()
+    {
+        if (talk?.AwaitsClick == true) talk.Click();
+        else if (!readyToPlan && workshop.AwaitsClick) workshop.Click();
+        else (clicked, readyToPlan) = (true, false);
+    }
 
     // The player may just have fixed what was wrong.
     public void TryAgain()

@@ -47,6 +47,8 @@ public class Workshop : IExposable
     public IReadOnlyList<Draft> Drafts => drafts;
     public IReadOnlyList<RunningEvent> Running => running;
     public string Status => writer?.Status ?? "waiting";
+    public bool AwaitsClick => writer?.AwaitsClick == true;
+    public void Click() => writer?.Click();
 
     private static GameMaster Master => GameMaster.Current;
     private static int Now => Find.TickManager.TicksGame;

@@ -48,6 +48,7 @@ public sealed class Conversation
     private Task<AiReply> waiting;
     private int lookupRounds;
     private bool corrected;
+    private bool clicked;
     private JsonObject firstAnswer; // What is fine in it counts if the correction never comes. Read only then, because time goes on meanwhile.
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
@@ -60,6 +61,7 @@ public sealed class Conversation
     public string Problem { get; private set; }
     public bool HitLimit { get; private set; }
     public bool Unsent { get; private set; } // The try that failed cost no request.
+    public bool AwaitsClick { get; private set; } // The next request is ready, but the player wants to send each one.
 
     public Conversation(GameMaster master, Scan scan, Map map)
     {
@@ -69,13 +71,21 @@ public sealed class Conversation
     }
 
     public void Cancel() => cancel.Cancel();
+    public void Click() => clicked = true;
 
     // Called every frame. True when the talk is over: then either Result or Problem is set.
     public bool Poll()
     {
         if (Problem != null) return true;
-        if (!waiting.IsCompleted) return false;
-        try
+        if (AwaitsClick)
+        {
+            if (Settings.Current.askFirst && !clicked) return false;
+            AwaitsClick = clicked = false;
+            clock.Start();
+            Send();
+        }
+        else if (!waiting.IsCompleted) return false;
+        else try
         {
             var reply = waiting.Result; // Ask never throws, and it is finished, so this does not wait.
             if (reply.Unsent) Settings.Current.ReturnCall();
@@ -93,6 +103,14 @@ public sealed class Conversation
             (Problem, HitLimit, Result) = (null, false, rest);
         }
         return Problem != null || Result != null;
+    }
+
+    // The first request has had its click before the report was written, so that the report is fresh.
+    private void SendNext()
+    {
+        AwaitsClick = Settings.Current.askFirst;
+        if (AwaitsClick) clock.Stop();
+        else Send();
     }
 
     private void Send()
@@ -116,7 +134,7 @@ public sealed class Conversation
             message.Append("\n\n=== YOU ASKED, HERE ARE THE RESULTS ===");
             foreach (var lookup in lookups) message.Append('\n').Append(Briefing.Lookup(lookup, master, scan));
             message.Append(lookupRounds == MaxLookupRounds ? "\n\nNo more lookups now. Answer with a plan." : "\n\nAnswer with a plan, or look up more.");
-            Send();
+            SendNext();
             return;
         }
 
@@ -128,7 +146,7 @@ public sealed class Conversation
             firstAnswer = answer;
             message.Append("\n\n=== YOUR PLAN ===\n").Append(answer.ToJsonString()).Append("\n\n=== MISTAKES ===\n- ").Append(string.Join("\n- ", errors.Take(15)))
                 .Append("\n\nSend the whole plan again with these fixed. This is the last chance: events that are still wrong are replaced by an ordinary one.");
-            Send();
+            SendNext();
             return;
         }
         foreach (string error in errors) Log.Message("[Rim Slop] Left out of the plan: " + error);

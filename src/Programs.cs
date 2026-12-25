@@ -71,7 +71,7 @@ public static class Programs
                 "antigravity" => AntigravityArguments(service, model, effort),
                 _ =>
                 [
-                    .. NoSettings, "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
+                    .. NoSettings(service), "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
                     "--disable-slash-commands", "--no-session-persistence", "--system-prompt", rules,
                     "--output-format", "json", "--json-schema", schema,
                 ],
@@ -121,6 +121,9 @@ public static class Programs
         // CLAUDE_CODE_OAUTH_TOKEN and CODEX_ACCESS_TOKEN stay, because they are plan logins.
         string[] notThePlan = service.Id switch { "claude" => ["ANTHROPIC_", "CLAUDE_CODE_USE_"], "codex" => ["CODEX_API_KEY", "OPENAI_"], _ => [] };
         foreach (string name in start.Environment.Keys.Where(name => notThePlan.Any(each => name.StartsWith(each, StringComparison.OrdinalIgnoreCase))).ToList()) start.Environment.Remove(name);
+        // Says openly who is asking, as T3 Code does. Each program reads only its own.
+        start.Environment["CLAUDE_CODE_ENTRYPOINT"] = "rim-slop";
+        start.Environment["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] = "Rim Slop";
 
         using var process = Process.Start(start);
         lock (Running) Running.Add(process);
@@ -157,9 +160,9 @@ public static class Programs
     }
 
     // The player's settings files can also hold a key or another address, and "auth status" doesn't show the address.
-    private static readonly string[] NoSettings = ["--setting-sources", ""];
+    private static string[] NoSettings(Service service) => service.Id == "claude" ? ["--setting-sources", ""] : [];
 
-    // Why the program can't run on the player's plan, or null. Costs no request and never throws.
+    // Why the program can't run on the player's plan, or on their key if they chose that, or null. Costs no request and never throws.
     public static async Task<string> SignInProblem(Service service, string program, CancellationToken cancel)
     {
         var timeout = TimeSpan.FromSeconds(30);
@@ -169,7 +172,8 @@ public static class Programs
             {
                 "codex" => ("codex login", new[] { "login", "status" }),
                 "antigravity" => ("agy", ["login", "--status"]), // Signed out, it would open the browser at every try.
-                _ => ("claude auth login", [.. NoSettings, "auth", "status"]),
+                "claude-key" => ("claude auth login --console", ["auth", "status"]),
+                _ => ("claude auth login", [.. NoSettings(service), "auth", "status"]),
             };
             var (output, errors, exitCode) = await Run(service, program, arguments, "", timeout, cancel);
             bool known = exitCode is 0 or 1, plan = exitCode == 0;
@@ -179,17 +183,18 @@ public static class Programs
                 plan &= Regex.IsMatch(output + errors, "Logged in using (ChatGPT|(personal )?access token)");
                 known = exitCode == 0 || (output + errors).Contains("Not logged in");
             }
-            else if (service.Id == "claude")
+            else if (service.Program == "claude")
             {
                 string method = "";
                 try { method = Json.Str(JsonNode.Parse(output) as JsonObject ?? [], "authMethod"); }
                 catch (JsonException) { }
                 // A token that is not from here comes from an administrator's settings, and may be for another service.
-                plan &= method == "claude.ai" || (method == "oauth_token" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")));
+                bool onPlan = method == "claude.ai" || (method == "oauth_token" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")));
+                plan &= onPlan == (service.Id == "claude");
                 known = method != "";
             }
             return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error
-                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id == "antigravity" ? "" : " An API key or cloud service set up on this computer is not used, because it would cost extra.")} To pay with a key instead, choose a service with an API key in the settings.";
+                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id is "claude" or "codex" ? " An API key or cloud service set up on this computer is not used, because it would cost extra." : "")}{(service.Id == "claude-key" ? "" : " To pay with a key instead, choose a service with an API key in the settings.")}";
         }
         catch (Exception e)
         {
@@ -222,7 +227,7 @@ public static class Programs
             }
             else if (service.Id == "claude")
             {
-                string[] arguments = [.. NoSettings, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
+                string[] arguments = [.. NoSettings(service), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
                 // Not "/usage": a version that doesn't know this refuses it, where a text could be sent to the model.
                 const string Question = """{"type":"control_request","request_id":"1","request":{"subtype":"get_usage"}}""" + "\n";
                 var (output, _, _) = await Run(service, program, arguments, Question, timeout, cancel, until: "\"control_response\"");
