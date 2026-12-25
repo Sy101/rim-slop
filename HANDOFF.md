@@ -73,6 +73,7 @@ Components don't save their own data, so our memory of the story belongs in a `G
 All C#, inside the mod, with no helper program:
 
 - `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format.
+- `Defences.cs` describes how strong the colony is, `Fights.cs` writes down how each fight went.
 - `Conversation.cs` runs one planning talk. `Service.cs` lists the AI services, `Programs.cs` starts Claude Code, Codex or Antigravity in the background, `WebAi.cs` asks local models and API services.
 - `Steps.cs` checks and runs the building blocks, `World.cs` those for the world map. `Catalog.cs` finds every event and quest, also from other mods.
 - `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls, remembers past threats and brings in the backup storyteller.
@@ -166,6 +167,11 @@ Each part has a size limit, so the briefing doesn't grow with the colony's age. 
 - **Recent days:** detailed events from the last 7 days (a setting). The AI condenses older ones into the chronicle during its normal planning call. What doesn't fit waits for the next one.
 - **Colony now:** people, mood, food, wealth and threats.
 - **Story notes:** the AI's open plot threads.
+- **Fights** (`Fights.cs`): one record per fight and map, looked at every 250 ticks. The last 5 are in the report, 40 are kept, and older ones are only counted.
+  - A fight begins when the game itself sees a danger on the map, or prisoners break out. It ends after 750 quiet ticks, or 2,000 while somebody is still running away. That is shorter than the wait before the next plan, so the plan knows how it ended.
+  - For another day it follows who is captured or dies of their wounds.
+  - The verdict comes from the numbers only (`Fight.Judge`). A single mad animal, or a breakdown that harms nobody, leaves no record.
+  - A mechanoid cluster that only guards its place counts once it attacks. How closed the walls are is left out, because there is no cheap and reliable way to tell.
 
 Keep the full log in the save, but never send it. The game's own archive keeps only the last 200 unpinned messages.
 

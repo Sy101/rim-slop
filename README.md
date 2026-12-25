@@ -88,7 +88,7 @@ Each one takes several requests and memory for the second copy. The game is save
 
 ### Privacy
 
-The AI service gets a report on your colony: names, health, moods, factions and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+The AI service gets a report on your colony: names, health, moods, weapons, fights, factions and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
 
 ### Problems
 
@@ -151,6 +151,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Rhythm.cs` | Reads from a storyteller how often and how strong its threats come: the reference for the AI |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
 | `Briefing.cs` | Writes the report and answers lookups |
+| `Defences.cs`, `Fights.cs` | How strong the colony is, and a record of each fight |
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
 | `Steps.cs`, `World.cs` | The building blocks: a check and a run for each |
 | `Catalog.cs` | Finds every event and quest, and which can happen now |

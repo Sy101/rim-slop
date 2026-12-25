@@ -60,6 +60,7 @@ public static class Recorder
                 string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };
                 string what = parms.questScriptDef != null ? "quest " + parms.questScriptDef.defName : __instance.def.defName;
                 master.Record($"[{what}, {by}]");
+                master.Fights.Arrived(__instance.def, parms);
                 if (!Catalog.IsBigThreat(__instance.def)) return;
                 if (source == null) master.PlanSoon();
                 var map = parms.target as Map;
@@ -141,6 +142,7 @@ public static class Recorder
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>
     {
+        Safely(_ => master.Fights.PawnEvent(pawn, what)); // On its own, so an error in it can't keep a death out of the chronicle.
         if (!pawn.RaceProps.Humanlike) return;
         if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
         {

@@ -113,6 +113,7 @@ public class GameMaster : GameComponent
     private int condensedUntil;
     private int failures;
     private Workshop workshop = new();
+    private Fights fights = new();
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
     private string backup = Settings.Current.backup;
     private List<PastThreat> threats = []; // The latest ones.
@@ -168,6 +169,7 @@ public class GameMaster : GameComponent
     public IReadOnlyList<LogLine> Decisions => decisions;
     public List<SkyPlan> Sky => sky;
     public Workshop Workshop => workshop;
+    public Fights Fights => fights;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
@@ -471,10 +473,11 @@ public class GameMaster : GameComponent
         bool now = Colony.Home?.dangerWatcher.DangerRating == StoryDanger.High;
         if (fighting && !now)
         {
-            Record("The fighting is over.");
             PlanSoon();
         }
         fighting = now;
+        try { fights.Look(this); }
+        catch (Exception e) { Verse.Log.WarningOnce("[Rim Slop] Could not follow a fight. " + e, 0x51A4); }
     }
 
     // ---- Threats ----
@@ -552,6 +555,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
         Scribe_Values.Look(ref failures, "failures");
         Scribe_Deep.Look(ref workshop, "workshop");
+        Scribe_Deep.Look(ref fights, "fights");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
@@ -566,6 +570,7 @@ public class GameMaster : GameComponent
         threats = Whole(threats);
         breakHeldSince ??= [];
         workshop ??= new Workshop();
+        fights ??= new Fights();
     }
 
     public override void LoadedGame()
