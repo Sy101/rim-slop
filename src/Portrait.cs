@@ -16,22 +16,25 @@ public static class Portrait
 {
     private static string Folder => Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlopPortraits");
 
-    private static Texture2D normal; // The one from Storyteller.xml.
-    private static string shown = "";
+    private static (Texture2D large, Texture2D tiny)? normal; // From Storyteller.xml.
+    private static (Texture2D large, Texture2D tiny)? loaded; // The player's.
+    private static (string, bool) shown = ("", false);
 
-    // The game draws what the def holds, but each colony has its own picture.
-    public static void Show(string name)
+    // The game draws what the def holds, but each colony has its own picture. Without one, a storyteller the player wrote (written) is a plain figure and not Rim Slop.
+    public static void Show(string name, bool written)
     {
-        if (name == shown) return;
-        shown = name;
+        if ((name, written) == shown) return;
+        shown = (name, written);
         var def = Catalog.Ours;
-        normal ??= def.portraitLargeTex;
-        if (def.portraitLargeTex != normal)
+        normal ??= (def.portraitLargeTex, def.portraitTinyTex);
+        var placeholder = ContentFinder<Texture2D>.Get("RimSlop/Placeholder");
+        (def.portraitLargeTex, def.portraitTinyTex) = written ? (placeholder, placeholder) : normal.Value;
+        if (loaded is { } old)
         {
-            UnityEngine.Object.Destroy(def.portraitLargeTex);
-            UnityEngine.Object.Destroy(def.portraitTinyTex);
+            UnityEngine.Object.Destroy(old.large);
+            UnityEngine.Object.Destroy(old.tiny);
+            loaded = null;
         }
-        def.portraitLargeTex = def.portraitTinyTex = normal;
         string path = Path.Combine(Folder, name);
         if (name == "" || !File.Exists(path)) return; // It is gone when a save comes from another computer.
         var large = Texture2D.LoadFromFile(path);
@@ -39,7 +42,8 @@ public static class Portrait
         for (int i = 0; i < pixels.Length; i++) pixels[i].a = (byte)(pixels[i].a * Mathf.InverseLerp(55, 115, i % large.width)); // The game writes its text over the left edge.
         large.SetPixels32(pixels);
         large.Apply();
-        (def.portraitLargeTex, def.portraitTinyTex) = (large, Texture2D.LoadFromFile(path));
+        loaded = (large, Texture2D.LoadFromFile(path));
+        (def.portraitLargeTex, def.portraitTinyTex) = loaded.Value;
     }
 
     public static void Choose(GameMaster master)

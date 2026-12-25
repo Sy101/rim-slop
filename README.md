@@ -61,7 +61,7 @@ It is always the AI you chose in the settings, but with a different personality:
 
 | Storyteller | What they want | What to expect |
 |---|---|---|
-| Rim Slop | A fair story | Balanced. Or write a **personality of your own**: click **Personality** on the storyteller screen, and **Portrait** to give it your own picture (PNG or JPG) |
+| Rim Slop | A fair story | Balanced. Or write a **personality of your own**: click **Personality** on the storyteller screen, and **Portrait** to give it your own picture (PNG or JPG). Until then it is a plain hooded figure |
 | Martha Mercy | You to feel at home | Guests, gifts and small worries. Few and weak big threats, and help when things go wrong |
 | Selma Saga | A tale worth telling | Few events, linked into threads that build up to a climax. Old enemies come back |
 | Jasper Jest | To laugh | Gifts with a catch, odd things at odd times, luck as absurd as the disasters |

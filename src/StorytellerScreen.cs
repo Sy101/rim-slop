@@ -24,7 +24,7 @@ public static class StorytellerScreen
 
     private static void Prefix()
     {
-        try { Portrait.Show(GameMaster.Current?.Portrait ?? ""); }
+        try { Portrait.Show(GameMaster.Current?.Portrait ?? "", GameMaster.Current is { OwnPersonality: not "" }); }
         catch (Exception e) { Log.WarningOnce("[Rim Slop] The portrait could not be shown. " + e, 0x51A8); }
     }
 
@@ -65,10 +65,10 @@ public static class StorytellerScreen
         {
             if (list.ButtonTextLabeledPct("Personality", master.OwnPersonality == "" ? "Balanced" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Write who this storyteller is: what it wants, what it sends and how it sounds. You can change it at any time."))
                 Find.WindowStack.Add(new Dialog_Personality(master));
-            if (list.ButtonTextLabeledPct("Portrait", master.Portrait == "" ? "Rim Slop" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Give this storyteller a picture of your own, as PNG or JPG. It is cut to 580 x 620 pixels, and see-through parts stay see-through."))
+            if (list.ButtonTextLabeledPct("Portrait", master.Portrait == "" ? "Default" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Give this storyteller a picture of your own, as PNG or JPG. It is cut to 580 x 620 pixels, and see-through parts stay see-through."))
             {
                 if (master.Portrait == "") Portrait.Choose(master);
-                else Find.WindowStack.Add(new FloatMenu([new FloatMenuOption("Choose another picture...", () => Portrait.Choose(master)), new FloatMenuOption("Rim Slop", () => master.Portrait = "")]));
+                else Find.WindowStack.Add(new FloatMenu([new FloatMenuOption("Choose another picture...", () => Portrait.Choose(master)), new FloatMenuOption("Default", () => master.Portrait = "")]));
             }
         }
         if (list.ButtonTextLabeledPct("Backup storyteller", master.Backup.LabelCap, 0.45f, TextAnchor.MiddleLeft, null, Tooltip))
