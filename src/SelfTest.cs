@@ -1518,13 +1518,14 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Births() == births + 1 && Master.Chronicle[^1].text.StartsWith(Colony.Tag(fresh[2])), "a colonist who gives birth is");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn == guest || pawn.def == dog.def).ToList()) pawn.Destroy();
 
-        // The game says nothing when somebody dies in captivity, so the player must not read it in the history.
+        // The game says nothing when somebody gives birth or dies in captivity, so the player must not read it in the history.
         var captive = New(PawnKindDefOf.Colonist, Faction.OfPlayer);
         captive.DeSpawn();
         Find.WorldPawns.PassToWorld(captive);
         string tag = Colony.Tag(captive);
+        TaleRecorder.RecordTale(TaleDefOf.GaveBirth, captive, guest);
         captive.Kill(null);
-        Check(captive.Dead && !Master.Chronicle.Concat(Master.Log).Any(line => line.text.Contains(tag)), "a death far away that the game keeps quiet about is not written down");
+        Check(captive.Dead && !Master.Chronicle.Concat(Master.Log).Any(line => line.text.Contains(tag)), "a birth or death far away that the game keeps quiet about is not written down");
 
         // Allies help in a good share of serious fights, and only then.
         var help = Find.Storyteller.storytellerComps.Find(comp => comp is StorytellerComp_AlliedHelp);

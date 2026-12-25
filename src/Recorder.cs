@@ -112,7 +112,7 @@ public static class Recorder
                     return;
                 }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
-                if (def == TaleDefOf.GaveBirth && pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true }) return; // Animals and guests give birth too.
+                if (def == TaleDefOf.GaveBirth && (pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true } mother || Unheard(mother))) return; // Animals and guests give birth too.
                 var people = pawns.Select(Colony.Tag).ToList();
                 if (people.Count > 0) master.Milestone(def == TaleDefOf.Marriage ? string.Join(" and ", people) + " got married" : people[0] + " had a child");
             });
@@ -137,6 +137,9 @@ public static class Recorder
         });
     }
 
+    // One of ours who is far away, such as the kidnapped. The game doesn't tell the player what happens to them, so neither do we.
+    private static bool Unheard(Pawn pawn) => pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn);
+
     private static void Gone(GameMaster master, Pawn pawn, string how)
     {
         master.Record($"{Colony.Tag(pawn)} was {how}"); // The game sends no letter about it.
@@ -145,8 +148,7 @@ public static class Recorder
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>
     {
-        // One of ours who dies far away, such as the kidnapped: the game doesn't tell the player, so neither do we.
-        if (what is AdaptationEvent.Died or AdaptationEvent.Downed && pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn)) return;
+        if (what is AdaptationEvent.Died or AdaptationEvent.Downed && Unheard(pawn)) return;
         Safely(_ => master.Fights.PawnEvent(pawn, what)); // On its own, so an error in it can't keep a death out of the chronicle.
         if (!pawn.RaceProps.Humanlike) return;
         if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
