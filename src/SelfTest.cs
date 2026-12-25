@@ -655,7 +655,7 @@ public partial class SelfTest(Game game) : GameComponent
         IncidentWorker_Picky.Fired.Clear();
         picky.requireColonistsPresent = true;
         const string Visit = """[{"do":"event","name":"RimSlopTest_Picky","target":"home","title":"Odd strangers","text":"They wave.","if_not":"They found nobody."}]""";
-        int Logged() => Master.Log.Count(line => line.text.Contains("RimSlopTest_Picky"));
+        int Logged() => Master.Log.Count(line => line.text.StartsWith("[RimSlopTest_Picky, "));
         int logged = Logged();
         void Come(int giveUpTick) => Steps.RunList(Json.Array(Visit), new Scene(Master, away, new Planned { title = "Far guests", mapId = awayId, giveUpTick = giveUpTick }));
         Come(Find.TickManager.TicksGame + 60_000);
@@ -711,9 +711,9 @@ public partial class SelfTest(Game game) : GameComponent
         var deal = (ChoiceLetter_Story)Letter("A deal");
         Check(Colony.Home == away && deal.mapId == homeId && Steel(home) == had && Steel(away) == 0 && !deal.Choices.First().disabled, $"after loading, the letter still asks the first colony, which can pay: {deal.mapId}, steel {Steel(home)} and {Steel(away)}");
         deal.Choices.First().action();
-        Check(Steel(home) == had - 10 && plans.Any(item => item.title == "Deal" && item.mapId == homeId && item.promised), $"it pays, and what it paid for is meant for it: steel {had} to {Steel(home)}");
-        Due("Deal");
-        Due("Deal"); // After the delay.
+        Check(Steel(home) == had - 10 && plans.Any(item => item.title == "A deal" && item.mapId == homeId && item.promised), $"it pays, and what it paid for is meant for it: steel {had} to {Steel(home)}");
+        Due("A deal");
+        Due("A deal"); // After the delay.
         Due("Gift");
         Check(plans.Count == 0 && Steel(home) == had && Steel(away) == 0, $"and the delayed gifts land there: steel {Steel(home)} and {Steel(away)}, still planned {plans.Count}");
 
