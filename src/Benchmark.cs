@@ -42,7 +42,7 @@ public partial class SelfTest
 
         // As after many years: full lists, with lines as long as real ones.
         string words = string.Join(" ", Enumerable.Repeat("Raiders came from the east, and Ann #123 held the door until help arrived.", 3));
-        for (int i = 0; i < 5000; i++) Master.Record($"Line {i}: {words}");
+        for (int i = 0; i < 5000; i++) Master.Record($"Line {i}: {words}", told: true);
         // Fifty a day, and those older than a week still wait to be condensed.
         for (int i = 0; i < 5000; i++) Master.Log[i].tick -= (5000 - i) * GenDate.TicksPerDay / 50;
         AccessTools.Field(typeof(GameMaster), "condensedUntil").SetValue(Master, Master.Log[0].tick);
