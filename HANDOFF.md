@@ -190,6 +190,7 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 - In the hidden copy no storyteller sends anything, and the man in black stays away too. What comes by itself would count as the event's own: his gear made a good event "too generous".
 - The hidden copy loads "autostart" by itself, which needs dev mode in its own Prefs. In a small colony it was ready after 10 s and used 1 GB instead of 2.
 - `LongEventHandler` waits until the window is drawn, so never use it for something that must also work while the screen is locked. The hidden copy never draws, so it empties the text, otherwise the first autosave would block it forever.
+- The hidden copy gets the settings of a mod only if none of its code names a network class (`CanGoOnline`), because API keys look like any other setting. So RimTalk, Camera+ and our own mod run with their defaults there. Config files that belong to no running mod are not copied either.
 - Not proven: big modded colonies, where the copy needs more memory and time, and mods that write outside the save data folder.
 
 ### Harness

@@ -42,6 +42,15 @@ public static class CustomTest
         Check(!File.ReadAllText(Path.Combine(Fake, "args-01.txt")).Contains("in_days") && !LastReport.Contains("CUSTOM EVENTS"), "switched off, custom events are not offered");
         Own.customEvents = true;
         Own.Write(); // The hidden copy reads it.
+        Set.Write();
+        // Files of mods that we know nothing of.
+        string[] strange = ["Mod_Unknown_Settings.xml", "Unknown/keys.xml"];
+        foreach (string name in strange)
+        {
+            string path = Path.Combine(GenFilePaths.ConfigFolderPath, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, $"<a>{Set.Key}</a>");
+        }
 
         Say(Answer("[]", ""","custom":{"missing":"","title":"A raid","in_days":3,"why":"x","idea":"Raiders come."}"""));
         foreach (int _ in PlanRound()) yield return 0;
@@ -110,8 +119,10 @@ public static class CustomTest
                 foreach (int _ in Frames(20)) yield return 0;
                 Find.MainTabsRoot.EscapeCurrentTab(false);
                 string own = GenFilePaths.ConfigFolderPath, copy = Path.Combine(Path.GetTempPath(), "RimSlop-rehearsal-" + Environment.ProcessId, "Config");
-                bool Has(string folder) => Directory.GetFiles(folder, "Mod_*RimSlop*.xml").Any(file => File.ReadAllText(file).Contains(Set.Key));
-                Check(Has(own) && Directory.GetFiles(copy, "Mod_*RimSlop*.xml").Length == 2 && !Has(copy), "API keys are not copied for the rehearsal");
+                int With(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Count(file => File.ReadAllText(file).Contains(Set.Key));
+                Check(With(own) == 1 + strange.Length && With(copy) == 0, $"API keys are not copied for the rehearsal: {With(own)} files with one, {With(copy)} copied");
+                Check(Directory.GetFiles(copy, "Mod_*").Select(Path.GetFileName).Any(name => name.EndsWith("_CustomEventsMod.xml")), "but the settings of a mod that can't go online are: " + string.Join(", ", Directory.GetFiles(copy).Select(Path.GetFileName)));
+                foreach (string name in strange) File.Delete(Path.Combine(own, name));
             }
             yield return 0;
         }

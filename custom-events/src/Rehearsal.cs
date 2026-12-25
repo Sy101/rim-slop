@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -97,24 +99,36 @@ public sealed class RehearsalRun : IDisposable
         }
     }
 
+    // Mods that use a paid service, ours too, keep the player's key for it in their settings, and nothing shows reliably which part that is.
+    // So the settings of every mod that could go online stay behind, and so does every file of which we don't know whose it is. In the copy those mods have their defaults.
+    private static IEnumerable<string> SettingsFiles() => ((string[])["Prefs.xml", "KeyPrefs.xml", "ModsConfig.xml", "Knowledge.xml"])
+        .Concat(LoadedModManager.ModHandles.Where(mod => !CanGoOnline(mod.Content)).Select(mod => GenText.SanitizeFilename($"Mod_{mod.Content.FolderName}_{mod.GetType().Name}.xml"))); // The game's own name for it.
+
+    // shortcut: only sees what a mod's own code names, look into the mods it needs too once one keeps a key but leaves the sending to another.
+    private static bool CanGoOnline(ModContentPack mod) => ModContentPack.GetAllFilesForModPreserveOrder(mod, "Assemblies/", extension => extension.ToLower() == ".dll").Any(dll =>
+    {
+        if (dll.Item2.Name == "0Harmony.dll") return false; // Many mods bring it along, and it names a network class.
+        try
+        {
+            using var file = new PEReader(dll.Item2.OpenRead());
+            var reader = file.GetMetadataReader();
+            return reader.TypeReferences.Select(reader.GetTypeReference).Any(type => reader.GetString(type.Namespace) is var name
+                && (name.StartsWith("System.Net") || name.StartsWith("UnityEngine.Networking") || (name == "UnityEngine" && reader.GetString(type.Name) == "WWW")));
+        }
+        catch (Exception e) when (e is BadImageFormatException or InvalidOperationException) { return true; } // Not .NET, so nobody knows.
+    });
+
     private void Launch()
     {
         File.WriteAllText(Path.Combine(folder, "event.cs"), source);
         File.WriteAllText(Path.Combine(folder, "title.txt"), title);
-        // The same mods and mod settings as in the player's game.
+        // The same mods as in the player's game, with their settings.
         string config = Path.Combine(folder, "Config"), own = GenFilePaths.ConfigFolderPath;
-        foreach (string file in Directory.GetFiles(own, "*.xml", SearchOption.AllDirectories).Where(file => new FileInfo(file).Length < 5_000_000))
-        {
-            string copy = Path.Combine(config, Path.GetRelativePath(own, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(copy));
-            // Our own settings hold the player's API keys, which the copy doesn't need. Greedy, because a saved list of pairs has a <keys> of its own inside.
-            if (Path.GetFileName(file).Contains("RimSlop")) File.WriteAllText(copy, Regex.Replace(File.ReadAllText(file), "<keys>.*</keys>", "", RegexOptions.Singleline));
-            else File.Copy(file, copy, true);
-        }
+        Directory.CreateDirectory(config);
+        foreach (var file in SettingsFiles().Select(name => new FileInfo(Path.Combine(own, name))).Where(file => file.Exists && file.Length < 5_000_000)) file.CopyTo(Path.Combine(config, file.Name), true);
         // With this the game loads "autostart" by itself.
         string prefs = Path.Combine(config, "Prefs.xml");
         string text = File.Exists(prefs) ? Regex.Replace(File.ReadAllText(prefs), "<devMode>.*?</devMode>", "") : "<PrefsData></PrefsData>";
-        Directory.CreateDirectory(config);
         File.WriteAllText(prefs, text.Replace("</PrefsData>", "<devMode>True</devMode></PrefsData>"));
 
         var start = new ProcessStartInfo(Environment.ProcessPath)
@@ -347,7 +361,7 @@ public static class Rehearsal
         {
             var pawn = PawnsFinder.AllMapsWorldAndTemporary_AliveOrDead.FirstOrDefault(pawn => pawn.thingIDNumber.ToString() == pair.Value);
             string state = pawn == null ? Find.Maps.Any(map => map.listerThings.AllThings.Any(thing => thing.thingIDNumber.ToString() == pair.Value)) ? "still there" : "gone"
-                : pawn.Dead ? "dead" + (pawn.health.hediffSet.hediffs.Count > 0 ? ", had " + string.Join(", ", pawn.health.hediffSet.hediffs.Select(hediff => Text.Clean(hediff.Label, 30)).Distinct().Take(6)) : "")
+                : pawn.Dead ? "dead" + (pawn.health.hediffSet.hediffs.Count > 0 ? ", had " + string.Join(", ", pawn.health.hediffSet.hediffs.Where(hediff => hediff.def.isBad || hediff.Visible).Select(hediff => Text.Clean(hediff.Label, 30)).Distinct().Take(6)) : "")
                 : !pawn.Spawned ? "has left the map" : pawn.Downed ? "on the map, downed" : "on the map";
             return $"\"{pair.Key[6..]}\" is {state}";
         });
