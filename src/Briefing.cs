@@ -34,8 +34,7 @@ public static class Briefing
         int recentFrom = Find.TickManager.TicksGame - settings.recentDays * GenDate.TicksPerDay;
         int from = master.CondensedUntil;
         // The player reads the chronicle, so only what they saw goes in. In a colony from before lines were marked, the old ones all count.
-        int marked = master.Log.FirstOrDefault(line => line.told)?.tick ?? int.MaxValue;
-        var old = master.Log.Where(line => line.tick >= from && line.tick < recentFrom && (line.told || line.tick < marked)).ToList();
+        var old = master.Log.Where(line => line.tick >= from && line.tick < recentFrom && (line.told || line.tick < master.MarkedFrom)).ToList();
         condensedUntil = old.Count > 0 ? recentFrom : from;
         if (old.Count > 0)
         {

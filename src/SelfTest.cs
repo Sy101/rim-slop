@@ -1171,10 +1171,18 @@ public partial class SelfTest(Game game) : GameComponent
         Set.recentDays = 3;
         var log = (List<LogLine>)AccessTools.Field(typeof(GameMaster), "log").GetValue(Master);
         int covered = Master.CondensedUntil;
-        var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = covered + i, text = $"Old news {i}. {new string('x', 80)}" }).ToList();
+        var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = covered + i, text = $"Old news {i}. {new string('x', 80)}", told = true }).ToList();
+        var secret = new LogLine { tick = covered + 1, text = "A secret of the AI" };
+        log.Insert(0, secret);
         log.InsertRange(0, news);
         string crowded = Briefing.Write(Master, scan, Map, out int until);
-        log.RemoveRange(0, news.Count);
+        var markedFrom = AccessTools.Field(typeof(GameMaster), "markedFrom");
+        object marked = markedFrom.GetValue(Master);
+        markedFrom.SetValue(Master, covered + 2);
+        bool oldSave = Briefing.Write(Master, scan, Map, out _).Contains(secret.text);
+        markedFrom.SetValue(Master, marked);
+        log.RemoveRange(0, news.Count + 1);
+        Check(!crowded.Contains(secret.text) && oldSave, "what the player didn't see is not condensed for the history they read, except from before lines were marked");
         Check(until > covered + 1 && until <= covered + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - covered - 1} of {news.Count} shown");
         var many = Enumerable.Range(1, 60).Select(i => new HediffDef { defName = "RimSlopTest_Illness" + i }).ToList();
         foreach (var illness in many) Catalog.Illnesses.Add(illness, []);
@@ -1658,6 +1666,15 @@ public partial class SelfTest(Game game) : GameComponent
             ("released", true, GuestStatus.Prisoner, GenGuest.PrisonerRelease),
             ("a released slave", true, GuestStatus.Slave, GenGuest.SlaveRelease),
             ("banished", true, null, pawn => PawnBanishUtility.Banish(pawn)),
+            ("banished from a caravan, to die there", true, null, pawn =>
+            {
+                pawn.DeSpawn();
+                pawn.inventory.DestroyAll();
+                var caravan = CaravanMaker.MakeCaravan([pawn], Faction.OfPlayer, Map.Tile, true);
+                pawn.health.AddHediff(HediffDefOf.Anesthetic); // Those who can't walk mostly die at once.
+                PawnBanishUtility.Banish(pawn);
+                if (!caravan.Destroyed) caravan.Destroy();
+            }),
             ("sent away in a pod", true, GuestStatus.Prisoner, pawn => { pawn.DeSpawn(); pod.innerContainer.TryAdd(pawn); FactionGiftUtility.GiveGift([pod], Colony.Settlements[0]); }),
             ("recruited", false, GuestStatus.Prisoner, pawn => RecruitUtility.Recruit(pawn, Faction.OfPlayer)),
             ("enslaved", false, GuestStatus.Prisoner, pawn => pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave)),

@@ -62,13 +62,14 @@ public sealed class ChapterWriter
     {
         int since = Since(master);
         var lines = Newest(master.Log.Where(line => line.told && line.tick > since), MaxRecord);
-        var before = Newest(master.Chronicle.Where(line => line.tick <= lines[0].tick), MaxBefore);
+        var before = Newest(master.Chronicle.Where(line => line.tick < lines[0].tick), MaxBefore);
         string record = Told(lines);
 
         var here = Colony.People();
         var guests = Colony.Guests();
         // The game still knows those who left, but what became of them may be news to the player.
-        var gone = lines.SelectMany(line => Regex.Matches(line.text, @"#\d+").Select(match => match.Value)).Distinct().SelectMany(Colony.Anyone).Except(here).Except(guests);
+        var gone = lines.SelectMany(line => Regex.Matches(line.text, @"#\d+").Select(match => match.Value)).Distinct().SelectMany(Colony.Anyone).Except(here).Except(guests)
+            .Where(pawn => !(pawn.Spawned && pawn.Faction == Faction.OfPlayer)); // Such as a ghoul or a slave in revolt.
         var who = here.Select(pawn => (pawn, what: pawn.IsPrisoner ? "prisoner" : pawn.IsSlave ? "slave" : "colonist"))
             .Concat(guests.Select(pawn => (pawn, what: "guest"))).Concat(gone.Select(pawn => (pawn, what: "no longer here")))
             .Select(entry => $"{Text.Clean(entry.pawn.LabelShort, 30)}: {entry.pawn.gender.GetLabel()}, {entry.what}");

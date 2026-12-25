@@ -118,6 +118,7 @@ public class GameMaster : GameComponent
     private int lastPlanTick = -GenDate.TicksPerDay;
     private int coveredUntil;
     private int condensedUntil;
+    private int markedFrom; // The log lines before this tick are from a version that didn't mark what the player saw.
     private int failures;
     private Workshop workshop = new();
     private Fights fights = new();
@@ -215,6 +216,7 @@ public class GameMaster : GameComponent
     public Fights Fights => fights;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
+    public int MarkedFrom => markedFrom;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
 
     // ---- Clock ----
@@ -692,6 +694,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref lastPlanTick, "lastPlanTick", -GenDate.TicksPerDay);
         Scribe_Values.Look(ref coveredUntil, "coveredUntil");
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
+        Scribe_Values.Look(ref markedFrom, "markedFrom", -1);
         Scribe_Values.Look(ref failures, "failures");
         Scribe_Deep.Look(ref workshop, "workshop");
         Scribe_Deep.Look(ref fights, "fights");
@@ -702,6 +705,7 @@ public class GameMaster : GameComponent
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
         Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
+        if (markedFrom < 0) markedFrom = Now;
         plans = Whole(plans);
         held = Whole(held);
         sky = Whole(sky);
