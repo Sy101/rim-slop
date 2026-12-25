@@ -534,8 +534,12 @@ public class GameMaster : GameComponent
 
     public static int FirstBigThreatTick => Find.TickManager.SettleTick + (int)(Current.Rhythm.FirstDay * GenDate.TicksPerDay);
 
+    // At least what the backup storyteller keeps, and more on easier difficulties: Randy's own single day would allow a raid every day.
+    // 3 days at the game's standard strength, 5 on "adventure story", 6 on "community builder", 1.9 and 1.4 on the two hardest.
+    public static float ThreatGapDays => Math.Max(Current.Rhythm.GapDays, Math.Clamp(3 / Math.Max(0.01f, Find.Storyteller.difficulty.threatScale), 1, 6));
+
     // How far two of a kind must be apart.
-    public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? Current.Rhythm.GapDays : 3) * GenDate.TicksPerDay);
+    public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? ThreatGapDays : 3) * GenDate.TicksPerDay);
 
     // The big threats that happened, the last settlement change and the planned ones.
     public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)

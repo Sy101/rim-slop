@@ -37,7 +37,9 @@ public partial class SelfTest
         var past = (List<PastThreat>)Master.Threats;
         NoThreats();
 
-        // What the storytellers' defs say.
+        // What the storytellers' defs say, and how the difficulty keeps their threats further apart.
+        float scale = Find.Storyteller.difficulty.threatScale;
+        Find.Storyteller.difficulty.threatScale = 1;
         StorytellerDef Named(string name) => DefDatabase<StorytellerDef>.GetNamed(name);
         var texts = new List<string>();
         foreach (var (name, first, gap, cycle, top, words) in ((string, float, float, float, float, string)[])[
@@ -49,9 +51,21 @@ public partial class SelfTest
             var rhythm = Master.Rhythm;
             string part = ThreatsPart(Map);
             texts.Add($"===== {name} =====\n{part}");
-            Check(!rhythm.Borrowed && (rhythm.FirstDay, rhythm.GapDays, rhythm.MaxStrength) == (first, gap, top) && System.Math.Abs(rhythm.CycleDays - cycle) < 0.05f && part.Contains(words) && GameMaster.Gap(Rare.BigThreat) == (int)(gap * GenDate.TicksPerDay),
+            Check(!rhythm.Borrowed && (rhythm.FirstDay, rhythm.GapDays, rhythm.MaxStrength) == (first, gap, top) && System.Math.Abs(rhythm.CycleDays - cycle) < 0.05f && part.Contains(words) && GameMaster.Gap(Rare.BigThreat) == (int)(System.Math.Max(gap, 3) * GenDate.TicksPerDay),
                 $"{name}'s rhythm is read from the game: day {rhythm.FirstDay}, {rhythm.GapDays} days apart, {rhythm.CycleDays:0.0} days, up to {rhythm.MaxStrength}, {rhythm.Big(Map)}. Small ones: {rhythm.Small(Map)}");
         }
+        string Gaps(string backup)
+        {
+            Master.Backup = Named(backup);
+            return string.Join(" ", ((float[])[0, 0.3f, 0.6f, 1, 1.55f, 2.2f, 5]).Select(each =>
+            {
+                Find.Storyteller.difficulty.threatScale = each;
+                return ThreatsPart(Map).Split("at least ")[1].Split(' ')[0];
+            }));
+        }
+        string gaps = $"{Gaps("Cassandra")} / {Gaps("Phoebe")} / {Gaps("Randy")}";
+        Check(gaps == "6 6 5 3 1.9 1.9 1.9 / 8 8 8 8 8 8 8 / 6 6 5 3 1.9 1.4 1", "the easier the difficulty, the further apart: " + gaps);
+        Find.Storyteller.difficulty.threatScale = scale;
         File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "threats.txt"), string.Join("\n\n", texts));
         Check(texts[2].Contains("at strength 0.5 to 1.5") && texts[0].Contains("at strength 1.") && texts.All(text => text.Contains("No big threat so far.") && text.Contains("possible from now on")), "the report tells the strength, and that nothing happened yet");
 
@@ -110,7 +124,7 @@ public partial class SelfTest
         var caravan = CaravanMaker.MakeCaravan([traveller], Faction.OfPlayer, Map.Tile, true);
         picky.Worker.TryExecute(new IncidentParms { target = caravan, points = 100, forced = true });
         string ambushed = ThreatsPart(Map);
-        Check(past is [{ place: "a caravan" }] && Master.AllowedTick(Map, Rare.BigThreat) == now + GameMaster.Gap(Rare.BigThreat) && ambushed.Contains("0 days ago: RimSlopTest_Picky, a caravan, sent by the game") && ambushed.Contains("46 hours from now"), "an ambush on a caravan counts for the gap: " + ambushed.Split('\n').Last());
+        Check(past is [{ place: "a caravan" }] && Master.AllowedTick(Map, Rare.BigThreat) == now + GameMaster.Gap(Rare.BigThreat) && ambushed.Contains("0 days ago: RimSlopTest_Picky, a caravan, sent by the game") && ambushed.Contains($"{Conversation.Hours(GameMaster.Gap(Rare.BigThreat))} hours from now"), "an ambush on a caravan counts for the gap: " + ambushed.Split('\n').Last());
 
         // So a planned one has to wait, unless the player chose it.
         const string Steps1 = """[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""";

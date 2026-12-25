@@ -58,7 +58,7 @@ If the AI can't be reached or you hit your request limit, your backup storytelle
 
 These two decide how hard and how often threats come. The AI knows both and stays near them, but may deviate for the story.
 
-- **Difficulty** is the game's own. It sets how strong a normal threat is, also with your own custom difficulty.
+- **Difficulty** is the game's own. It sets how strong a normal threat is, and how many days the AI must leave between two big ones. Your own custom difficulty works too: its threat scale counts.
 - **Backup storyteller** is any other storyteller, also from mods. It stands in when the AI is away, and its rhythm is the AI's reference. It is saved with the colony, and your last choice is the default for the next one. The mod reads three limits from it that the AI can't break:
 
 | Backup storyteller | Usual rhythm of big threats | First one | Least time between two | Strongest event |
@@ -66,6 +66,12 @@ These two decide how hard and how often threats come. The AI knows both and stay
 | Cassandra Classic (default) | 1 to 2 every 10.6 days | day 11 | 1.9 days | 130% of normal |
 | Phoebe Chillax | 1 every 16 days | day 13 | 8 days | 130% |
 | Randy Random | about 1 every 7 days, at random | day 1 | 1 day | 150% |
+
+The difficulty can only make the time between two longer, never shorter. At least:
+
+| Community builder | Adventure story | Strive to survive | Blood and dust | Losing is fun |
+|---|---|---|---|---|
+| 6 days | 5 days | 3 days | 1.9 days | 1.4 days |
 
 What you choose in a letter may come on top of that.
 
