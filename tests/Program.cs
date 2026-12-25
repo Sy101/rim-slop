@@ -152,11 +152,16 @@ static async Task<int> Checks()
         "five storytellers have a personality, and it is in the rules");
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(Protocol.ChapterSchema) is JsonObject && Protocol.ChapterRules.Contains("[PERSONALITY]") && Protocol.RulesFor(new string('x', 1500), true).Length + Protocol.SchemaWithCustom.Length < 25_000 && Protocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
-    string me = Environment.ProcessPath, folder = Path.Combine(Path.GetTempPath(), "rimslop-test", "offline");
+    string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     Directory.CreateDirectory(folder);
     Environment.SetEnvironmentVariable("RIMSLOP_FAKE", folder);
     int count = 0;
+    int Running() => Process.GetProcessesByName("FakeClaude").Count(each => // Those of other tests don't count.
+    {
+        try { return each.MainModule.FileName == me; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } // Just ended.
+    });
     void Next(string mode, string answer = "null") => File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), $$"""{"mode":"{{mode}}","answer":{{answer}}}""");
     Task<AiReply> Ask(double seconds = 20, CancellationToken cancel = default) => AskAs("claude", "claude-haiku-5-5", "max", seconds, cancel);
     Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, "Héllo \"wörld\" \ud83d\ude00\nline 2", TimeSpan.FromSeconds(seconds), cancel);
@@ -181,7 +186,7 @@ static async Task<int> Checks()
     using var stop = new CancellationTokenSource(500);
     Check((await Ask(20, stop.Token)).Error == "Cancelled.", "a talk can be cancelled");
     await Task.Delay(300);
-    Check(Process.GetProcessesByName("FakeClaude").Length <= 1, "no process is left running");
+    Check(Running() <= 1, "no process is left running");
     Check((await Programs.Ask(Service.All[0], Path.Combine(folder, "nothing.exe"), "haiku", "low", "", "", "", TimeSpan.FromSeconds(2), default)).Error.StartsWith("Could not run"), "a missing program is reported");
     Check(Programs.Find("claude", @"C:\Windows\System32\cmd.exe") != null && Programs.Find("claude", Path.Combine(folder, "x.cmd")) == null, "scripts are refused");
 
@@ -257,12 +262,14 @@ static async Task<int> Checks()
     clock.Restart();
     Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
-    Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Process.GetProcessesByName("FakeClaude").Length <= 1, "reading them asks nothing and leaves no process running");
+    Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Running() <= 1, "reading them asks nothing and leaves no process running");
 
     // The web services, played by a small server of our own.
     const string Key = "sk-secret-0123456789";
     using var server = new HttpListener();
-    string address = "http://localhost:47831/v1";
+    int port;
+    using (var any = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0)) { any.Start(); port = ((IPEndPoint)any.LocalEndpoint).Port; }
+    string address = $"http://localhost:{port}/v1";
     server.Prefixes.Add(address + "/");
     server.Start();
     async Task<(AiReply reply, JsonObject[] sent, string auth)> Web(string effort, string key, double seconds, params (int code, string body)[] answers)
