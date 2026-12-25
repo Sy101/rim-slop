@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
@@ -745,4 +746,33 @@ public sealed class StandIn
     private static bool Same(StorytellerCompProperties a, StorytellerCompProperties b) =>
         a.GetType() == b.GetType() && a.GetType().GetFields().Where(field => field.FieldType == typeof(IncidentDef) || field.FieldType == typeof(ThingDef))
             .All(field => field.GetValue(a) == field.GetValue(b));
+}
+
+// A save names the backup storyteller, and ours beside it. Without the mod the game doesn't know ours and would have no storyteller at all, so it goes on with the backup.
+[HarmonyPatch(typeof(Storyteller), nameof(Storyteller.ExposeData))]
+public static class SavedStoryteller
+{
+    private const string Ours = "rimSlopStoryteller"; // The game ignores what it doesn't know.
+
+    private static void Prefix(Storyteller __instance, out StorytellerDef __state)
+    {
+        __state = Scribe.mode == LoadSaveMode.Saving && __instance.def is { } def && Catalog.IsOurs(def) ? def : null;
+        if (__state == null) return;
+        Scribe_Defs.Look(ref __state, Ours);
+        __instance.def = GameMaster.Current?.Backup ?? StorytellerDefOf.Cassandra;
+    }
+
+    private static void Postfix(Storyteller __instance)
+    {
+        if (Scribe.mode != LoadSaveMode.LoadingVars) return;
+        StorytellerDef ours = null;
+        Scribe_Defs.Look(ref ours, Ours);
+        if (ours != null) __instance.def = ours; // Before the game makes its components.
+    }
+
+    // Also when saving broke, or the colony would lose the AI.
+    private static void Finalizer(Storyteller __instance, StorytellerDef __state)
+    {
+        if (__state != null) __instance.def = __state;
+    }
 }
