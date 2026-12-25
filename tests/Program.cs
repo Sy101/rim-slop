@@ -157,7 +157,7 @@ static async Task<int> Checks()
     string Hide(string text) => Text.WithoutPrivate(text, [Private, Plain, "", "x", null], ["Jörg O'Neil", "jo", "", null]);
     foreach (string leak in (string[])[
         @"Could not find C:\Users\Jörg O'Neil\AppData\x.exe", @"{""path"":""C:\\Users\\Jörg O'Neil\\x""}", new JsonObject { ["path"] = @"C:\Users\Jörg O'Neil\x", ["who"] = "'Jörg O'Neil'" }.ToJsonString(), "file:///C:/Users/J%C3%B6rg%20O%27Neil/x",
-        @"D:\profiles\JÖRG O'NEIL\x", "/home/Jörg O'Neil", "hi Jörg O'Neil!", @"projects\C--Users-Jörg-O-Neil-x", @"a\nJörg O'Neil\n", @"C:\Users\JRGO'N~1\Temp", @"C:\Users\someone else", "/Users/someone/else", "mail someone.else@example.com now",
+        @"D:\profiles\JÖRG O'NEIL\x", "/home/Jörg O'Neil", "hi Jörg O'Neil!", @"projects\C--Users-Jörg-O-Neil-x", @"a\nJörg O'Neil\n", @"C:\Users\JRGO'N~1\Temp", @"C:\Users\someone else", "/Users/someone/else", "mail someone.else@example.com now", "someone@почта.рф", "someone@xn--p1ai.xn--p1ai",
         "key " + Private, "KEY:" + Plain, new JsonObject { ["k"] = Plain }.ToJsonString(), "?key=" + Uri.EscapeDataString(Plain), "wrong key sk-old-***wxyz", "Authorization: Bearer 0a1b2c3d4e5f", @"token\neyJhbGciOi.eyJzdWIi.abc", "http://me:hunter2@localhost:11434/v1"])
         Check(Hide(leak) is var hidden && !Regex.IsMatch(hidden, @"rg\W*(O|%20O|\\)|neil|JRGO'N~1|someone|sk-|abcdef|Zq8|0pLm|wxyz|0a1b2c|eyJ|hunter2", RegexOptions.IgnoreCase) && (hidden.Contains("(user)") || hidden.Contains("(key)") || hidden.Contains("(mail)")), $"private: {leak} -> {hidden}");
     const string Harmless = "- #12 Jo, 34, at home: task-oriented, Bearer authentication required. x https://example.com/a?b=1 {\"do\":\"event\",\"target\":\"home\"}";
