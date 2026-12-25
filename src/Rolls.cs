@@ -85,7 +85,11 @@ public static class Rolls
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
         var sky = map.weatherManager;
         // What is already there goes on. A transition would end what came with it, such as the flood of a torrential rain, and draw it twice.
-        if (sky.curWeather != def) sky.TransitionTo(def);
+        if (sky.curWeather != def)
+        {
+            sky.TransitionTo(def);
+            GameMaster.Current?.Record($"The weather turned to {def.defName} as you planned, for {Conversation.Hours(ticks)} hours");
+        }
         Duration.SetValue(map.weatherDecider, sky.curWeatherAge + ticks);
         return true;
     }

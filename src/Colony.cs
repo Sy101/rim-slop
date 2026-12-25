@@ -34,6 +34,10 @@ public static class Colony
         PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_Colonists
             .Concat(Find.Maps.SelectMany(map => map.mapPawns.PrisonersOfColony).Where(pawn => !pawn.guest.Released)).Where(pawn => pawn.RaceProps.Humanlike).Distinct().ToList();
 
+    // Those who stay with the colony without being part of it: rescued strangers and visitors in its beds. The AI can write about them, but steps need People.
+    public static List<Pawn> Guests() => Find.Maps.SelectMany(map => map.mapPawns.AllPawns)
+        .Where(pawn => pawn.RaceProps.Humanlike && !pawn.Dead && pawn.HostFaction == RimWorld.Faction.OfPlayer && !pawn.IsPrisoner && !pawn.IsColonist).ToList();
+
     // Whose dice we take over: our own colonists, slaves and prisoners.
     public static bool IsOurs(Pawn pawn) =>
         pawn != null && pawn.Spawned && !pawn.Dead && pawn.RaceProps.Humanlike && (pawn.IsColonist || pawn.IsPrisonerOfColony);
@@ -45,8 +49,8 @@ public static class Colony
     {
         string tag = "#" + match.Groups["id"].Value, before = text[..match.Index], word = Regex.Match(before, @"\w+$").Value;
         var people = People();
-        var bodies = Find.Maps.SelectMany(map => map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse)).OfType<Corpse>().Select(corpse => corpse.InnerPawn);
-        var pawn = people.Concat(PawnsFinder.All_AliveOrDead).Concat(bodies).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
+        people.AddRange(Guests());
+        var pawn = people.Concat(AllKnown).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
         string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
         // Those in a grave are not in the game's lists, but the chronicle has them.
         if (pawn != null ? Regex.IsMatch(before, $@"(?<!\w){Regex.Escape(name)}\z", RegexOptions.IgnoreCase) || Text.Mentions(pawn.Name?.ToStringFull ?? "", word)
@@ -54,6 +58,28 @@ public static class Colony
         // Only our own people, because somebody far away may have a low number, such as the one of "room #5".
         return !people.Contains(pawn) ? match.Value : match.Value[0] == ' ' ? " " + name : name;
     });
+
+    // Everybody the game still has, the dead too.
+    private static IEnumerable<Pawn> AllKnown => PawnsFinder.All_AliveOrDead
+        .Concat(Find.Maps.SelectMany(map => map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse)).OfType<Corpse>().Select(corpse => corpse.InnerPawn));
+
+    // For reading only: also people the AI can't make anything happen to. A name can fit several, then those nearest to the colony count.
+    public static List<Pawn> Anyone(string who)
+    {
+        if (Regex.Match(who, @"#(\d+)\s*$") is { Success: true } match)
+            return People().Concat(AllKnown).Where(pawn => pawn != null && pawn.thingIDNumber.ToString() == match.Groups[1].Value).Take(1).ToList();
+        string plain = Text.Plain(who);
+        if (plain == "") return [];
+        IEnumerable<Pawn>[] circles =
+        [
+            People(), Find.Maps.SelectMany(map => map.mapPawns.AllPawns), Find.FactionManager.AllFactionsVisible.Select(faction => faction.leader),
+            AllKnown.Where(pawn => pawn?.relations?.RelatedToAnyoneOrAnyoneRelatedToMe == true), AllKnown,
+        ];
+        return circles.Select(circle => circle.Where(pawn => pawn != null && IsCalled(pawn, plain)).Distinct().ToList()).FirstOrDefault(found => found.Count > 0) ?? [];
+    }
+
+    private static bool IsCalled(Pawn pawn, string plain) => Text.IsPlain(pawn.LabelShort, plain) || (pawn.Name != null && Text.IsPlain(pawn.Name.ToStringFull, plain))
+        || (pawn.Name is NameTriple name && (Text.IsPlain(name.First, plain) || Text.IsPlain(name.Last, plain) || Text.IsPlain(name.First + name.Last, plain)));
 
     // Accepts "#123", "Name #123" or a name that only one person has.
     public static Pawn Person(string who)

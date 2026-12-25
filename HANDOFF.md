@@ -74,7 +74,7 @@ Components don't save their own data, so our memory of the story belongs in a `G
 ### Structure
 All C#, inside the mod, with no helper program:
 
-- `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format.
+- `Recorder.cs` notes what happens, `Briefing.cs` turns it into a size-limited report, `Protocol.cs` holds the rules and the answer format. `Character.cs` writes what the AI reads about people.
 - `Defences.cs` describes how strong the colony is, `Fights.cs` writes down how each fight went.
 - `Conversation.cs` runs one planning talk. `Service.cs` lists the AI services, `Programs.cs` starts Claude Code, Codex or Antigravity in the background, `WebAi.cs` asks local models and API services.
 - `Steps.cs` checks and runs the building blocks, `World.cs` those for the world map, `Arrivals.cs` who comes with an event. `Catalog.cs` finds every event and quest, also from other mods.
@@ -160,6 +160,10 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 ### Harness
 A small loop of our own. The AI answers each round with either lookups (a colonist, a faction, an event search) or a finished plan. The mod answers lookups from the live game and sends back checker errors. Limit the rounds.
 
+**People:** everybody has one line in the report. The lookup `colonist` gives the whole file of one person, up to 6,000 characters (about 1,500 tokens), or more on one topic with a word after the name ("#123 health"). It also finds prisoners, guests, visitors, faction leaders, relatives, the kidnapped and the dead, but steps can only be about the player's own people. The rules ask for it before the AI writes something personal.
+
+**Broken mods:** every part, line and fact of what the AI reads is guarded on its own (`Briefing.Safely`). What throws is left out, with one warning in the log.
+
 Claude Code is used only as "text in, JSON out", with its own tools switched off, so no MCP server is needed. Codex and Antigravity are used the same way.
 
 Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none.
@@ -169,8 +173,9 @@ Each part has a size limit, so the briefing doesn't grow with the colony's age. 
 
 - **Chronicle:** the whole game in brief. The mod itself records deaths, births and marriages.
 - **Recent days:** detailed events from the last 7 days (a setting). The AI condenses older ones into the chronicle during its normal planning call. What doesn't fit waits for the next one.
-- **Colony now:** people, mood, food, wealth and threats.
-- **Story notes:** the AI's open plot threads.
+- **Colony now:** people, mood, food, wealth and threats, and a line for each other colony and caravan.
+- **Story notes:** the AI's open plot threads, one line each with the day it began, up to 2,000 characters.
+- **Its own plans:** what waits, with the steps still to come, and letters the player has not answered. What steps did without a letter (goodwill, mood, items, weather) goes into the log, and so do decisions about held rolls and cancelled plans.
 - **Fights** (`Fights.cs`): one record per fight and map, looked at every 250 ticks. The last 5 are in the report, 40 are kept, and older ones are only counted.
   - A fight begins when the game itself sees a danger on the map, or prisoners break out. It ends after 750 quiet ticks, or 2,000 while somebody is still running away. That is shorter than the wait before the next plan, so the plan knows how it ended.
   - For another day it follows who is captured or dies of their wounds.

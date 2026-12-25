@@ -308,7 +308,7 @@ public partial class SelfTest(Game game) : GameComponent
         var chronicle = (List<LogLine>)Master.Chronicle;
         chronicle.Add(new LogLine { tick = Find.TickManager.TicksGame, text = new string('x', 3100) });
         var full = Answer("[]", ""","chronicle_rewrite":"In short, they landed.","chronicle_add":"Then it snowed." """);
-        full["notes"] = new string('n', 1200);
+        full["notes"] = new string('n', 3000);
         Say(full);
         foreach (int _ in PlanRound()) yield return 0;
         Check(!chronicle.Any(line => line.text.Contains("xxx")) && chronicle.TakeLast(2).Select(line => line.text).SequenceEqual(["In short, they landed.", "Then it snowed."]), "a shorter chronicle and the condensed days are both kept: " + string.Join(" / ", chronicle.Select(line => line.text)));
@@ -318,7 +318,7 @@ public partial class SelfTest(Game game) : GameComponent
         for (int i = 0; i < 3; i++) Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"weather":[{"name":"clear","hours":5}],"notes":"","chronicle_add":"Asking.","reason":"I need more."}"""));
         int asks = Asked;
         foreach (int _ in PlanRound()) yield return 0;
-        Check(notes.Length == 1000 && LastReport.Contains(notes), "long notes are in the next report");
+        Check(notes.Length == GameMaster.MaxNotes && LastReport.Contains(notes), "long notes are in the next report");
         Check(System.Text.RegularExpressions.Regex.IsMatch(LastReport, @"WEATHER \(now: \w+, for \d+ more hours\)"), "the report says how long the weather lasts, because the AI may have promised it to the player");
         Check(Asked == asks + 3 && Master.Problem.Contains("kept asking") && Master.Notes == notes, "a third question is a failed try and keeps the notes: " + Master.Problem);
         Say(JsonNode.Parse("{}"));
@@ -494,6 +494,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(RimSlopMod.ShownPath(Set) == typed, "and a typed location counts at once");
 
         foreach (int _ in EveryBlock()) yield return 0;
+        foreach (int _ in WhatTheAiKnows()) yield return 0;
 
         foreach (int _ in WhoComes()) yield return 0;
 

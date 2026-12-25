@@ -285,6 +285,33 @@ public static partial class Steps
         return changed;
     }
 
+    // What is still to come, for the report. The deepest branches are left out if it gets too long.
+    public static string Summary(JsonArray steps)
+    {
+        for (int depth = 4; ; depth--)
+            if (Summary(steps.OfType<JsonObject>(), depth) is var text && (text.Length <= 450 || depth == 0)) return Text.Clean(text, 450);
+    }
+
+    private static string Summary(IEnumerable<JsonObject> steps, int depth) => string.Join(", ", steps.Select(step =>
+    {
+        string In(JsonObject from, string key) => depth == 0 ? "[...]" : $"[{(Json.List(from, key).Any() ? Summary(Json.List(from, key), depth - 1) : "nothing")}]";
+        string title = Json.Str(step, "title"), kind = Json.Str(step, "do"), about = kind + (title == "" ? "" : $" \"{title}\"");
+        switch (kind)
+        {
+            case "delay": return $"{Json.Num(step, "hours"):0.#}h later";
+            case "chance": return $"{Json.Num(step, "percent"):0}% chance {In(step, "steps")}{(Json.List(step, "otherwise").Any() ? " otherwise " + In(step, "otherwise") : "")}";
+            case "custom": return "a custom event";
+            case "letter": return about + (Json.List(step, "choices").Any() ? " with choices: " + string.Join("; ", Json.List(step, "choices").Select(choice => $"\"{Text.Clean(Json.Str(choice, "label"), 60)}\" {In(choice, "steps")}")) : "");
+        }
+        foreach (string key in (string[])["action", "kind", "name", "faction", "who", "with", "to"])
+            if (Json.Str(step, key) is { Length: > 0 } value) about += " " + value;
+        if (kind is "goodwill" or "mood") about += $" {Json.Num(step, "amount"):+0;-0;0}";
+        else if (Json.Num(step, "amount") is { } amount) about += $" x{amount:0}";
+        if (kind is "weather") about += $" for {Json.Num(step, "hours"):0}h";
+        if (Json.Num(step, "strength") is { } strength && strength != 1) about += $" strength {strength:0.#}";
+        return about + (Json.Str(step, "target") is { Length: > 0 } target && target != "home" ? " at " + target : "");
+    }));
+
     // Only a price, waiting, or chances of nothing.
     public static bool DoNothing(IEnumerable<JsonObject> steps) =>
         steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step)))));
@@ -326,7 +353,8 @@ public static partial class Steps
             return null;
         }
         var person = Colony.Person(who);
-        if (person == null) check.Fail($"nobody is called \"{Text.Clean(who, 40)}\", or several are. Use #number");
+        if (person == null && Colony.Anyone(who) is [var other] && !Colony.People().Contains(other)) check.Fail($"{Colony.Tag(other)} is not one of the player's people, so a step can't be about them, only a letter");
+        else if (person == null) check.Fail($"nobody is called \"{Text.Clean(who, 40)}\", or several are. Use #number");
         else if (!fits(person)) check.Fail($"{Colony.Tag(person)} is not {what}");
         else step[key] = "#" + person.thingIDNumber;
         return person;
@@ -541,6 +569,7 @@ public static partial class Steps
         }
         var spot = DropCellFinder.TradeDropSpot(scene.Map);
         DropPodUtility.DropThingsNear(spot, scene.Map, things, forbid: false);
+        scene.Master.Record($"{things.Sum(thing => thing.stackCount)} {def.label} fell from the sky for the colony");
         Messages.Message($"{def.LabelCap} x{Json.Num(step, "amount"):0} arrived in drop pods.", new TargetInfo(spot, scene.Map), MessageTypeDefOf.PositiveEvent);
         return Outcome.Done;
     }
@@ -564,6 +593,7 @@ public static partial class Steps
             left -= take;
             thing.SplitOff(take).Destroy();
         }
+        scene.Master.Record($"The colony paid {(int)(Json.Num(step, "amount") ?? 1) - Math.Max(0, left)} {def.label}");
         return Outcome.Done;
     }
 
@@ -634,9 +664,14 @@ public static partial class Steps
         Range(step, check, "amount", -25, 25, 5);
     }
 
-    private static Outcome RunGoodwill(JsonObject step, Scene scene) =>
-        Colony.Faction(Json.Str(step, "name")) is { } faction && faction.TryAffectGoodwillWith(Faction.OfPlayer, (int)(Json.Num(step, "amount") ?? 0))
-            ? Outcome.Done : scene.Fail("the goodwill change was not possible");
+    private static Outcome RunGoodwill(JsonObject step, Scene scene)
+    {
+        var faction = Colony.Faction(Json.Str(step, "name"));
+        int before = faction?.PlayerGoodwill ?? 0;
+        if (faction?.TryAffectGoodwillWith(Faction.OfPlayer, (int)(Json.Num(step, "amount") ?? 0)) != true) return scene.Fail("the goodwill change was not possible");
+        scene.Master.Record($"Goodwill of {Text.Clean(faction.Name, 40)} went from {before} to {faction.PlayerGoodwill}");
+        return Outcome.Done;
+    }
 
     private static void CheckMood(JsonObject step, Check check)
     {
@@ -652,7 +687,10 @@ public static partial class Steps
     {
         var pawns = Json.Str(step, "who") == "all"
             ? PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_FreeColonists.ToList() : [Someone(step, pawn => pawn.IsColonist)];
-        foreach (var pawn in pawns.Where(pawn => pawn?.needs?.mood != null))
+        pawns.RemoveAll(pawn => pawn?.needs?.mood == null);
+        string whose = Json.Str(step, "who") == "all" ? $"all {pawns.Count} colonists" : pawns.Count > 0 ? Colony.Tag(pawns[0]) : "nobody, because they are gone";
+        scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}");
+        foreach (var pawn in pawns)
         {
             var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
             thought.reason = Colony.ForPlayer(Json.Str(step, "text"));
@@ -765,6 +803,7 @@ public static partial class Steps
         if (!first.Awake() || !second.Awake() || first.InMentalState || second.InMentalState) return Outcome.Later;
         if (!first.interactions.SocialFightPossible(second)) return scene.Fail("the two could not fight");
         first.interactions.StartSocialFight(second);
+        scene.Master.Record($"{Colony.Tag(first)} and {Colony.Tag(second)} came to blows");
         return Outcome.Done;
     }
 
@@ -776,6 +815,7 @@ public static partial class Steps
             .Where(comp => comp is { BrokenDown: false } && (wanted == "" || comp.parent.ThingID == wanted)).RandomElementWithFallback();
         if (machine == null) return scene.Fail("no machine was able to break down");
         machine.DoBreakdown();
+        scene.Master.Record($"The {Text.Clean(machine.parent.def.label, 40)} broke down");
         return Outcome.Done;
     }
 }
