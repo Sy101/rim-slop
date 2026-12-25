@@ -15,12 +15,12 @@ namespace RimSlop;
 public sealed class EventWriter
 {
     private const int MaxLookups = 5, MaxFixes = 6;
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(400);
 
     private readonly StringBuilder message = new();
     private readonly CancellationTokenSource cancel = new();
     private readonly Service service = Settings.Current.Service;
-    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.CustomModel, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
+    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, rules = Protocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
+    private readonly (string model, string effort, TimeSpan timeout) writing = Settings.Current.Writing, repairing = Settings.Current.Repairing;
     private readonly Draft draft;
     private readonly string title;
     private Task<AiReply> asking;
@@ -147,9 +147,10 @@ public sealed class EventWriter
         if (!counted) draft.tries++; // Only now, because waiting costs nothing and may go on over many saves and loads.
         counted = true;
         string text = message.ToString();
+        var (model, effort, timeout) = fixes > 0 ? repairing : writing;
         asking = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token)
-            : WebAi.Ask(service.Name, address, key, model, "medium", rules, Protocol.WriterSchema, text, Timeout, cancel.Token));
+            ? Programs.Ask(service, program, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token)
+            : WebAi.Ask(service.Name, address, key, model, effort, rules, Protocol.WriterSchema, text, timeout, cancel.Token));
     }
 
     private void Handle(JsonObject answer)
