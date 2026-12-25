@@ -861,6 +861,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Asked == asked + 3 && Set.Usage.EndsWith(" 38,400 tokens so far, about $0.10 (estimate).") && Set.UsageDetails.Contains(": 36,000 tokens sent and 2,400 written"), $"lookup, plan and correction all count: {Asked - asked} requests. {Set.Usage} {Set.UsageDetails}");
         // As a player sees it: the normal limit, and without the game asking for a name in front of it.
         Set.callLimit = new Settings().callLimit;
+        AccessTools.Field(typeof(RimSlopMod), "limitText").SetValue(RimSlopMod.Instance, null);
         times.RemoveRange(0, times.Count - 3);
         foreach (var window in Find.WindowStack.Windows.OfType<Dialog_GiveName>().ToList()) window.Close(false);
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
