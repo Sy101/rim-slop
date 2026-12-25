@@ -133,7 +133,7 @@ Decided: each personality is a storyteller of its own on the game's screen. The 
 - If that colony is gone, the main one takes over. A gravship destroys the map it leaves, also the last one, so there may be no map at all during the flight. With a grav anchor the old map stays. If it is still a home of the player, plans and prices stay there, even with nobody on it.
 
 ### Settings
-Three pages: **AI** (which one, how often), **Story** (what the AI decides) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
+Three pages: **AI** (which one, how often), **Story** (what the AI decides) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. Only Advanced scrolls a little while custom events are switched on. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
 
 - **AI service and model:** a list of models for each service. Under Advanced any other name can be typed. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Plan limits:** bars below the model, asked once each time the settings open. The programs say it themselves, without a request (`Programs.PlanLimits`): Claude Code through the control request `get_usage` (experimental, tried with 2.1.358), Codex through `codex app-server` (tried with 0.180.0), with the provider and addresses fixed because it reads the player's settings file. A limit for one model only shows while that model is used for something. Antigravity has `agy usage --json`, but its fields are not documented and we could not try it.

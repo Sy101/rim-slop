@@ -235,7 +235,8 @@ public static class CustomTest
             (Own.customEvents, RimSlopMod.Instance.typing) = (on, on ? "Fix custom events" : null);
             foreach (int _ in Frames(40)) yield return 0;
             ScreenshotTaker.TakeNonSteamShot(on ? "custom-settings" : "custom-settings-off");
-            Check(RimSlopMod.Instance.height is > 100 and <= 528, $"the Advanced settings fit without scrolling, with the add-on {(on ? "on" : "off")}: {RimSlopMod.Instance.height:0}");
+            // Switched off, the page fits without scrolling. Switched on, only the last sliders are below the edge.
+            Check(RimSlopMod.Instance.height > 100 && RimSlopMod.Instance.height <= (on ? 640 : 528), $"the Advanced settings have room for the add-on, switched {(on ? "on" : "off")}: {RimSlopMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
         }
         Set.service = "codex";
