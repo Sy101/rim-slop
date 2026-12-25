@@ -84,10 +84,10 @@ public class MainTabWindow_Story : MainTabWindow
         {
             var copy = new Rect(body.xMax - 125, body.y, 125, 28);
             TooltipHandler.TipRegion(copy, "Copy this page as text, from the first day on, to keep or share it.");
-            if (Widgets.ButtonText(copy, "Copy"))
+            if (Widgets.ButtonText(copy, "Copy history"))
             {
                 GUIUtility.systemCopyBuffer = History(master);
-                Messages.Message("Colony history copied to clipboard.", MessageTypeDefOf.NeutralEvent, historical: false);
+                Messages.Message("The colony history is on your clipboard.", MessageTypeDefOf.NeutralEvent, historical: false);
             }
             body.yMin += 34;
         }
