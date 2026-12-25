@@ -4,59 +4,81 @@ using Verse;
 
 namespace RimSlop;
 
-// Comes up once, in the first colony that is started or loaded with the mod: a thank you, and how to set it up.
+// Comes up once, in the first colony that is started or loaded with the mod: the two things to set up, and how far they are.
 public class Dialog_Welcome : Window
 {
-    private static readonly (string title, string text)[] Steps =
-    [
-        ("Pick an AI storyteller", "Rim Slop, Martha Mercy, Selma Saga, Jasper Jest, Viktor Valor and Drusilla Dread are played by the AI. With any other storyteller, the mod does nothing. You can switch at any time."),
-        ("Connect your AI", "In the settings, choose your AI service: a Claude, ChatGPT or Google AI plan, a free model on your own computer, or an API key. A plan needs that company's program, such as Claude Code, installed and signed in, and is used at your own risk. Then click \"Test the connection\"."),
-        ("Play as usual", "The AI makes a plan about once per in-game day. While it can't be reached, a normal storyteller of the game stands in, so your colony never waits."),
-        ("Look behind the scenes", "\"Story\" at the bottom of the screen shows what the AI decided and why. It also has a button for the settings, which are under Options > Mod options > Rim Slop too."),
-    ];
-
-    internal float height; // Of everything above the buttons.
+    internal float height; // Of everything above the last button.
     internal float Room => InitialSize.y - 2 * Margin - 48;
 
-    public override Vector2 InitialSize => new(680, 500);
+    public override Vector2 InitialSize => new(680, 350);
 
     public Dialog_Welcome() => (forcePause, absorbInputAroundWindow) = (true, true);
 
+    // Says no more than what is known: a test of a plan only shows that the player is signed in.
+    internal static string Status(Settings settings)
+    {
+        var service = settings.Service;
+        if (RimSlopMod.Instance.Works) return RimSlopMod.Worked(service);
+        if (RimSlopMod.Instance.Looking) return "Looking for an AI on this computer...";
+        if (RimSlopMod.Instance.Failed) return "The test found a problem. The settings show what to do.";
+        if (settings.MissingWith(RimSlopMod.ShownPath(settings)) is { } missing)
+            return settings.Untouched ? "With a Claude, ChatGPT or Google AI plan,\na free model on your own computer, or an API key." : missing;
+        return service.Program == null ? $"{service.Label} is chosen, but not tested yet."
+            : $"{service.Label} was found, but not tested yet." + (service.Id == "antigravity" ? "\nAt your own risk: Google may ban you for this." : service.OnPlan ? "\nUsing a plan is at your own risk." : "");
+    }
+
     public override void DoWindowContents(Rect inRect)
     {
+        var settings = Settings.Current;
+        RimSlopMod.Instance.LookAround(settings);
         Verse.Text.Font = GameFont.Medium;
         Widgets.Label(new Rect(0, 0, inRect.width, 34), "Welcome to Rim Slop");
         Verse.Text.Font = GameFont.Small;
-        float y = 40;
-        Write("Thank you for downloading this mod! From now on, an AI can tell the story of your colony. This is how you set it up:", 0);
-        for (int i = 0; i < Steps.Length; i++)
-        {
-            y += 12;
-            Write($"{i + 1}.  {Steps[i].title}", 0);
-            GUI.color = ColoredText.SubtleGrayColor;
-            Write(Steps[i].text, 22);
-            GUI.color = Color.white;
-        }
-        height = y;
+        Widgets.Label(new Rect(0, 40, inRect.width, 24), "Thank you for downloading this mod! An AI can now tell the story of your colony.");
 
         // This window stays open below the other two, to come back to.
-        var buttons = new Rect(0, inRect.height - 36, inRect.width, 36);
-        if (Widgets.ButtonText(buttons.LeftPartPixels(190), "Choose storyteller")) Find.WindowStack.Add(new Page_SelectStorytellerInGame());
-        if (Widgets.ButtonText(new Rect(buttons.center.x - 95, buttons.y, 190, buttons.height), "Open the settings")) Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        if (Widgets.ButtonText(buttons.RightPartPixels(190), "Start playing")) Close();
-
-        void Write(string text, float indent)
+        height = 76;
+        bool works = RimSlopMod.Instance.Works;
+        if (Step(inRect.width, "Your AI", Status(settings), works, works ? "AI settings" : "Connect your AI"))
         {
-            float width = inRect.width - indent, tall = Verse.Text.CalcHeight(text, width);
-            Widgets.Label(new Rect(indent, y, width, tall), text);
-            y += tall;
+            RimSlopMod.Instance.page = RimSlopMod.Page.AI;
+            Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         }
+        height += 10;
+        var teller = Find.Storyteller.def;
+        bool ours = Catalog.IsOurs(teller);
+        if (Step(inRect.width, "Your storyteller", ours ? $"{teller.LabelCap} is played by the AI." : $"{teller.LabelCap} is not played by the AI. Pick one that is.", ours, "Choose storyteller"))
+            Find.WindowStack.Add(new Page_SelectStorytellerInGame());
+
+        var start = new Rect(inRect.center.x - ButtonSize.x / 2, inRect.height - ButtonSize.y, ButtonSize.x, ButtonSize.y);
+        TooltipHandler.TipRegion(start, "You can change all of this later: the settings are under Options > Mod options > Rim Slop.");
+        if (Widgets.ButtonText(start, "Start playing")) Close();
+    }
+
+    private static readonly Vector2 ButtonSize = new(190, 38);
+
+    // One thing to set up: always the same box, with a tick once it is done.
+    private bool Step(float width, string title, string status, bool done, string button)
+    {
+        const float Padding = 14, TitleHeight = 24;
+        float textWidth = width - ButtonSize.x - 3 * Padding, statusHeight = Verse.Text.CalcHeight(status, textWidth), text = TitleHeight + statusHeight;
+        var box = new Rect(0, height, width, 84);
+        height += Mathf.Max(box.height, text + 8); // Only higher if the text doesn't fit, which the test then notices.
+        Widgets.DrawMenuSection(box);
+        float y = box.center.y - text / 2;
+        Widgets.Label(new Rect(Padding, y, textWidth, TitleHeight), title);
+        if (done) GUI.DrawTexture(new Rect(Padding + Verse.Text.CalcSize(title).x + 6, y + 1, 20, 20), Widgets.CheckboxOnTex);
+        GUI.color = ColoredText.SubtleGrayColor;
+        Widgets.Label(new Rect(Padding, y + TitleHeight, textWidth, statusHeight), status);
+        GUI.color = Color.white;
+        return Widgets.ButtonText(new Rect(box.xMax - Padding - ButtonSize.x, box.center.y - ButtonSize.y / 2, ButtonSize.x, ButtonSize.y), button);
     }
 
     // Closed, not only shown: whoever quits the game before that sees it again.
     public override void PostClose()
     {
         base.PostClose();
+        RimSlopMod.Instance.test = null; // Kept until now, to show it here.
         Settings.Current.welcomed = true;
         Settings.Current.Write();
     }
