@@ -474,6 +474,24 @@ public partial class SelfTest(Game game) : GameComponent
             ScreenshotTaker.TakeNonSteamShot(shown ? "story-spoilers" : "story-coming");
             foreach (int _ in Frames(20)) yield return 0;
         }
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Chronicle;
+        var shownLines = (List<LogLine>)Master.Chronicle;
+        var realLines = shownLines.ToList();
+        shownLines.Clear();
+        int today = Find.TickManager.TicksGame;
+        shownLines.Add(new LogLine { tick = today - 9 * GenDate.TicksPerDay, text = "Three strangers crawled out of their pods and slept under a half-built roof. Rain put out their only fire." });
+        shownLines.Add(new LogLine { tick = today - 5 * GenDate.TicksPerDay, text = "Greta #987654321 and Osei #987654322 got married", lasting = true });
+        shownLines.Add(new LogLine { tick = today - 2 * GenDate.TicksPerDay, text = "Raiders came at dawn. The wall held, but the storehouse burned with most of the rice." });
+        shownLines.Add(new LogLine { tick = today, text = "Osei #987654322 died", lasting = true });
+        string history = MainTabWindow_Story.History(Master);
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "history.txt"), history);
+        Check(history.StartsWith(Faction.OfPlayer.Name) && !history.Contains('#') && history.IndexOf("Greta and Osei got married") is > 0 and var wedding && history.EndsWith("Osei died") && history.IndexOf("Three strangers") < wedding,
+            "the copied history has the colony's name and is in order, without the AI's numbers: " + history);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-history");
+        foreach (int _ in Frames(20)) yield return 0;
+        shownLines.Clear();
+        shownLines.AddRange(realLines);
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         Find.MainTabsRoot.EscapeCurrentTab(false);
 

@@ -80,6 +80,17 @@ public class MainTabWindow_Story : MainTabWindow
             Widgets.CheckboxLabeled(new Rect(body.x, body.y, 150, 26), "Show spoilers", ref spoilers);
             body.yMin += 34;
         }
+        else if (page == Page.Chronicle && master.Chronicle.Count > 0)
+        {
+            var copy = new Rect(body.xMax - 125, body.y, 125, 28);
+            TooltipHandler.TipRegion(copy, "Copy this page as text, from the first day on, to keep or share it.");
+            if (Widgets.ButtonText(copy, "Copy"))
+            {
+                GUIUtility.systemCopyBuffer = History(master);
+                Messages.Message("Colony history copied to clipboard.", MessageTypeDefOf.NeutralEvent, historical: false);
+            }
+            body.yMin += 34;
+        }
         DrawLines(body, Lines(master).ToList(), page switch
         {
             Page.Decisions => "Nothing yet. What the AI decides, and why, appears here.",
@@ -89,6 +100,10 @@ public class MainTabWindow_Story : MainTabWindow
                 + (master.Workshop.Drafts.Count > 0 ? $" A custom event is {master.Workshop.Status}." : ""),
         });
     }
+
+    // The same as the page shows, but the oldest first, so that it reads as a story.
+    internal static string History(GameMaster master) =>
+        $"{Faction.OfPlayer.Name}: colony history\n\n" + string.Join("\n", master.Chronicle.Select(line => $"{When(line.tick)}: {Text.ForPlayer(line.text)}"));
 
     private static string Details(GameMaster master)
     {
@@ -108,7 +123,7 @@ public class MainTabWindow_Story : MainTabWindow
                 foreach (var line in master.Decisions.Reverse()) yield return (line.tick, null, line.text, line.problem);
                 break;
             case Page.Chronicle:
-                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, line.text, false);
+                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, Text.ForPlayer(line.text), false);
                 break;
             case Page.Plans when spoilers:
                 foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return (0, "in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title), false);
