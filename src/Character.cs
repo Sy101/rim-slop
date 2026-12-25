@@ -223,7 +223,8 @@ public static class Character
         yield return List("Health", ills.Where(hediff => hediff.def.isBad).OrderByDescending(hediff => hediff.def.lethalSeverity > 0 ? hediff.Severity / hediff.def.lethalSeverity : 0).Select(hediff => Text.Clean(hediff.Label, 50) + On(hediff)
             + (hediff.def.lethalSeverity > 0 ? $" {hediff.Severity / hediff.def.lethalSeverity:P0} of the way to death" + (hediff.TryGetComp<HediffComp_Immunizable>() is { Immunity: > 0 } fight ? $", immunity {fight.Immunity:P0}" : "") : "")
             + (hediff.Visible ? "" : " (the player can't see this yet)")).Distinct().Take(all ? 40 : 12));
-        yield return List("Other conditions", ills.Where(hediff => !hediff.def.isBad).Select(hediff => Text.Clean(hediff.Label, 50) + On(hediff)).Distinct().Take(all ? 40 : 8));
+        // Hidden ones are where mods keep their data.
+        yield return List("Other conditions", ills.Where(hediff => !hediff.def.isBad && hediff.Visible).Select(hediff => Text.Clean(hediff.Label, 50) + On(hediff)).Distinct().Take(all ? 40 : 8));
         yield return List("Missing", body.GetMissingPartsCommonAncestors().Select(missing => Text.Clean(missing.Part?.Label, 30)));
         yield return List("Artificial parts and implants", body.hediffs.OfType<Hediff_Implant>().Select(part => Text.Clean(part.Label, 40) + On(part)));
         yield return List("Addicted to", body.hediffs.OfType<Hediff_Addiction>().Select(addiction => Text.Clean(addiction.Chemical?.label ?? addiction.Label, 40)));

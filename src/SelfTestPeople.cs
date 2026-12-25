@@ -115,6 +115,8 @@ public partial class SelfTest
         wanted = ["Marianne 'Moss' Okafor", "34 years old (born 114 years ago)", "birthday in", "Now: ", "Childhood: ", "Adulthood: ", "Trait: Kind", "\nHow they talk and act: Haughty, proud, and (pompous). Speaks down to others with effortless superiority.\n", healer + " 14++", "flu", "Missing: ", "bionic arm", "Addicted to: alcohol", "Mood ", "On their mind: ",
             "Wife: " + Colony.Tag(wife), "Son: ", "Brother: ", "Mother: ", "Thinks of them", Colony.Tag(rival), "Wears: ", "In the colony since ", "opened the old vault"];
         Check(wanted.All(file.Contains) && file.Length <= Character.MaxFile + 100, $"the file has everything ({file.Length} characters), missing: {string.Join(", ", wanted.Where(want => !file.Contains(want)))}");
+        var hidden = rich.health.hediffSet.hediffs.Where(hediff => !hediff.Visible && !hediff.def.isBad).ToList();
+        Check(hidden.Count > 0 && !hidden.Any(hediff => file.Contains(hediff.Label)), "and conditions a mod keeps hidden are not named: " + string.Join(", ", hidden.Select(hediff => hediff.Label)));
         Check(!line.Contains("Haughty"), "but how somebody talks is not in their line, which costs tokens with every plan");
         if (rimTalk == null)
         {

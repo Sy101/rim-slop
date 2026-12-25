@@ -163,7 +163,7 @@ public partial class SelfTest
         Check(teller.Element("def")?.Value == "Phoebe" && teller.Element("rimSlopStoryteller")?.Value == "RimSlop", "without the mod, the game would find the backup storyteller in it");
         text = text.Replace("<def>Phoebe</def>", "<def>RimSlop</def>");
         File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<rimSlopStoryteller>\w+</rimSlopStoryteller>|<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
-        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*RimSlop*.xml").Single(), own = File.ReadAllText(file);
+        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*_RimSlopMod.xml").Single(), own = File.ReadAllText(file);
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
         var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
         Check(old.backup == "Randy" && old.callLimit == Set.callLimit, "old settings with a harshness still load");

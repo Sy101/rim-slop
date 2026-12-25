@@ -723,8 +723,11 @@ public partial class SelfTest(Game game) : GameComponent
         Master.PlanNow();
         foreach (int _ in Ticks(600)) yield return 0;
         Check(Asked == asked && !Master.Thinking && Master.AwaitsClick && new Alert_Send().GetReport().active, "nothing is sent before the click, and an alert asks for it");
-        ChoiceLetter_Send[] Ready() => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToArray();
+        ChoiceLetter_Send[] Ready() => Master.SendLetter is { } ready ? [ready] : [];
+        bool Kept() => Find.LetterStack.LettersListForReading.Concat<IArchivable>(Find.Archive.ArchivablesListForReading).Any(letter => letter is ChoiceLetter_Send);
         Check(Ready().Length == 1 && !Master.Log.Any(line => line.text.Contains("AI request ready")), "one letter asks for it too, and the AI's history says nothing of it");
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(!Kept(), "that letter is not among those of the colony, where other mods read what happened");
         Set.service = "openai";
         foreach (int _ in Frames(5)) yield return 0;
         bool renamed = Ready() is [var other] && other.Text.Resolve().Contains("OpenAI");
@@ -738,7 +741,7 @@ public partial class SelfTest(Game game) : GameComponent
         Find.MainTabsRoot.EscapeCurrentTab(false);
         var talking = AccessTools.Field(typeof(GameMaster), "talk");
         Ready()[0].Choices.First().action();
-        Check(Ready().Length == 0 && !Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().Any(), "sent from the letter, it is gone, also from the list of old ones");
+        Check(Ready().Length == 0 && !Kept(), "sent from the letter, it is gone");
         for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
         for (var clock = Stopwatch.StartNew(); !Master.AwaitsClick && Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
         foreach (int _ in Frames(20)) yield return 0;
@@ -749,9 +752,21 @@ public partial class SelfTest(Game game) : GameComponent
         ScreenshotTaker.TakeNonSteamShot("send-letter");
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        // Alone on the screen, because too many letters are drawn as one.
+        var letters = Find.LetterStack.LettersListForReading;
+        var others = letters.ToList();
+        letters.Clear();
+        foreach (int _ in Frames(10)) yield return 0;
+        float top = Find.LetterStack.LastTopY;
         foreach (var letter in Ready()) Find.LetterStack.RemoveLetter(letter);
         foreach (int _ in Frames(10)) yield return 0;
+        Check(Find.LetterStack.LastTopY - top == 42, $"it is drawn like any other letter until it is dismissed: {top} and {Find.LetterStack.LastTopY}");
+        letters.AddRange(others);
         Check(second && Ready().Length == 0 && Master.AwaitsClick && new Alert_Send().GetReport().active, "it gets a letter of its own, which doesn't come back once dismissed, but the alert stays");
+        Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", "x", DefDatabase<LetterDef>.GetNamed("RimSlop_Send")));
+        bool old = Kept();
+        Master.LoadedGame();
+        Check(old && !Kept(), "one that an older version left in the save is taken away");
         var covered = AccessTools.Field(typeof(GameMaster), "coveredUntil");
         object until = covered.GetValue(Master);
         covered.SetValue(Master, 0);
