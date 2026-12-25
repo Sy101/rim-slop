@@ -21,7 +21,7 @@ public static class OtherMods
         var readers = Found("the rules of other storytellers", StorytellerReaders);
         var raids = Found("the raids of other mods", RaidPoints);
         foreach (var method in readers) Patch(method, () => harmony.Patch(method, transpiler: new HarmonyMethod(typeof(OtherMods), nameof(SeeBackup))));
-        foreach (var method in raids) Patch(method, () => harmony.Patch(method, postfix: new HarmonyMethod(typeof(OtherMods), nameof(KeepPoints))));
+        foreach (var method in raids) Patch(method, () => harmony.Patch(method, postfix: new HarmonyMethod(typeof(OtherMods), nameof(LimitPoints))));
         if (Prefs.DevMode) Log.Message($"[Rim Slop] Adapted {readers.Count} methods to the backup storyteller, and {raids.Count} kinds of raids.");
     }
 
@@ -124,8 +124,8 @@ public static class OtherMods
     private static IEnumerable<MethodBase> RaidPoints() => GenTypes.AllSubclasses(typeof(IncidentWorker_Raid)).Where(type => type.Assembly != typeof(Storyteller).Assembly && !type.ContainsGenericParameters)
         .Select(type => type.GetMethod("ResolveRaidPoints", AccessTools.allDeclared)).Where(method => method is { IsAbstract: false });
 
-    private static void KeepPoints(IncidentParms parms)
+    private static void LimitPoints(IncidentParms parms)
     {
-        if (parms == asked && points > 0) parms.points = points;
+        if (parms == asked && points > 0) parms.points = Math.Min(parms.points, points); // One that is meant to be small stays small.
     }
 }

@@ -407,6 +407,7 @@ public class GameMaster : GameComponent
     {
         foreach (var item in plans.Where(item => item.tick <= Now).ToList())
         {
+            if (Recorder.Asking) return; // A mod asks the player about the one before.
             if (!plans.Remove(item)) continue; // First, so an event that breaks can never come back every tick. Gone already if it was about someone who just died.
             if (Now <= item.giveUpTick) Run(item); // Otherwise it is stale, for example after playing with another storyteller for a while.
         }

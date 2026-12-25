@@ -75,8 +75,8 @@ Checked in the 1.7.5041 game code.
 - **AI-written letters.** `IncidentParms.customLetterText` only works on some events, and others show its `{BASETEXT}` mark to the player. So we put the AI's words on the first letter that arrives while the event runs (`Recorder.cs`).
 - **Other mods are never named in the code.** `OtherMods.cs` and `Recorder.cs` go by what a mod's content and code do:
   - An event is in the AI's list as long as its mod gives it a chance, asked at every plan. One that would bring just any quest is left out, because the AI picks quests by name.
-  - An event counts as happened only if something is new: the game numbers all things, letters, conditions and quests, and `Traces` compares the numbers. If it opens a window that stops the game, the AI's words wait for the player's answer.
-  - Mods that work out the strength themselves call `DefaultThreatPointsNow` or override `ResolveRaidPoints`. While an event of the AI runs, the first is scaled and the second is put back to what the AI chose.
+  - An event counts as happened only if something is new: the game numbers all things, letters, conditions and quests, and `Traces` compares the numbers. If all it did is open a window that stops the game, the AI's words, the rest of its steps and other plans wait for the player's answer.
+  - Mods that work out the strength themselves call `DefaultThreatPointsNow` or override `ResolveRaidPoints`. While an event of the AI runs, the first is scaled and the second is limited to what the AI chose.
   - A storyteller's special rules are code that reads `Storyteller.def`. In the assemblies that a storyteller of a mod brings along, these reads give the backup storyteller while ours is active (`SeeBackup`). The rest of the game, and every other mod, still sees ours.
   - Kinds of passion are described with the game's own `GetLabel` and `GetLearningFactor`, which a mod has to change anyway to show its own.
 - **Raid strength has a floor.** Below `StorytellerUtility.GlobalPointsMin()` a raid can't pay for one raider and silently fails, which hits young colonies.

@@ -40,28 +40,35 @@ public static class Recorder
     // Some events of other mods first ask the player in a window. The words then wait for the answer.
     private static (Window window, GameMaster master, string title, string text, string traces)? question;
 
+    public static bool Asking => question is { } asked && Find.WindowStack.IsOpen(asked.window);
+
     public static void AwaitAnswer(Window window, GameMaster master)
     {
         if (WordsLeft) question = (window, master, title, text, Traces());
         master.Record("[The player is asked about it first]");
     }
 
-    // The answer brings its letter in the moment the window closes, and that has taken the words by now.
+    // The answer closes the window and brings its letter in the same moment, and that has taken the words by now.
     public static void Update()
     {
-        if (question is not { } asked || (asked.master == GameMaster.Current && Find.WindowStack.IsOpen(asked.window))) return;
+        if (question is not { } asked) return;
+        if (asked.master == GameMaster.Current && Asking)
+        {
+            question = asked with { traces = Traces() }; // What came while it was open is not the answer.
+            return;
+        }
         question = null;
         if (asked.master != GameMaster.Current) return;
         if (Traces() == asked.traces) asked.master.Record($"The player was asked, and nothing came of \"{asked.title}\" so far");
         else if (asked.title != "" && asked.text != "") Find.LetterStack.ReceiveLetter(Colony.ForPlayer(asked.title), Colony.ForPlayer(asked.text), LetterDefOf.NeutralEvent);
     }
 
-    // True if the last event said it happened, but did nothing at all. Some of other mods do, for example if the player switched them off, or because they come later.
+    // True if the last event said it happened, but did nothing at all, or only opened a window. Some of other mods do, for example if the player switched them off, or because they come later.
     public static bool NothingCame { get; private set; }
 
-    private static readonly List<FieldInfo> Counters = typeof(UniqueIDsManager).GetFields(AccessTools.allDeclared).Where(field => field.FieldType == typeof(int) && field.Name != "nextTaleID").ToList();
+    private static readonly List<FieldInfo> Counters = typeof(UniqueIDsManager).GetFields(AccessTools.allDeclared).Where(field => field.FieldType == typeof(int) && field.Name is not ("nextTaleID" or "nextArchivedDialogID")).ToList();
 
-    // The game numbers everything new: things, people, letters, messages, conditions, quests. So if these stay the same, there is nothing new. A tale is written for every event.
+    // The game numbers everything new: things, people, letters, messages, conditions, quests. So if these stay the same, there is nothing new. A tale is written for every event, and a window is not a result.
     private static string Traces() => string.Join(",", Counters.Select(field => field.GetValue(Find.UniqueIDsManager)).Concat(Find.Maps.Select(map => map.weatherManager.curWeather?.defName)));
 
     private static void Safely(Action<GameMaster> record)
@@ -86,8 +93,8 @@ public static class Recorder
         private static void Postfix(IncidentWorker __instance, IncidentParms parms, bool __result, (bool nobody, string traces, int windows) __state)
         {
             if (!__result || __state.nobody || Current.ProgramState != ProgramState.Playing) return;
-            NothingCame = __state.windows == Find.WindowStack.Count && __state.traces == Traces();
-            if (NothingCame) return;
+            NothingCame = __state.traces == Traces();
+            if (NothingCame && __state.windows == Find.WindowStack.Count) return;
             Safely(master =>
             {
                 string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };
@@ -111,7 +118,7 @@ public static class Recorder
         private static void Prefix(Letter let)
         {
             if (let is not ChoiceLetter letter || let is ChoiceLetter_Send) return;
-            if (!WordsLeft && question is { } asked) (title, text, question) = (asked.title, asked.text, null);
+            if (!WordsLeft && !Asking && question is { } asked) (title, text, question) = (asked.title, asked.text, null);
             if (!WordsLeft) return;
             if (title != "") letter.Label = Colony.ForPlayer(title);
             if (text != "") letter.Text = Colony.ForPlayer(text) + "\n\n" + letter.Text;

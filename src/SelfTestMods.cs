@@ -159,6 +159,24 @@ public partial class SelfTest
             Forget();
         }
 
+        // Nothing else comes in between, and a window over something that has already happened, as with caravans that meet, is no question.
+        IncidentWorker_Odd.Does = _ => Find.WindowStack.Add(new Dialog_NodeTree(new DiaNode("May they come?") { options = { new DiaOption("No") { resolveTree = true } } }));
+        Steps.RunList([JsonNode.Parse("{\"do\":\"event\",\"name\":\"RimSlopTest_Odd\",\"target\":\"home\",\"title\":\"Odd title\",\"text\":\"Odd text.\"}"), JsonNode.Parse("{\"do\":\"letter\",\"title\":\"Odd rest\",\"text\":\"The rest.\"}")],
+            new Scene(Master, Map, new Planned { title = "Odd", promised = true, giveUpTick = Find.TickManager.TicksGame }));
+        Find.LetterStack.ReceiveLetter("Other letter", "Other facts.", LetterDefOf.NeutralEvent);
+        foreach (int _ in Frames(2)) yield return 0;
+        bool waits = Letter("Odd rest") == null && Letter("Other letter") != null && Told() == 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTree), false);
+        foreach (int _ in Frames(5)) yield return 0;
+        foreach (int _ in Ticks(70)) yield return 0;
+        Check(waits && Letter("Odd rest") != null && Told() == 0, $"the rest of the plan waits for the answer, and no other letter takes the words: {waits}");
+        IncidentWorker_Odd.Does = _ => { GenSpawn.Spawn(ThingDefOf.Steel, Map.Center, Map); Find.WindowStack.Add(new Dialog_NodeTree(new DiaNode("They are here.") { options = { new DiaOption("Move on") { resolveTree = true } } })); };
+        Run(odd.defName);
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTree), false);
+        Check(Told() == 1, "a window about something that is already there does not hold the words back");
+        foreach (string label in (string[])["Odd rest", "Other letter"]) if (Letter(label) is { } extra) Find.LetterStack.RemoveLetter(extra);
+        Forget();
+
         // Works out its strength for itself. More threat, so that the least points don't get in the way.
         float scale = Find.Storyteller.difficulty.threatScale, came = 0;
         Find.Storyteller.difficulty.threatScale = 5;

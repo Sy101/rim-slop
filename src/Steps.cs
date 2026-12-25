@@ -199,6 +199,12 @@ public static partial class Steps
                 if (left.Count == 0) scene.Item.why = ""; // It never happened.
             }
             string whyNot = Json.Str(step, "if_not");
+            if (Recorder.Asking && left.Count > 0)
+            {
+                if (whyNot != "") ForgetWhyNot(left);
+                scene.Master.PlanRest(scene.Item, left, 1, retry: false); // The game stands still until the player has answered.
+                return;
+            }
             if (outcome == Outcome.Failed) Excuse(scene.Item.title, whyNot, left);
             else if (whyNot != "") ForgetWhyNot(left);
         }
@@ -473,10 +479,12 @@ public static partial class Steps
         using (Recorder.Watch("AI", title, text))
         using (OtherMods.Strength(parms, share))
         {
-            if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms))) return scene.Fail($"{incident.LabelCap} could not happen");
-            if (Recorder.NothingCame) return scene.Fail($"{incident.LabelCap} was started, but nothing came of it so far");
-            if (Find.WindowStack.Windows.FirstOrDefault(window => window.forcePause && !windows.Contains(window)) is { } question)
+            if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms)))
+                // Some say no although their letter is out, for example because they come later.
+                return title + text != "" && !Recorder.TakeWords() ? Outcome.Done : scene.Fail($"{incident.LabelCap} could not happen");
+            if (Recorder.NothingCame)
             {
+                if (Find.WindowStack.Windows.FirstOrDefault(window => window.forcePause && !windows.Contains(window)) is not { } question) return scene.Fail($"{incident.LabelCap} was started, but nothing came of it so far");
                 Recorder.AwaitAnswer(question, scene.Master);
                 return Outcome.Done;
             }
