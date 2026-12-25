@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -250,11 +251,29 @@ public class Alert_Send : Alert
 // The same as a letter, which is harder to miss. The alert stays if the player dismisses it.
 public class ChoiceLetter_Send : ChoiceLetter
 {
-    public override IEnumerable<DiaOption> Choices => ArchivedOnly ? [Option_Close] :
+    public override IEnumerable<DiaOption> Choices =>
     [
         new DiaOption("Send") { resolveTree = true, action = () => GameMaster.Current?.Click() },
         Option_Postpone,
     ];
+
+    public override void Removed()
+    {
+        if (GameMaster.Current is { } master && master.SendLetter == this) master.SendLetter = null;
+    }
+}
+
+// It is only among the game's letters while they are drawn. The game's archive and other mods take what is there for something that happened in the colony.
+[HarmonyPatch(typeof(LetterStack), nameof(LetterStack.LettersOnGUI))]
+public static class SendLetterHook
+{
+    private static void Prefix(List<Letter> ___letters, out Letter __state)
+    {
+        __state = GameMaster.Current?.SendLetter;
+        if (__state != null) ___letters.Add(__state);
+    }
+
+    private static void Finalizer(List<Letter> ___letters, Letter __state) => ___letters.Remove(__state);
 }
 
 // Tells the player when the AI is not the one telling the story.

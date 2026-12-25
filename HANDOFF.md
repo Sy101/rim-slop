@@ -49,6 +49,7 @@ Checked on 24 December 2026. The list is in `Service.cs`.
 - **Claude Code with a key** (`claude-key`) is a service of its own. Anthropic doesn't want products that run Claude Code to restrict its sign-in methods, and nobody with a plan should pay for a key by accident. There nothing is removed, the settings files count, and a plan login is refused.
 - **Risk warning:** every plan service shows one in the settings, Google's is stronger. No warning for keys and local models.
 - **Ask me before each request** (`askFirst`, off): the player sends each request with a click, so that it is not automated. That this makes it allowed is hearsay, not something a company wrote, so the texts don't claim it. The click for a new plan comes before the report is written, so the report is fresh. Lookups, corrections and custom events need one each. A lookup or correction waits half a day of the game at most, and what waits is dropped when the player chooses another service, so a click never reaches the old one. A talk that waits for a click doesn't count as the AI being in charge.
+  Its letter is only among the game's letters while they are drawn (`SendLetterHook`), never in the archive or the save. Other mods read both for what happened in the colony, and RimTalk's colonists would talk about it.
 - **Who is asking:** `CLAUDE_CODE_ENTRYPOINT` and `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` name the mod, as T3 Code does with its own name. Both are undocumented.
 - **Claude Code's settings files** can hold a key or another address too, and `claude auth status` doesn't show the address, so on the plan both calls get `--setting-sources ""`. A proxy that is set only in those files is then ignored as well. An administrator's settings still count.
 - **Sign-in check:** before each request and for the connection test, `claude auth status` (JSON), `codex login status` (on the error output) or `agy login --status`. It costs no request. `codex login status` never mentions `CODEX_API_KEY`.
@@ -226,6 +227,7 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 - In the hidden copy no storyteller sends anything, and the man in black stays away too. What comes by itself would count as the event's own: his gear made a good event "too generous".
 - The hidden copy loads "autostart" by itself, which needs dev mode in its own Prefs. In a small colony it was ready after 10 s and used 1 GB instead of 2.
 - `LongEventHandler` waits until the window is drawn, so never use it for something that must also work while the screen is locked. The hidden copy never draws, so it empties the text, otherwise the first autosave would block it forever.
+- The hidden copy gets the settings of a mod only if none of its code names a network class (`CanGoOnline`), because API keys look like any other setting. So RimTalk, Camera+ and our own mod run with their defaults there. Any other file in the config folder stays behind too, also those a mod names itself.
 - Not proven: big modded colonies, where the copy needs more memory and time, and mods that write outside the save data folder.
 
 ### Harness
