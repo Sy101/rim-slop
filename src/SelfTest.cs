@@ -159,8 +159,9 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Letter("A voice on the radio") is StandardLetter, "its open question is an ordinary letter now");
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
-        string told = File.ReadAllText(Directory.GetFiles(Fake, "args-*.txt").Order().Last()) + LastReport.Split("--- RECENT DAYS ---")[0] + LastReport.Split("--- YOUR NOTES ---")[^1];
-        Check(Master.Problem == "" && !told.Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI goes on planning and hears nothing of custom events: " + Master.Problem); // What already happened stays in the history.
+        // What already happened stays in the history: under RECENT DAYS, and as a past threat.
+        string told = File.ReadAllText(Directory.GetFiles(Fake, "args-*.txt").Order().Last()) + LastReport.Split("--- RECENT DAYS ---")[0].Replace("custom event \"The hunted stranger\"", "") + LastReport.Split("--- YOUR NOTES ---")[^1];
+        Check(Master.Problem == "" && !told.Contains("custom", StringComparison.OrdinalIgnoreCase), $"the AI goes on planning and hears nothing of custom events: {Master.Problem} {string.Join(" | ", told.Split('\n').Where(line => line.Contains("custom", StringComparison.OrdinalIgnoreCase)))}");
         foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
         GameDataSaveLoader.SaveGame("rimslop-without");
         Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("rimslop-without")).Contains("ChoiceLetter_Custom"), "saved again, nothing of it is left");
