@@ -163,6 +163,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
 | `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
 | `SelfTest*.cs` | The tests in the game (debug builds only) |
+| `LongRun.cs`, `Autopilot.cs` | The long run: its records, and the colony with its automatic player (debug builds only) |
 
 [HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
 
@@ -200,6 +201,7 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 | `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder |
 | `./test.ps1 -Custom` | About two minutes: a custom event from idea to event, with a real rehearsal |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
+| `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
 | `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 
 If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout, so move a copied `RimSlop` folder away first.

@@ -206,6 +206,12 @@ Tests:
 - `./test.ps1 -Bench`: about half a minute. Measures how long each part of the mod keeps the game waiting, in a colony with a full history. Compare it before and after a change.
 - `./test.ps1 -Live -Idea "..." -Model opus -MaxCalls 12`: the real Claude Code writes one custom event. The talk and the code end up in `%TEMP%\rimslop-test-custom\live`. Uses the plan.
 - `./test.ps1 -Live -Model sonnet -Effort low`: a few days with the real Claude Code. Uses the plan.
+- `./test.ps1 -Long`: a colony of seven plays 30 days without a person, to see how the story, the pacing and the difficulty hold up. `-Fake` does it for free, `-Continue` goes on from the last save. Other switches: `-Days`, `-MaxCalls` (a hard stop for the whole run, by default three a day), `-Difficulty`, `-Backup`, `-Seed`, `-Model`, `-Effort`.
+  - Everything ends up in `%TEMP%\rimslop-long\<date-time>`, which no other test touches. Start with `summary.md`. `plans\` has every request, answer and accepted plan.
+  - The colony is built by code (`Autopilot.cs`) and starts on day 60, only the clock is moved. The automatic player fights from behind sandbags, attacks sieges, fetches the downed, answers letters and accepts about half of the quests. It doesn't trade, travel, hunt or build more, and food, medicine and repair material are topped up when they run out. The summary lists each time.
+  - The game stands still while the AI thinks. At this speed most of a day would pass during a request otherwise, and the pacing would say nothing. The limit per hour is replaced by `-MaxCalls`.
+  - The seed fixes the world, the map and the player's choices. The game's own dice and the AI still differ from run to run.
+  - The game draws people where they were while time is paused, and the tests always move time themselves. So a test has to reset `pawn.Drawer.tweener` before a screenshot.
 
 ## Before publishing
 - **Compiler:** the mod folder needs `mod/Compiler` (about 10 MB, `dotnet build compiler -c Release`). Roslyn is MIT licensed, so add its licence text.
