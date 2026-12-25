@@ -205,7 +205,7 @@ public class MainTabWindow_Story : MainTabWindow
         for (int i = 0; i < lines.Count; i++)
         {
             float rowHeight = Mathf.Max(28, Verse.Text.CalcHeight(lines[i].text, view.width - WhenWidth) + 8);
-            if (lines[i].when is { } who) rowHeight = Mathf.Max(rowHeight, Verse.Text.CalcHeight(who, WhenWidth - 8) + 8); // A storyteller's name can need two lines.
+            if (lines[i].when is { } who) rowHeight = Mathf.Max(rowHeight, Verse.Text.CalcHeight(who, WhenWidth - 8) + 8); // A storyteller's name can need several lines.
             var row = new Rect(0, y, view.width, rowHeight);
             y += rowHeight;
             // Out of view. Not to the pixel, because a long date can be taller than its row.
