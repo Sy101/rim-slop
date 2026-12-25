@@ -544,6 +544,83 @@ public partial class SelfTest(Game game) : GameComponent
         mod.WriteSettings();
         Check(Master.NextPlanTick == planned, "without a failure, closing the settings changes nothing");
 
+        // The player sends every request: one click, one request.
+        asked = Asked;
+        Set.askFirst = true;
+        Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
+        Say(Answer());
+        Master.PlanNow();
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked && !Master.Thinking && Master.AwaitsClick && new Alert_Send().GetReport().active, "nothing is sent before the click, and an alert asks for it");
+        ChoiceLetter_Send[] Ready() => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToArray();
+        Check(Ready().Length == 1 && !Master.Log.Any(line => line.text.Contains("AI request ready")), "one letter asks for it too, and the AI's history says nothing of it");
+        Set.service = "openai";
+        foreach (int _ in Frames(5)) yield return 0;
+        bool renamed = Ready() is [var other] && other.Text.Resolve().Contains("OpenAI");
+        Set.service = "claude";
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(renamed && Ready() is [var back] && back.Text.Resolve().Contains("Claude plan"), "the letter always names the service that would get it");
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-send");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        var talking = AccessTools.Field(typeof(GameMaster), "talk");
+        Ready()[0].Choices.First().action();
+        Check(Ready().Length == 0 && !Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().Any(), "sent from the letter, it is gone, also from the list of old ones");
+        for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+        for (var clock = Stopwatch.StartNew(); !Master.AwaitsClick && Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
+        foreach (int _ in Frames(20)) yield return 0;
+        Check(Asked == asked + 1 && Master.Thinking && Master.AwaitsClick, $"what the AI looked up needs a click of its own: {Asked - asked} requests");
+        bool second = Ready().Length == 1;
+        Ready().FirstOrDefault()?.OpenLetter();
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("send-letter");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_NodeTreeWithFactionInfo), false);
+        foreach (var letter in Ready()) Find.LetterStack.RemoveLetter(letter);
+        foreach (int _ in Frames(10)) yield return 0;
+        Check(second && Ready().Length == 0 && Master.AwaitsClick && new Alert_Send().GetReport().active, "it gets a letter of its own, which doesn't come back once dismissed, but the alert stays");
+        var covered = AccessTools.Field(typeof(GameMaster), "coveredUntil");
+        object until = covered.GetValue(Master);
+        covered.SetValue(Master, 0);
+        Check(!Master.AiInCharge, "without a click, the backup storyteller takes over once the last plan has run out");
+        covered.SetValue(Master, until);
+        Master.Click();
+        for (var clock = Stopwatch.StartNew(); Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
+        Check(Asked == asked + 2 && Master.Problem == "" && !Master.AwaitsClick, $"and after that the plan is there: {Asked - asked} requests, {Master.Problem}");
+        Master.Click(); // As with a double click on the alert.
+        Master.PlanNow();
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked + 2 && Master.AwaitsClick && !Master.Thinking, "a click too many does not send the next one");
+        while (Master.JustClicked) yield return 0;
+        Master.Click();
+        Set.aiOn = false;
+        foreach (int _ in Frames(5)) yield return 0;
+        Set.aiOn = true;
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked + 2 && Master.AwaitsClick, "nor does one from before the AI was switched off");
+        // The next talk waits with its second request: once until another service is chosen, once for too long.
+        foreach (bool late in new[] { false, true })
+        {
+            Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
+            int had = Asked;
+            Master.PlanNow(byPlayer: true);
+            for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+            for (var clock = Stopwatch.StartNew(); !Master.AwaitsClick && Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
+            bool waits = Master.Thinking && Master.AwaitsClick && Asked == had + 1;
+            var giveUp = AccessTools.Field(typeof(Conversation), "giveUpTick");
+            if (late) giveUp.SetValue(talking.GetValue(Master), Find.TickManager.TicksGame - 1);
+            else Set.service = "claude-key";
+            foreach (int _ in Frames(5)) yield return 0;
+            Set.service = "claude";
+            Check(waits && !Master.Thinking && Asked == had + 1 && Master.Problem.Contains(late ? "not sent in time" : "Another AI service"), $"a waiting request is dropped {(late ? "after half a day" : "when another service is chosen")}: {Master.Problem}");
+        }
+        Set.askFirst = false;
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Problem == "", "without the option the AI plans by itself again: " + Master.Problem);
+
         foreach (int _ in BrokenReports()) yield return 0;
 
         foreach (int _ in EveryBlock()) yield return 0;
@@ -617,7 +694,16 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-openai");
         foreach (int _ in Frames(20)) yield return 0;
-        (Set.program, Set.service, Set.model, Set.address) = (Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM"), "local", "", "http://localhost:47832");
+        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        foreach (string id in (string[])["antigravity", "claude-key"])
+        {
+            (Set.service, Set.model) = (id, Service.Get(id).DefaultModel);
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot("settings-" + id);
+            Check(RimSlopMod.Instance.height <= 528, $"the settings of {id} fit without scrolling: {RimSlopMod.Instance.height:0}");
+            foreach (int _ in Frames(20)) yield return 0;
+        }
+        (Set.service, Set.model, Set.address) = ("local", "", "http://localhost:47832");
         Check(Set.Key == "" && Set.Missing.Contains("No local model"), "another service does not get that key, and a local one needs a model");
         Check(Set.Address == "http://localhost:47832/v1", "an address without /v1 is completed");
         Set.model = "qwen3:8b";
@@ -1577,6 +1663,23 @@ public partial class SelfTest(Game game) : GameComponent
         }
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 0, "waiting does not count as a try, however often the game is loaded");
         Set.callLimit = 1000;
+        Set.askFirst = true;
+        Workshop.Stop();
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.AwaitsClick && Master.AwaitsClick && Workshop.Drafts[0].tries == 0 && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "a custom event waits for the player's click too: " + Workshop.Status);
+        string now = Set.service;
+        Set.service = "mistral"; // Without a key.
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.Drafts.Count == 1 && !Master.AwaitsClick, "while the player sets up another service, it is kept and can't be sent");
+        Set.service = now;
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.AwaitsClick, "and then it waits again");
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none"); // It is refused, so the answers below are still there.
+        Master.Click();
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(!Workshop.AwaitsClick, "and goes on after it: " + Workshop.Status);
+        while (!Workshop.Status.StartsWith("waiting:")) yield return 0;
+        Set.askFirst = false;
         var clock = Stopwatch.StartNew();
         Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
         for (int i = 0; i < 3; i++)

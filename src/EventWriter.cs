@@ -27,7 +27,7 @@ public sealed class EventWriter
     private Task<Built> building;
     private RehearsalRun rehearsal;
     private int lookups, fixes, failures;
-    private bool counted;
+    private bool counted, clicked;
     private Action next; // What to do once waitUntil is reached. Everything written so far is kept meanwhile.
     private int waitUntil;
     private string waitWhy;
@@ -35,7 +35,9 @@ public sealed class EventWriter
     public string Source { get; private set; } = "";
     public bool Threat { get; private set; }
     public string Problem { get; private set; }
-    public string Status => next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
+    public bool AwaitsClick { get; private set; } // As in Conversation.
+    public bool Outdated => AwaitsClick && service != Settings.Current.Service; // The player's click is not meant for that one.
+    public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
 
     public EventWriter(Draft draft, Map map)
     {
@@ -64,6 +66,8 @@ public sealed class EventWriter
         Log.Message($"[Rim Slop] The custom event \"{title}\" waits: {why}");
     }
 
+    public void Click() => clicked = true;
+
     public void Cancel()
     {
         cancel.Cancel();
@@ -86,7 +90,11 @@ public sealed class EventWriter
 
     private bool Step()
     {
-        if (next != null)
+        if (AwaitsClick)
+        {
+            if (clicked || !Settings.Current.askFirst) Send();
+        }
+        else if (next != null)
         {
             if (Find.TickManager.TicksGame < waitUntil) return false;
             var now = next;
@@ -129,9 +137,13 @@ public sealed class EventWriter
 
     private void Send()
     {
+        AwaitsClick = false;
         if (missing != null) { Problem = missing.TrimEnd('.'); return; }
         // The other half is for planning the days, which can't wait.
-        if (Settings.Current.CallsUsed * 2 >= Settings.Current.callLimit || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
+        bool room = Settings.Current.CallsUsed * 2 < Settings.Current.callLimit;
+        if (room && Settings.Current.askFirst && !clicked) { AwaitsClick = true; return; }
+        clicked = false;
+        if (!room || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
         if (!counted) draft.tries++; // Only now, because waiting costs nothing and may go on over many saves and loads.
         counted = true;
         string text = message.ToString();

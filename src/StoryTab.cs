@@ -41,17 +41,19 @@ public class MainTabWindow_Story : MainTabWindow
         bool away = settings.aiOn && !master.Thinking && !master.AiInCharge && master.Problem != "";
         Verse.Text.Font = GameFont.Medium;
         GUI.color = away ? ColorLibrary.Yellow : Color.white;
-        Widgets.Label(new Rect(0, 0, inRect.width - 270, 34), !settings.aiOn ? "The AI is off" : master.Thinking ? "The AI is planning..." : master.AiInCharge ? "The AI is in charge" : away ? "The AI is away" : "The AI is waiting");
+        Widgets.Label(new Rect(0, 0, inRect.width - 270, 34), !settings.aiOn ? "The AI is off" : master.AwaitsClick ? "The AI is waiting for you" : master.Thinking ? "The AI is planning..." : master.AiInCharge ? "The AI is in charge" : away ? "The AI is away" : "The AI is waiting");
         GUI.color = Color.white;
         Verse.Text.Font = GameFont.Small;
 
         if (Widgets.ButtonText(new Rect(inRect.width - 125, 0, 125, 32), "Settings")) Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        string whyNot = !settings.aiOn ? "The AI is off." : master.Thinking ? "The AI is already planning." : settings.AtLimit ? GameMaster.LimitText : null;
+        bool send = master.AwaitsClick;
+        string whyNot = send ? null : !settings.aiOn ? "The AI is off." : master.Thinking ? "The AI is already planning." : settings.AtLimit ? GameMaster.LimitText : null;
         var planNow = new Rect(inRect.width - 260, 0, 125, 32);
-        TooltipHandler.TipRegion(planNow, whyNot ?? "Let the AI plan again now, instead of waiting for the next time.");
-        if (Widgets.ButtonText(planNow, "Plan now", active: whyNot == null))
+        TooltipHandler.TipRegion(planNow, whyNot ?? (send ? Alert_Send.What : "Let the AI plan again now, instead of waiting for the next time."));
+        if (Widgets.ButtonText(planNow, send ? "Send" : "Plan now", active: whyNot == null) && !master.JustClicked)
         {
-            master.PlanNow();
+            if (send) { master.Click(); return; }
+            master.PlanNow(byPlayer: true);
             Messages.Message("The AI will make a new plan as soon as time runs.", MessageTypeDefOf.NeutralEvent, historical: false);
         }
 
@@ -93,7 +95,7 @@ public class MainTabWindow_Story : MainTabWindow
         string standIn = $"{master.Backup.LabelCap}, your backup storyteller, runs the story";
         if (!Settings.Current.aiOn) return $"{standIn}. Turn the AI on in the settings.";
         int left = master.NextPlanTick - Find.TickManager.TicksGame;
-        string next = master.Thinking ? "Waiting for its answer." : left <= 0 ? "It plans as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
+        string next = master.AwaitsClick ? "A request is ready. Click \"Send\" to send it." : master.Thinking ? "Waiting for its answer." : left <= 0 ? "It plans as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
         return string.Join(" ", new[] { master.Thinking ? "" : master.Problem, next, master.AiInCharge ? "" : standIn + " until then." }.Where(part => part != ""));
     }
 
@@ -147,6 +149,34 @@ public class MainTabWindow_Story : MainTabWindow
 
         static string WhenOf((int tick, string when, string text, bool quiet) line) => line.when ?? When(line.tick);
     }
+}
+
+// Only when the player sends every request: the next one is ready.
+public class Alert_Send : Alert
+{
+    public static string What => $"The mod wants to ask {Settings.Current.Service.Label}. Nothing is sent until you click.";
+
+    public Alert_Send()
+    {
+        defaultLabel = "Send request to the AI";
+        defaultPriority = AlertPriority.Medium;
+    }
+
+    public override TaggedString GetExplanation() => $"{What}\n\nClick to send this one request. You can switch this off in the mod's settings, under Advanced.";
+
+    public override AlertReport GetReport() => GameMaster.Current is { AwaitsClick: true };
+
+    protected override void OnClick() => GameMaster.Current?.Click();
+}
+
+// The same as a letter, which is harder to miss. The alert stays if the player dismisses it.
+public class ChoiceLetter_Send : ChoiceLetter
+{
+    public override IEnumerable<DiaOption> Choices => ArchivedOnly ? [Option_Close] :
+    [
+        new DiaOption("Send") { resolveTree = true, action = () => GameMaster.Current?.Click() },
+        Option_Postpone,
+    ];
 }
 
 // Tells the player when the AI is not the one telling the story.
