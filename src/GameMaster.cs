@@ -120,6 +120,7 @@ public class GameMaster : GameComponent
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
     private string backup = Settings.Current.backup;
     private string personality = Settings.Current.personality;
+    private string portrait = Settings.Current.portrait;
     private List<PastThreat> threats = []; // The latest ones.
     private int threatsInAll = -1; // Not counted yet.
 
@@ -171,6 +172,17 @@ public class GameMaster : GameComponent
         {
             string clean = Text.Clean(value, RimSlop.Personality.MaxLength, lines: true);
             personality = Settings.Current.personality = clean == Text.Clean(Protocol.Balanced, RimSlop.Personality.MaxLength, lines: true) ? "" : clean;
+            Settings.Current.Write();
+        }
+    }
+
+    // The player's own picture for the same storyteller. Empty: the normal one.
+    public string Portrait
+    {
+        get => portrait;
+        set
+        {
+            portrait = Settings.Current.portrait = value;
             Settings.Current.Write();
         }
     }
@@ -656,6 +668,7 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
         Scribe_Values.Look(ref personality, "personality", "");
+        Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
         Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;

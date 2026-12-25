@@ -10,7 +10,7 @@ using Verse;
 
 namespace RimSlop;
 
-// The choice of the backup storyteller, and the player's own personality, on the game's own storyteller screen, below the description of ours.
+// The choice of the backup storyteller, and the player's own personality and portrait, on the game's own storyteller screen, below the description of ours.
 // The same screen is used for a new colony and in a running game. The colony exists before the first of them, so the choice always has a place.
 [HarmonyPatch(typeof(StorytellerUI), nameof(StorytellerUI.DrawStorytellerSelectionInterface))]
 public static class StorytellerScreen
@@ -21,6 +21,12 @@ public static class StorytellerScreen
 
     private static readonly FieldInfo Description = AccessTools.Field(typeof(Def), nameof(Def.description));
     private static readonly MethodInfo Label = AccessTools.Method(typeof(Listing_Standard), nameof(Listing_Standard.Label), [typeof(string), typeof(float), typeof(TipSignal?)]);
+
+    private static void Prefix()
+    {
+        try { Portrait.Show(GameMaster.Current?.Portrait ?? ""); }
+        catch (Exception e) { Log.WarningOnce("[Rim Slop] The portrait could not be shown. " + e, 0x51A8); }
+    }
 
     // Swaps the one call that writes the description, so everything below it moves down by itself.
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
@@ -55,8 +61,16 @@ public static class StorytellerScreen
     private static void Choose(Listing_Standard list, GameMaster master, StorytellerDef chosen)
     {
         list.Gap(6);
-        if (Catalog.PersonalityOf(chosen) == "" && list.ButtonTextLabeledPct("Personality", master.OwnPersonality == "" ? "Balanced" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Write who this storyteller is: what it wants, what it sends and how it sounds. You can change it at any time."))
-            Find.WindowStack.Add(new Dialog_Personality(master));
+        if (Catalog.PersonalityOf(chosen) == "")
+        {
+            if (list.ButtonTextLabeledPct("Personality", master.OwnPersonality == "" ? "Balanced" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Write who this storyteller is: what it wants, what it sends and how it sounds. You can change it at any time."))
+                Find.WindowStack.Add(new Dialog_Personality(master));
+            if (list.ButtonTextLabeledPct("Portrait", master.Portrait == "" ? "Rim Slop" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Give this storyteller a picture of your own, as PNG or JPG. It is cut to 580 x 620 pixels, and see-through parts stay see-through."))
+            {
+                if (master.Portrait == "") Portrait.Choose(master);
+                else Find.WindowStack.Add(new FloatMenu([new FloatMenuOption("Choose another picture...", () => Portrait.Choose(master)), new FloatMenuOption("Rim Slop", () => master.Portrait = "")]));
+            }
+        }
         if (list.ButtonTextLabeledPct("Backup storyteller", master.Backup.LabelCap, 0.45f, TextAnchor.MiddleLeft, null, Tooltip))
             Find.WindowStack.Add(new FloatMenu(Options.Select(def => new FloatMenuOption(def.LabelCap, () => master.Backup = def)).ToList()));
         GUI.color = ColoredText.SubtleGrayColor;
