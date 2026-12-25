@@ -24,6 +24,7 @@ public static class CustomTest
     public static void Prepare()
     {
         string[] arguments = Environment.GetCommandLineArgs();
+        if (arguments.Any(each => each.StartsWith("-rimslop"))) Own.welcomed = true; // Its window would pause the game and cover the screenshots.
         if (arguments.Contains("-rimsloplive") && Idea != "") SelfTest.Other = LiveIdea;
         else if (arguments.Contains("-rimslopcustom")) SelfTest.Other = Saved != null ? WithAddOn : CustomEvents;
     }
@@ -33,8 +34,24 @@ public static class CustomTest
     {
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
         (Set.callLimit, Set.timeoutSeconds, Own.customModel, Own.repairModel, Own.repairEffort) = (1000, 5, "claude-haiku-5-5", "claude-sonnet-5-6", "high");
+        (Set.service, Own.service) = ("claude-key", "claude-key"); // Paid, to see that these requests are counted too.
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
         Set.Key = "sk-not-for-the-copy";
         void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
+
+        // Its window comes once, after the welcome of Rim Slop.
+        (Set.welcomed, Own.welcomed) = (false, false);
+        foreach (int _ in Frames(40)) yield return 0;
+        bool waits = Find.WindowStack.IsOpen<Dialog_Welcome>() && !Find.WindowStack.IsOpen<Dialog_CustomEvents>();
+        Find.WindowStack.TryRemove(typeof(Dialog_Welcome), false);
+        foreach (int _ in Frames(40)) yield return 0;
+        var notice = Find.WindowStack.WindowOfType<Dialog_CustomEvents>();
+        Check(waits && notice != null && notice.height > 100 && notice.height <= notice.Room, $"the add-on's window comes after the welcome, and its text fits: {notice?.height:0} of {notice?.Room:0}");
+        ScreenshotTaker.TakeNonSteamShot("custom-welcome");
+        foreach (int _ in Frames(20)) yield return 0;
+        notice?.Close(false);
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(!Find.WindowStack.IsOpen<Dialog_CustomEvents>() && LoadedModManager.ReadModSettings<CustomEventsSettings>(CustomEventsMod.Instance.Content.FolderName, nameof(CustomEventsMod)).welcomed, "once closed, it never comes again");
 
         // Switched off, the AI hears nothing of it.
         Say(Answer());
@@ -100,7 +117,7 @@ public static class CustomTest
             while (Workshop.Drafts.Count > 0 && !Workshop.Status.StartsWith("waiting:") && clock.Elapsed.TotalSeconds < 30) yield return 0;
         }
         Check(Workshop.Drafts.Count == 1 && Workshop.Status.Contains("not signed in"), "signed out, an idea waits and is not given up: " + Workshop.Status);
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 1, "a request that is sent does");
@@ -121,12 +138,13 @@ public static class CustomTest
                 string own = GenFilePaths.ConfigFolderPath, copy = Path.Combine(Path.GetTempPath(), "RimSlop-rehearsal-" + Environment.ProcessId, "Config");
                 int With(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Count(file => File.ReadAllText(file).Contains(Set.Key));
                 Check(With(own) == 1 + strange.Length && With(copy) == 0, $"API keys are not copied for the rehearsal: {With(own)} files with one, {With(copy)} copied");
-                Check(Directory.GetFiles(copy, "Mod_*").Select(Path.GetFileName).Any(name => name.EndsWith("_CustomEventsMod.xml")), "but the settings of a mod that can't go online are: " + string.Join(", ", Directory.GetFiles(copy).Select(Path.GetFileName)));
+                Check(Directory.GetFiles(copy, "Mod_*_CustomEventsMod.xml").Any(file => File.ReadAllText(file).Contains("<customEvents>True<")), "but the settings of a mod that can't go online are: " + string.Join(", ", Directory.GetFiles(copy).Select(Path.GetFileName)));
                 foreach (string name in strange) File.Delete(Path.Combine(own, name));
             }
             yield return 0;
         }
         var prompts = Directory.GetFiles(Fake, "prompt-*.txt").Order().Skip(1).Select(File.ReadAllText).ToList();
+        Check(prompts.Count > 6 && Set.UsageDetails.Contains($": {(prompts.Count + 1) * 12_000:N0} tokens sent"), $"every request for a custom event is in the cost: {prompts.Count + 1} requests. {Set.Usage} {Set.UsageDetails}");
         Check(prompts[1].Contains("CUSTOM EVENTS") || prompts.Count > 1, "the report has its part");
         Check(prompts.Count > 3 && prompts[3].Contains("static Pawn GeneratePawn(") && prompts[3].Contains("Steel (steel)") && prompts[3].Contains("not an allowed type"), "lookups show what the game offers, and nothing else");
         Check(prompts.Count > 4 && prompts[4].Contains("System.IO.File.Delete is not allowed"), "forbidden code is sent back");
@@ -219,13 +237,16 @@ public static class CustomTest
         ScreenshotTaker.TakeNonSteamShot("custom-decisions");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.EscapeCurrentTab(false);
-        Find.WindowStack.Add(new Dialog_ModSettings(CustomEventsMod.Instance));
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        RimSlopMod.Instance.page = RimSlopMod.Page.Advanced;
+        Check(CustomEventsMod.Instance.SettingsCategory() == "", "the add-on has no settings page of its own");
         foreach (bool on in (bool[])[true, false])
         {
             (Own.customEvents, RimSlopMod.Instance.typing) = (on, on ? "Fix custom events" : null);
             foreach (int _ in Frames(40)) yield return 0;
             ScreenshotTaker.TakeNonSteamShot(on ? "custom-settings" : "custom-settings-off");
-            Check(CustomEventsMod.Instance.height is > 100 and <= 584, $"the add-on's settings fit: {CustomEventsMod.Instance.height:0}"); // The room there is in the game's settings window.
+            // Switched off, the page fits without scrolling. Switched on, only the last sliders are below the edge.
+            Check(RimSlopMod.Instance.height > 100 && RimSlopMod.Instance.height <= (on ? 640 : 528), $"the Advanced settings have room for the add-on, switched {(on ? "on" : "off")}: {RimSlopMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
         }
         Set.service = "codex";

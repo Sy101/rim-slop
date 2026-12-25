@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -31,7 +32,7 @@ public class Settings : ModSettings
     public string address = Service.LocalAddress; // Only for a local model.
     private Dictionary<string, string> keys = []; // One for each service, so a key is never sent to another one.
     public string effort = "low";
-    public int callLimit = 20;
+    public int callLimit = 40;
     public Period callPeriod = Period.Hour;
     public int timeoutSeconds = 90;
     public float planDays = 1;
@@ -43,6 +44,8 @@ public class Settings : ModSettings
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
     private List<long> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
+    private Dictionary<string, Spent> spent = []; // One for each paid service.
+    private readonly ConcurrentQueue<(string service, Used used)> arrived = []; // Not in there yet, because the connection test ends in the background.
 
     public Service Service => Service.Get(service);
     public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
@@ -89,7 +92,16 @@ public class Settings : ModSettings
         : Model == "" ? "No local model is chosen yet." : null;
 
     public bool AtLimit => CallsUsed >= callLimit;
-    public string Usage => $"{CallsUsed} of {callLimit} requests used in the last {callPeriod.ToString().ToLowerInvariant()}.";
+    public string Usage => $"{CallsUsed} of {callLimit} requests used in the last {callPeriod.ToString().ToLowerInvariant()}." + (Spent is { } so ? " " + so.Text : "");
+    public string UsageDetails => Spent?.Details(Service);
+    private Spent Spent
+    {
+        get
+        {
+            AddUp();
+            return Service.Paid ? spent.GetValueOrDefault(Service.Id) : null;
+        }
+    }
 
     // Calls in the last hour, day or week, counted back from now.
     public int CallsUsed
@@ -112,11 +124,26 @@ public class Settings : ModSettings
         return true;
     }
 
-    // For a call that was counted, but never sent.
-    public void ReturnCall()
+    // Adds what a counted call cost, or takes it back if it was never sent.
+    public void Answered(Service service, AiReply reply)
     {
-        if (callTimes.Count > 0) callTimes.RemoveAt(callTimes.Count - 1);
-        Write();
+        if (reply.Unsent && callTimes.Count > 0) callTimes.RemoveAt(callTimes.Count - 1);
+        Arrived(service, reply.Used);
+        if (reply.Unsent || service.Paid) Write();
+    }
+
+    public void Arrived(Service service, Used used)
+    {
+        if (used != null && service.Paid) arrived.Enqueue((service.Id, used));
+    }
+
+    private void AddUp()
+    {
+        while (arrived.TryDequeue(out var next))
+        {
+            if (!spent.TryGetValue(next.service, out var so)) spent[next.service] = so = new Spent();
+            so.Add(next.used);
+        }
     }
 
     public override void ExposeData()
@@ -130,7 +157,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref address, "address", Service.LocalAddress);
         Scribe_Collections.Look(ref keys, "keys", LookMode.Value, LookMode.Value);
         Scribe_Values.Look(ref effort, "effort", "low");
-        Scribe_Values.Look(ref callLimit, "callLimit", 20);
+        Scribe_Values.Look(ref callLimit, "callLimit"); // Without a default, so that it is always written.
         Scribe_Values.Look(ref callPeriod, "callPeriod", Period.Hour);
         Scribe_Values.Look(ref timeoutSeconds, "timeoutSeconds", 90);
         Scribe_Values.Look(ref planDays, "planDays", 1);
@@ -148,15 +175,20 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref questsListed, "questsListed", 60);
         Scribe_Values.Look(ref settlementsListed, "settlementsListed", 10);
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
+        AddUp();
+        Scribe_Collections.Look(ref spent, "spent", LookMode.Value, LookMode.Deep);
         var times = callTimes.ConvertAll(ticks => ticks.ToString()); // As text: the game can take 8 ms to write this many numbers.
         Scribe_Collections.Look(ref times, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
         leftToGame ??= [];
         callTimes = (times ?? []).Where(time => long.TryParse(time, out _)).Select(long.Parse).ToList();
         keys ??= [];
+        spent ??= [];
         address ??= "";
         service = Service.Id;
         program = program.Replace("\n", "\\n"); // The game turns the \n in a path like C:\npm into a line break.
+        // Before the default was 40 it was 20, and not written down. Whoever chose a day or a week meant those 20.
+        if (callLimit == 0) callLimit = callPeriod == Period.Hour ? 40 : 20;
         // The file can be edited by hand, so don't trust the numbers.
         callLimit = Mathf.Clamp(callLimit, 1, MaxCallLimit);
         timeoutSeconds = Mathf.Clamp(timeoutSeconds, 5, 600);
@@ -193,7 +225,10 @@ public class RimSlopMod : Mod
     private (Service, string, string, string, string) tested; // What it was about.
     internal Task<List<PlanLimit>> plan; // How much of it is used. Asked once each time the settings are opened.
     private (Service, string) planOf;
-    internal static Func<string[]> OtherModels = () => []; // Those an add-on uses.
+    // For an add-on, which has its settings on the Advanced page: what it draws there, how it saves them, and the models it uses.
+    internal static Action<Listing_Standard> AddOnPage = _ => { };
+    internal static Action SaveAddOn = () => { };
+    internal static Func<string[]> OtherModels = () => [];
     private Task<Found> looked; // For an AI on this computer.
     private float lookAgain;
     private bool lookedOnce;
@@ -213,25 +248,22 @@ public class RimSlopMod : Mod
     public override void WriteSettings()
     {
         base.WriteSettings();
+        SaveAddOn();
         plan = null; // Later it may no longer be true.
         if (!Find.WindowStack.IsOpen<Dialog_Welcome>()) test = null; // That window shows it, and clears it when it closes.
         typing = null;
         GameMaster.Current?.TryAgain();
     }
 
-    // Opens the menu once the local server has answered. For every window that shows a Job.
-    internal void ShowInstalled()
-    {
-        if (installed is not { IsCompleted: true }) return;
-        var names = installed.Result.Where(name => Settings.ModelName.IsMatch(name)).ToList();
-        installed = null;
-        if (names.Count == 0) Messages.Message("No models were found at this address. Start Ollama or LM Studio and download a model there first. If it needs an API key, enter that under Advanced.", MessageTypeDefOf.RejectInput, historical: false);
-        showInstalled(names);
-    }
-
     public override void DoSettingsWindowContents(Rect inRect)
     {
-        ShowInstalled();
+        if (installed is { IsCompleted: true })
+        {
+            var names = installed.Result.Where(name => Settings.ModelName.IsMatch(name)).ToList();
+            installed = null;
+            if (names.Count == 0) Messages.Message("No models were found at this address. Start Ollama or LM Studio and download a model there first. If it needs an API key, enter that under Advanced.", MessageTypeDefOf.RejectInput, historical: false);
+            showInstalled(names);
+        }
         inRect.yMin += TabDrawer.TabHeight;
         Widgets.DrawMenuSection(inRect);
         TabDrawer.DrawTabs(inRect, tabs);
@@ -333,7 +365,7 @@ public class RimSlopMod : Mod
         Widgets.TextFieldNumeric(number, ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
         if (Widgets.ButtonText(period, PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
-        Hint(list, settings.Usage);
+        Hint(list, settings.Usage, settings.UsageDetails);
     }
 
     private void PlanUsage(Listing_Standard list, Settings settings)
@@ -410,7 +442,12 @@ public class RimSlopMod : Mod
         // Only an answer proves that a web service works. A program tells whether it is signed in, which costs nothing.
         test = service.Program != null ? Task.Run(() => Programs.SignInProblem(service, program, default))
             : !settings.TryUseCall() ? Task.FromResult(GameMaster.LimitText)
-            : Task.Run(async () => (await WebAi.Ask(service.Name, address, key, model, "low", "This only tests the connection.", """{"type":"object","properties":{"ok":{"type":"boolean"}}}""", "Answer with {\"ok\":true}", timeout, default)).Error);
+            : Task.Run(async () =>
+            {
+                var reply = await WebAi.Ask(service.Name, address, key, model, "low", "This only tests the connection.", """{"type":"object","properties":{"ok":{"type":"boolean"}}}""", "Answer with {\"ok\":true}", timeout, default);
+                settings.Arrived(service, reply.Used);
+                return reply.Error;
+            });
     }
 
     // How the story feels.
@@ -449,6 +486,7 @@ public class RimSlopMod : Mod
         Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
             settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
             "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
+        AddOnPage(list);
         list.GapLine();
 
         if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");

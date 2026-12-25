@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\src\Service.cs;..\src\Programs.cs;..\src\WebAi.cs;..\src\Text.cs;..\src\Protocol.cs;..\custom-events\src\EventProtocol.cs;..\custom-events\src\Allowed.cs" />
+    <Compile Include="..\src\Service.cs;..\src\Programs.cs;..\src\WebAi.cs;..\src\Costs.cs;..\src\Text.cs;..\src\Protocol.cs;..\custom-events\src\EventProtocol.cs;..\custom-events\src\Allowed.cs" />
     <ProjectReference Include="..\custom-events\compiler\RimSlop.Compiler.csproj" />
   </ItemGroup>
 </Project>
