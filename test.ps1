@@ -4,6 +4,7 @@
 #   ./test.ps1 -Live    plays a few days with the real Claude Code (uses your plan)
 #   ./test.ps1 -Custom  custom events only: writing, rehearsal in a second hidden copy of the game, and the event itself (a few minutes)
 #   ./test.ps1 -Bench   measures how long each part of the mod keeps the game waiting, with a fake Claude
+#   ./test.ps1 -Mods -WorkshopMods 2009463077,<id>,...   tries every event, item and storyteller of these mods. Harmony first, then in load order. Details in mods.txt and report.txt
 #   ./test.ps1 -Long    plays a developed colony for 30 days with the real Claude Code (uses your plan), and writes down how the story went
 #                       -Fake (free) -Days 30 -MaxCalls 90 -Difficulty Rough -Backup Cassandra -Seed 1 -Model sonnet -Effort low -Continue (goes on from the last save)
 #   ./test.ps1 -Live -Idea "..." -Model opus    the real Claude Code writes one custom event from this idea
@@ -12,7 +13,7 @@ param(
     [int]$TimeoutSeconds = 420,
     [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
     [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6,
-    [switch]$Custom, [string]$Idea = '', [switch]$Bench,
+    [switch]$Custom, [string]$Idea = '', [switch]$Bench, [switch]$Mods,
     [switch]$Long, [switch]$Fake, [switch]$Continue, [int]$Days = 30, [int]$Seed = 1, [ValidateSet('Cassandra', 'Phoebe', 'Randy')][string]$Backup = 'Cassandra',
     [ValidateSet('Peaceful', 'Easy', 'Medium', 'Rough', 'Hard', 'Extreme')][string]$Difficulty = 'Rough'
 )
@@ -40,7 +41,7 @@ if (-not $old -or $old.Target -ne $modFolder) {
     New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
 }
 
-$data = Join-Path $env:TEMP $(if ($Custom -or $Idea) { 'rimslop-test-custom' } else { 'rimslop-test' })
+$data = Join-Path $env:TEMP $(if ($Custom -or $Idea) { 'rimslop-test-custom' } elseif ($Mods) { 'rimslop-test-mods' } else { 'rimslop-test' })
 if ($Long) { # Each in a folder of its own, which no later test touches.
     $data = Join-Path $env:TEMP "rimslop-long\$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss')"
     if ($Continue) {
@@ -69,13 +70,13 @@ $workshop = foreach ($id in $WorkshopMods) {
     if (-not (Test-Path "$folder\About\About.xml")) { throw "Workshop mod $id is not on this computer." }
     [pscustomobject]@{ Folder = $folder; Link = "$RimWorldDir\Mods\RimSlop-test-$id"; Name = ([xml](Get-Content "$folder\About\About.xml" -Raw -Encoding utf8)).ModMetaData.packageId.ToLower() }
 }
-$mods = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
+$modList = @($workshop[0].Name, 'ludeon.rimworld') + $expansions + @($workshop | Select-Object -Skip 1 | ForEach-Object Name) + 'sy101.rimslop'
 $version = (Get-Content "$RimWorldDir\Version.txt" -Raw).Trim()
 @"
 <?xml version="1.0" encoding="utf-8"?>
 <ModsConfigData>
   <version>$version</version>
-  <activeMods>$(($mods | ForEach-Object { "<li>$_</li>" }) -join '')</activeMods>
+  <activeMods>$(($modList | ForEach-Object { "<li>$_</li>" }) -join '')</activeMods>
   <knownExpansions>$(($expansions | ForEach-Object { "<li>$_</li>" }) -join '')</knownExpansions>
 </ModsConfigData>
 "@ | Set-Content "$data\Config\ModsConfig.xml" -Encoding utf8
@@ -114,7 +115,7 @@ try {
     foreach ($mod in $workshop) { New-Item -ItemType Junction -Path $mod.Link -Target $mod.Folder | Out-Null }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $game = Start-Process "$RimWorldDir\RimWorld.exe" -PassThru -WorkingDirectory $RimWorldDir -ArgumentList `
-        '-quicktest', $(if ($Long) { '-rimsloplong' } elseif ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
+        '-quicktest', $(if ($Long) { '-rimsloplong' } elseif ($Bench) { '-rimslopbench' } elseif ($Live) { '-rimsloplive' } elseif ($Custom) { '-rimsloptest -rimslopcustom' } elseif ($Mods) { '-rimsloptest -rimslopmods' } else { '-rimsloptest' }), "`"-savedatafolder=$data`""
     if (-not $game.WaitForExit($TimeoutSeconds * 1000)) { $game.Kill(); $game.WaitForExit(); Write-Warning 'Timed out.' }
     "The game ran for $([int]$clock.Elapsed.TotalSeconds) seconds."
     Copy-Item "$env:USERPROFILE\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs\Player.log" "$data\Player.log" -ErrorAction SilentlyContinue

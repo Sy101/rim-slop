@@ -47,7 +47,7 @@ public partial class SelfTest(Game game) : GameComponent
     {
         if (!On || Map == null || LongEventHandler.AnyEventNowOrWaiting) return;
         Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
-        script ??= (Long ? LongRun() : Bench ? Benchmark() : Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Script()).GetEnumerator();
+        script ??= (Long ? LongRun() : Bench ? Benchmark() : Live ? Idea != "" ? LiveIdea() : LiveScript() : Custom ? CustomEvents() : Mods ? ModScript() : Script()).GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Results.Add("FAIL the test itself broke: " + e); }
