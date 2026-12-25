@@ -18,7 +18,12 @@ public static class Catalog
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
 
+    // The one whose personality the player can write. All of ours run the same parts, so it also stands for the others.
     public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlop");
+
+    // The AI plays these.
+    public static bool IsOurs(StorytellerDef def) => def.HasModExtension<Personality>();
+    public static string PersonalityOf(StorytellerDef def) => Text.Clean(def.GetModExtension<Personality>()?.text, Personality.MaxLength, lines: true);
 
     public static List<IncidentDef> Events => events ??= FindEvents();
 
@@ -54,7 +59,7 @@ public static class Catalog
     {
         // Endings, one-time story quests and the last rescue: our storyteller already runs these. Allies come by themselves too, but the AI may still send them.
         var kept = StartedBy(Ours).Where(def => def.Worker is not IncidentWorker_RaidFriendly).ToHashSet();
-        var usedByOthers = DefDatabase<StorytellerDef>.AllDefs.Where(def => def != Ours).SelectMany(StartedBy).ToHashSet();
+        var usedByOthers = DefDatabase<StorytellerDef>.AllDefs.Where(def => !IsOurs(def)).SelectMany(StartedBy).ToHashSet();
         return DefDatabase<IncidentDef>.AllDefs.Where(def =>
         {
             try

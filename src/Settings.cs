@@ -34,6 +34,7 @@ public class Settings : ModSettings
     public int timeoutSeconds = 90;
     public float planDays = 1;
     public string backup = "Cassandra"; // The last choice of a backup storyteller, for the next new colony. Each colony saves its own.
+    public string personality = ""; // The same for the personality the player wrote.
     public string program = "";
     public bool customEvents;
     public string customModel = "", customEffort = "medium"; // Without a model: chosen by CustomModel.
@@ -127,6 +128,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref timeoutSeconds, "timeoutSeconds", 90);
         Scribe_Values.Look(ref planDays, "planDays", 1);
         Scribe_Values.Look(ref backup, "standIn", "Cassandra"); // Its name from when this was a setting.
+        Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Values.Look(ref program, "program", "");
         Scribe_Values.Look(ref customEvents, "customEvents");
         Scribe_Values.Look(ref customModel, "customModel", "");

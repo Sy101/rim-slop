@@ -119,6 +119,7 @@ public class GameMaster : GameComponent
     private Fights fights = new();
     public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
     private string backup = Settings.Current.backup;
+    private string personality = Settings.Current.personality;
     private List<PastThreat> threats = []; // The latest ones.
     private int threatsInAll = -1; // Not counted yet.
 
@@ -126,6 +127,7 @@ public class GameMaster : GameComponent
     private Conversation talk;
     private StandIn standIn;
     private Rhythm rhythm;
+    private StorytellerDef teller; // Who told the story last.
     private bool fighting;
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
@@ -144,7 +146,7 @@ public class GameMaster : GameComponent
     public static GameMaster Current => instance != null && instance.game == Verse.Current.Game ? instance : null;
 
     // In the hidden copy that rehearses a custom event, nothing else is told.
-    public bool Active => !Rehearsal.On && game.storyteller?.def != null && game.storyteller.def == Catalog.Ours;
+    public bool Active => !Rehearsal.On && game.storyteller?.def is { } def && Catalog.IsOurs(def);
     private static int Now => Find.TickManager.TicksGame;
 
     // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
@@ -153,13 +155,28 @@ public class GameMaster : GameComponent
     // The normal storyteller that stands in, and whose rhythm is the AI's reference. If its mod is gone, Cassandra.
     public StorytellerDef Backup
     {
-        get => DefDatabase<StorytellerDef>.GetNamedSilentFail(backup) is { } def && def != Catalog.Ours ? def : StorytellerDefOf.Cassandra;
+        get => DefDatabase<StorytellerDef>.GetNamedSilentFail(backup) is { } def && !Catalog.IsOurs(def) ? def : StorytellerDefOf.Cassandra;
         set
         {
             backup = Settings.Current.backup = value.defName;
             Settings.Current.Write();
         }
     }
+
+    // What the player wrote, for the storyteller without a personality of its own. Empty: the balanced one.
+    public string OwnPersonality
+    {
+        get => personality;
+        set
+        {
+            string clean = Text.Clean(value, RimSlop.Personality.MaxLength, lines: true);
+            personality = Settings.Current.personality = clean == Text.Clean(Protocol.Balanced, RimSlop.Personality.MaxLength, lines: true) ? "" : clean;
+            Settings.Current.Write();
+        }
+    }
+
+    // Who the AI is in this colony.
+    public string Personality => Catalog.PersonalityOf(game.storyteller.def) is { Length: > 0 } own ? own : personality != "" ? personality : Protocol.Balanced;
 
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
@@ -232,6 +249,12 @@ public class GameMaster : GameComponent
 
     private void StartPlanning()
     {
+        // The player chose another of ours, who should not have to wait a day behind the plans of the one before.
+        if (teller != game.storyteller.def)
+        {
+            if (teller != null) PlanSoon();
+            teller = game.storyteller.def;
+        }
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
         readyToPlan = false;
         if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
@@ -632,6 +655,7 @@ public class GameMaster : GameComponent
         Scribe_Deep.Look(ref fights, "fights");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
         Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
+        Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
         Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;

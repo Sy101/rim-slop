@@ -102,7 +102,7 @@ All C#, inside the mod, with no helper program:
 - When someone dies, is taken, sold, released, banished or sent to another faction in a pod, plans and open letters about them are withdrawn. Parts that don't name them stay, but a choice that names them or has no effect left goes, and so does a letter left with fewer than two choices or no free last one.
 
 ### Difficulty and rhythm
-Decided: no difficulty setting of our own. There was one (Harshness), and it counted on top of the game's.
+Decided: no difficulty setting of our own. There was one (Harshness), and it counted on top of the game's. A personality ([below](#personalities)) leans within these limits and never moves them.
 
 - **Strength** comes from the game's difficulty. `StorytellerUtility.DefaultThreatPointsNow` already contains its `threatScale`, so strength 1 is what the game itself would send.
 - **Rhythm** comes from the backup storyteller, read from its def and not from its name, so storytellers of other mods work. `Rhythm.cs` knows the timers `OnOffCycle`, `RandomMain`, `CategoryMTB` and `SingleMTB` that count for the player's home. Without any of these for big threats, Cassandra's are used and the report says so.
@@ -112,6 +112,16 @@ Decided: no difficulty setting of our own. There was one (Harshness), and it cou
 - **The choice** is on the game's storyteller screen, below our description. The game creates the colony's `Game`, with its components, before that screen opens, so the choice goes straight into `GameMaster` and is saved with the colony. The last one is kept in the mod settings as the default. Colonies from before take over the old setting. A mod that replaces that screen hides the choice, and the default counts.
 - **Past threats:** the game keeps only the last big threat of each map, and none for caravans. `GameMaster` keeps the last 50, whoever sent them and wherever they were, and all of them count for the gap.
 - **No stacking:** after a big threat of the AI, the backup storyteller's are skipped until the gap is over. Its own may come as close to each other as it likes.
+
+### Personalities
+Decided: each personality is a storyteller of its own on the game's screen. The game then shows, chooses and saves it, and another mod can add one in XML alone.
+
+- **What makes one of ours** is the extension `Personality` on the `StorytellerDef` (`Catalog.IsOurs`). All share the parent `RimSlopStoryteller` with its components. `Catalog.Ours` is only the plain one, whose personality the player can write. That text is saved with the colony, and the last one is the default for the next.
+- **Only text for the AI,** under "WHO YOU ARE" in the rules (`Protocol.RulesFor`). What holds for everybody stays in the rules: a way out, never destroying the colony, the limits. What was a matter of taste there ("fair, not kind", the dry narrator) is now the balanced personality (`Protocol.Balanced`).
+- **They want different things** instead of being five steps of difficulty: feel at home, a tale, a laugh, a worthy opponent, suffering. Each text says the same things: what it sends, how it leans on threats in numbers, a struggling and a thriving colony, held rolls, voice.
+- **Letters** take on the voice but never say "I", because the storyteller isn't part of the world. In the reasons under **Story** it speaks for itself. The writer of custom events gets the personality only for the voice of the letters.
+- **After a switch** the plans and notes of the one before stay, and the new one is told to drop what doesn't suit it. It plans soon after the switch, at the earliest 6 hours after the last plan.
+- **The backup storyteller** has no personality.
 
 ### More than one colony
 - The main colony is the one with the most colonists, so it can change at any time. A plan, a letter and what comes of them keep the id of the colony they were made for (`Colony.HomeOf`). "home" in a step means that colony.
@@ -212,7 +222,7 @@ Steps 1 to 6 are done.
 5. **Recipes:** start with a few building blocks and the checker.
 6. **Full control:** take over the game's own random rolls, one kind at a time.
    Custom events written as code came on top of this, see above.
-7. **More freedom:** a personality. Extra AI services are done.
+7. **More freedom:** done, with extra AI services and personalities.
 
 Rules to keep: the AI only chooses from events that can fire now, and the mod has the final say on event strength.
 
@@ -241,4 +251,5 @@ Tests:
 
 ## Open decisions
 - Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 20 requests per hour)? Needs real play.
-- Should the storyteller have a personality or a chat window?
+- Should the storyteller have a chat window?
+- Do the personalities hold up over weeks? They were tried on single reports only.

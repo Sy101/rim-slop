@@ -10,14 +10,14 @@ using Verse;
 
 namespace RimSlop;
 
-// The choice of the backup storyteller, on the game's own storyteller screen, below our storyteller's description.
+// The choice of the backup storyteller, and the player's own personality, on the game's own storyteller screen, below the description of ours.
 // The same screen is used for a new colony and in a running game. The colony exists before the first of them, so the choice always has a place.
 [HarmonyPatch(typeof(StorytellerUI), nameof(StorytellerUI.DrawStorytellerSelectionInterface))]
 public static class StorytellerScreen
 {
     private const string Tooltip = "It sends events while the AI is off or can't be reached. While the AI tells the story, this storyteller's rhythm is its reference: how often big threats come, from which day on, and how strong they may be. The AI may deviate when the story calls for it, but on easier difficulties it has to leave more days between big threats. You can change this at any time.";
 
-    public static IEnumerable<StorytellerDef> Options => DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder);
+    public static IEnumerable<StorytellerDef> Options => DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && !Catalog.IsOurs(def)).OrderBy(def => def.listOrder);
 
     private static readonly FieldInfo Description = AccessTools.Field(typeof(Def), nameof(Def.description));
     private static readonly MethodInfo Label = AccessTools.Method(typeof(Listing_Standard), nameof(Listing_Standard.Label), [typeof(string), typeof(float), typeof(TipSignal?)]);
@@ -45,16 +45,18 @@ public static class StorytellerScreen
     private static Rect Describe(Listing_Standard list, string text, float maxHeight, TipSignal? tip, StorytellerDef chosen)
     {
         var place = list.Label(text, maxHeight, tip);
-        if (chosen != Catalog.Ours || GameMaster.Current is not { } master) return place;
-        try { Choose(list, master); }
-        catch (Exception e) { Log.WarningOnce("[Rim Slop] The backup storyteller could not be shown. " + e, 0x51A7); }
+        if (!Catalog.IsOurs(chosen) || GameMaster.Current is not { } master) return place;
+        try { Choose(list, master, chosen); }
+        catch (Exception e) { Log.WarningOnce("[Rim Slop] The choices for our storyteller could not be shown. " + e, 0x51A7); }
         finally { (GUI.color, Verse.Text.Anchor, Verse.Text.Font) = (Color.white, TextAnchor.UpperLeft, GameFont.Small); }
         return place;
     }
 
-    private static void Choose(Listing_Standard list, GameMaster master)
+    private static void Choose(Listing_Standard list, GameMaster master, StorytellerDef chosen)
     {
         list.Gap(6);
+        if (Catalog.PersonalityOf(chosen) == "" && list.ButtonTextLabeledPct("Personality", master.OwnPersonality == "" ? "Balanced" : "Your own", 0.45f, TextAnchor.MiddleLeft, null, "Write who this storyteller is: what it wants, what it sends and how it sounds. You can change it at any time."))
+            Find.WindowStack.Add(new Dialog_Personality(master));
         if (list.ButtonTextLabeledPct("Backup storyteller", master.Backup.LabelCap, 0.45f, TextAnchor.MiddleLeft, null, Tooltip))
             Find.WindowStack.Add(new FloatMenu(Options.Select(def => new FloatMenuOption(def.LabelCap, () => master.Backup = def)).ToList()));
         GUI.color = ColoredText.SubtleGrayColor;

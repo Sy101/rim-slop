@@ -23,18 +23,28 @@ if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(a
 return await Checks();
 
 // dotnet run --project tests -- ask claude haiku low report.txt    One real call, to try out the rules on a saved report. ask-custom also offers custom events.
+// RIMSLOP_PERSONALITY=RimSlop_Martha asks as one of the storytellers in Storyteller.xml.
 // A web service takes its key from RIMSLOP_KEY, and "local" its address from RIMSLOP_ADDRESS.
 static async Task<int> AskReal(string id, string model, string effort, string report, bool custom)
 {
     var clock = Stopwatch.StartNew();
     var service = Service.Get(id);
     string address = service.Local ? Environment.GetEnvironmentVariable("RIMSLOP_ADDRESS") ?? Service.LocalAddress : service.Url;
+    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("RIMSLOP_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced, custom); // A wrong name stops here.
     var reply = service.Program != null
-        ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default)
-        : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("RIMSLOP_KEY") ?? "", model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default);
+        ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default)
+        : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("RIMSLOP_KEY") ?? "", model, effort, rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, File.ReadAllText(report), TimeSpan.FromSeconds(600), default);
     Console.OutputEncoding = new UTF8Encoding(false);
     Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s\n{reply.Error}{reply.Answer}");
     return reply.Error == null ? 0 : 1;
+}
+
+// The storytellers with a personality of their own, by their names in Storyteller.xml.
+static Dictionary<string, string> Personalities()
+{
+    var defs = new XmlDocument();
+    defs.Load(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "mod", "Defs", "Storyteller.xml"));
+    return defs.SelectNodes("//StorytellerDef[modExtensions/li/text]").Cast<XmlNode>().ToDictionary(def => def["defName"].InnerText, def => def.SelectSingleNode("modExtensions/li/text").InnerText.Trim());
 }
 
 // Says how it is signed in: as in RIMSLOP_LOGIN, in Claude Code's words, or else with the plan. A key in the environment comes first, as with the real one.
@@ -134,7 +144,10 @@ static async Task<int> Checks()
     }
     var ours = new JsonObject { ["f"] = 2.5f, ["i"] = 7 };
     Check(Json.Num(ours, "f") == 2.5f && Json.Num(ours, "i") == 7 && Json.Num(JsonNode.Parse("""{"n":1e999}""").AsObject(), "n") == null, "numbers we wrote ourselves can be read back");
-    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && Protocol.Rules.Length + Protocol.CustomRules.Length + Protocol.SchemaWithCustom.Length < 25_000 && Protocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
+    var personalities = Personalities();
+    Check(personalities.Count == 5 && personalities.Values.All(text => text.Length is > 300 and <= 1500 && Protocol.RulesFor(text, false) is var rules && rules.Contains(text) && !rules.Contains("[PERSONALITY]")) && Protocol.RulesFor(Protocol.Balanced, true).EndsWith(Protocol.CustomRules),
+        "five storytellers have a personality, and it is in the rules");
+    Check(JsonNode.Parse(Protocol.Schema) is JsonObject && Protocol.RulesFor(new string('x', 1500), true).Length + Protocol.SchemaWithCustom.Length < 25_000 && Protocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
     string me = Environment.ProcessPath, folder = Path.Combine(Path.GetTempPath(), "rimslop-test", "offline");
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
