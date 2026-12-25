@@ -678,6 +678,8 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Asked == asked && !Master.Thinking, "and Claude is not started");
         Find.Storyteller.def = Catalog.Ours;
 
+        foreach (int _ in PrayersTest()) yield return 0;
+
         // 9. When nobody is left standing, the man in black comes.
         bool Rescue()
         {
@@ -693,7 +695,6 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!Rescue() && Map.mapPawns.FreeColonistsSpawned.Any(pawn => pawn.kindDef.defName == "StrangerInBlack" && !pawn.Downed), "and he arrives");
 
         foreach (int _ in RhythmAndBackup()) yield return 0;
-        foreach (int _ in PrayersTest()) yield return 0;
     }
 
     // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.

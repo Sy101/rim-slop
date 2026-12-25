@@ -48,7 +48,8 @@ public partial class SelfTest
         var prayers = Master.Prayers;
         var talk = new List<string>();
         WakeAll();
-        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState && pawn.Ideo == Faction.OfPlayer.ideos?.PrimaryIdeo);
+        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState);
+        if (ModsConfig.IdeologyActive && one.Ideo != Faction.OfPlayer.ideos.PrimaryIdeo) one.ideo.SetIdeo(Faction.OfPlayer.ideos.PrimaryIdeo);
         void Fake(string answer) { if (!live) Say(Answer("[]", ",\"answer\":" + answer)); }
 
         IEnumerable<int> Answered(string name)
