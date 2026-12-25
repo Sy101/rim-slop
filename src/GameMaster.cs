@@ -292,7 +292,7 @@ public class GameMaster : GameComponent
             // Ticks run before GameComponentUpdate, so the switch has to count here too. With another main colony by now, it starts again for that one.
             if (done.Map == null || done.Map != Colony.Home || !Settings.Current.aiOn) return;
             goneMeanwhile.Clear();
-            planAgainSoon = false;
+            planAgainSoon = clicked = false; // A message written since the click goes along with this one.
             talk = new Conversation(this, done, done.Map);
         }
         catch (Exception e) { ReportFailed(e); }
@@ -377,11 +377,11 @@ public class GameMaster : GameComponent
             Rolls.StartPlannedWeather(map); // Not when the current one ends, because that can take days.
         }
         foreach (var choice in plan.Rolls) DecideRoll(choice);
+        prayers.Answer(this, plan); // Before the next line, because its answer can be a letter about them.
         foreach (var pawn in goneMeanwhile) Forget(pawn);
         if (planAgainSoon) PlanSoon();
-        prayers.Answer(this, plan);
 
-        notes = plan.Notes;
+        if (plan.Notes != "" || !plan.Heard.Any(plea => plea.Direct)) notes = plan.Notes; // A chat must not wipe them.
         if (plan.ChronicleRewrite != "" && ChronicleFull)
         {
             chronicle.RemoveAll(line => !line.lasting);
@@ -458,7 +458,7 @@ public class GameMaster : GameComponent
             plans.Remove(item);
             if (item.rollKey == "") Note($"\"{item.title}\" was cancelled, because it was about {Colony.Tag(gone)}.");
         }
-        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().ToList())
+        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().Where(letter => letter.choices != "[]").ToList())
             if (letter.Forget(gone)) Note($"The letter \"{letter.title}\" was withdrawn, because it was about {Colony.Tag(gone)}.");
     }
 

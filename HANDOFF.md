@@ -129,8 +129,8 @@ Decided: each personality is a storyteller of its own on the game's screen. The 
 Decided on 25 December 2026: inside the story it is a higher being the colony can turn to. Writing to it as a player breaks the immersion, so that is a setting and off by default.
 
 - **A prayer:** a button on a colonist, once a day. With Ideology only on the leader and the moral guides, unless the player lets everyone. Without Ideology nobody has such a role, so everyone can. The answer comes with the next plan, so it costs no request.
-- **A ritual** that went well, of any kind and from any mod, brings a letter that opens the same window (a hook on `RitualOutcomeEffectWorker_FromQuality.GetOutcome`). The next plan then comes earlier, at most one every 6 hours.
-- **Writing directly:** the page **Talk** in the Story tab. Each message is a request with the whole report, and makes a plan like any other.
+- **A ritual** that went well, also from other mods, brings a letter that opens the same window (a hook on `RitualOutcomeEffectWorker_FromQuality.GetOutcome`; trials and rituals without an outcome don't pass there). The next plan then comes earlier, at most one every 6 hours.
+- **Writing directly:** the page **Talk** in the Story tab. Each message is a request with the whole report, and makes a plan like any other. It never shares an answer with a prayer, and stays out of the colony's history.
 - **What the AI gets:** what was said is in its report under SPOKEN TO YOU, between « and ». The rules for answering and the field `answer` are only sent then (`Protocol.AnswerRules`, `WithAnswer`). The answer is checked as a letter step, so a deal follows the same rules as any letter with choices.
 - **Not a wishing well:** the player's words are a wish and never an order, and the limits hold. The storyteller owes nothing and gives nothing for free, unless its personality is generous or the need is dire. In the first version Jasper sent ten gold as a joke when asked for ten thousand, and that was too accommodating.
 - **Tried and left out:** a shrine for offerings, because a deal can be made in a prayer. It is in the history of the pull request.

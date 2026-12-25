@@ -125,7 +125,7 @@ The people of the colony take you for a higher being. They can't see you and kno
     // Only if the player switched it on in the settings.
     public const string TalkRules = """
 
-The player writes to you directly, from outside the story, about anything they like. Talk with them as yourself, with your own mind and temper. You may speak of the story, but do not give away what comes. For mere talk change nothing: leave events empty, cancel nothing and repeat your notes.
+The player writes to you directly, from outside the story, about anything they like. Talk with them as yourself, with your own mind and temper. You may speak of the story, but do not give away what comes. Plan the coming time as usual, notes included: talk alone is no reason to send something new or to change what is planned.
 """;
 
     private static string WithAnswer(string schema) => schema.Replace("""["lookups","events",""", """["lookups","answer","events",""").Replace("\"notes\":{", """

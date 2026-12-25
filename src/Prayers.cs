@@ -55,6 +55,8 @@ public class Prayers : IExposable
 
     public IReadOnlyList<Plea> All => all;
     public List<Plea> Waiting => all.Where(plea => plea.waiting).ToList();
+    // What the next plan answers. Never both kinds in one answer: the colony knows nothing of a player.
+    public List<Plea> Next => Waiting is var waiting && waiting.Any(plea => plea.Direct) ? waiting.Where(plea => plea.Direct).ToList() : waiting;
 
     public static string Name => Text.Clean(Find.Storyteller.def.LabelCap, 40);
 
@@ -63,6 +65,7 @@ public class Prayers : IExposable
     {
         if (GameMaster.Current?.AiInCharge != true) return $"{Name} is far away right now.";
         if (all.Any(plea => plea.waiting && !plea.Direct)) return $"{Name} has not answered the last prayer yet.";
+        if (!ritual && Find.CurrentMap?.mapPawns.FreeColonistsSpawned.FirstOrDefault(pawn => pawn.jobs?.curDriver is JobDriver_Pray) is { } busy) return $"{busy.LabelShortCap} is praying already.";
         int next = all.Where(plea => !plea.Direct).Select(plea => plea.tick).DefaultIfEmpty(-GenDate.TicksPerDay).Max() + GenDate.TicksPerDay - Find.TickManager.TicksGame;
         return ritual || next <= 0 ? null : $"{Name} listens once a day. Again in {next.ToStringTicksToPeriod()}.";
     }
@@ -125,13 +128,12 @@ public class Prayers : IExposable
         {
             string text = plan.Answer == null ? "" : Json.Str(plan.Answer, "text"), choices = (plan.Answer?["choices"] as JsonArray)?.ToJsonString() ?? "[]";
             foreach (var plea in plan.Heard) (plea.waiting, plea.answer) = (false, Colony.ForPlayer(text));
-            master.Record(text == "" ? "You kept silent" : $"You answered: {text}");
+            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You kept silent" : $"You answered: {text}"); // A chat is not part of the story.
             // A chat shows its answers itself, except for a deal, which has to be answered.
             if (plan.Heard.Any(plea => !plea.Direct) || choices != "[]") SendLetter(text, choices, plan.MapId);
         }
-        // Written while this plan was being made.
         if (all.Any(plea => plea.waiting && plea.Direct)) master.PlanNow(byPlayer: true);
-        else if (all.Any(plea => plea.waiting && plea.way != Way.Prayer)) master.PlanSoon();
+        else if (Waiting.Count > 0 && plan.Heard.Any(plea => plea.Direct)) master.PlanSoon(); // It had to wait for the chat.
     }
 
     private static void SendLetter(string text, string choices, int mapId)
@@ -181,7 +183,7 @@ public class Prayers : IExposable
         }
     }
 
-    // Every ritual of the game ends here, also those of other mods. One that went well opens an ear.
+    // Nearly every ritual ends here, also those of other mods. Not a trial, and nothing without an outcome, such as linking with an anima tree. One that went well opens an ear.
     [HarmonyPatch(typeof(RitualOutcomeEffectWorker_FromQuality), nameof(RitualOutcomeEffectWorker_FromQuality.GetOutcome))]
     private static class RitualHook
     {
@@ -209,7 +211,7 @@ public class JobDriver_Pray : JobDriver
 
     protected override IEnumerable<Toil> MakeNewToils()
     {
-        yield return Toils_Goto.Goto(TargetIndex.A, PathEndMode.OnCell);
+        AddFinishAction(how => { if (how != JobCondition.Succeeded) Messages.Message($"{pawn.LabelShortCap} was interrupted while praying. Nobody heard it.", pawn, MessageTypeDefOf.NeutralEvent, historical: false); });
         var pray = Toils_General.Wait(GenDate.TicksPerHour);
         pray.socialMode = RandomSocialMode.Off;
         pray.AddPreTickAction(() => { if (pawn.IsHashIntervalTick(100)) FleckMaker.ThrowMetaIcon(pawn.Position, pawn.Map, FleckDefOf.Meditating); });

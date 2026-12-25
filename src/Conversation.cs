@@ -31,7 +31,7 @@ public sealed class Plan
     public JsonObject Answer;
 
     // A quiet day is fine, but the AI says so in the reason. Taken as a plan, this would only wipe its notes.
-    public bool Empty => Custom == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
+    public bool Empty => Custom == null && Answer == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
 }
 
 // One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
@@ -60,7 +60,7 @@ public sealed class Conversation
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key;
     private readonly (string model, string effort, TimeSpan timeout) planning = Settings.Current.Planning, correcting = Settings.Current.Correcting;
     private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
-    private readonly List<Plea> heard = GameMaster.Current.Prayers.Waiting;
+    private readonly List<Plea> heard = GameMaster.Current.Prayers.Next;
     private readonly string rules, schema;
 
     public Plan Result { get; private set; }

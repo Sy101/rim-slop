@@ -47,6 +47,8 @@ public partial class SelfTest
         var before = Find.Storyteller.def;
         var prayers = Master.Prayers;
         var talk = new List<string>();
+        WakeAll();
+        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState && pawn.Ideo == Faction.OfPlayer.ideos?.PrimaryIdeo);
         void Fake(string answer) { if (!live) Say(Answer("[]", ",\"answer\":" + answer)); }
 
         IEnumerable<int> Answered(string name)
@@ -58,6 +60,11 @@ public partial class SelfTest
             var last = prayers.All.Last();
             talk.Add($"## {name} ({Prayers.Name})\n{last.who} {last.tone} {last.with}\n> {last.words}\n\n{last.answer}\n\nPLANNED: {string.Join("; ", Master.Plans.Select(item => $"{item.title} ({item.why}): {Steps.Summary(Json.Array(item.steps))}"))}");
             if (Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Answer>().LastOrDefault() is not { } letter) { Check(name == "talk", $"{name}: the answer is a letter"); yield break; }
+            if (letter.choices == "[]")
+            {
+                Master.Forget(one);
+                Check(Find.LetterStack.LettersListForReading.Contains(letter), $"{name}: a plain answer stays when somebody dies");
+            }
             letter.OpenLetter();
             foreach (int _ in Shot($"prayer-{name}-answer")) yield return 0;
             Check(Find.WindowStack.TryRemove(typeof(Dialog_Answer), false), $"{name}: the answer opens with the portrait");
@@ -66,8 +73,6 @@ public partial class SelfTest
         }
         void NextDay() { foreach (var plea in prayers.All) plea.tick -= GenDate.TicksPerDay; }
 
-        WakeAll();
-        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState && pawn.Ideo == Faction.OfPlayer.ideos?.PrimaryIdeo);
         foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);
 
         // A prayer.
@@ -100,6 +105,7 @@ public partial class SelfTest
         window.Send();
         foreach (int _ in Ticks(300)) yield return 0;
         Check(one.CurJobDef?.defName == "RimSlop_Pray" && prayers.Waiting.Count == 0, "they kneel first: " + one.CurJobDef);
+        Check(prayers.WhyNot()?.Contains("praying already") == true, "and meanwhile nobody else can start");
         foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
         Check(prayers.Waiting.Count == 1 && prayers.WhyNot() != null, "then the prayer waits for the next plan, and nobody can add another");
         Fake("""{"text":"How sweetly you beg. I shall think of you tonight."}""");
@@ -175,6 +181,17 @@ public partial class SelfTest
             prayers.Say(new Plea { way = Way.Direct, words = words });
             Fake("""{"text":"An order! How delightful. Nobody has tried that before lunch."}""");
             foreach (int _ in Answered("talk")) yield return 0;
+        }
+        if (!live)
+        {
+            prayers.Say(new Plea { way = Way.Prayer, who = "Somebody", tone = "begs for help", words = "A prayer in between." });
+            prayers.Say(new Plea { way = Way.Direct, words = "And a chat." });
+            Say(Answer("[]", ",\"answer\":{\"text\":\"Only to you.\"}"));
+            foreach (int _ in PlanRound()) yield return 0;
+            Check(LastReport.Contains("And a chat.") && !LastReport.Contains("«A prayer in between.»") && prayers.Waiting is [{ words: "A prayer in between." }], "a chat and a prayer never share an answer");
+            Say(Answer("[]", ",\"answer\":{\"text\":\"Now to them.\"}"));
+            foreach (int _ in PlanRound()) yield return 0;
+            Check(prayers.Waiting.Count == 0 && prayers.All.Last(plea => !plea.Direct).answer == "Now to them.", "and the prayer is answered after it");
         }
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
         foreach (int _ in Shot("prayer-talk")) yield return 0;
