@@ -93,7 +93,7 @@ public static class Recorder
             {
                 string label = let.Label.Resolve();
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
-                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack); // The game drops the others.
+                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack && let is not ChoiceLetter_Answer); // The game drops the others. An answer to a prayer is written down on its own, and one to a chat is not part of the story.
             });
         }
     }

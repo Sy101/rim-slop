@@ -262,7 +262,7 @@ Only the voice of this counts here. You decide nothing in this chapter, you tell
 - Tell only what is in THE RECORD. You may add mood, weather and a short line of speech, but no event, wound, death, motive or relationship that is not there.
 - WHO IS WHO says how things stand today: don't call a prisoner or a guest a colonist. If somebody is no longer here and the record does not say why, leave it open.
 - "The player answered" is what the colony decided. "Mood +7 for Jumper: Lu sat up with me" is how somebody felt, and why. Never mention numbers like that, points or other game terms, nor the player.
-- "You" in the record is you, the storyteller, whom the colony takes for a higher being: "turned to you" is somebody who prayed or spoke after a ritual, and "You answered" or "You ignored them" is what they got back.
+- In "turned to you", "You answered" and "You ignored them", you are meant, the storyteller, whom the colony takes for a higher being: somebody prayed or spoke after a ritual, and that is what they got back. Anywhere else in the record, "you" is the colony.
 - The record is long and uneven. Choose what matters: people first, then the fights. Leave out the small stuff.
 - Go on from what came before and from the last chapter, but don't tell them again.
 - Don't hint at what comes next as if you knew it. End on the last thing that happened.
