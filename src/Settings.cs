@@ -404,7 +404,7 @@ public class RimSlopMod : Mod
                     GUIUtility.systemCopyBuffer = command;
                     Messages.Message("The command is copied.", MessageTypeDefOf.NeutralEvent, historical: false);
                 }));
-            Hint(list, OperatingSystem.IsWindows() ? "Copy the command. Press the Windows key, type \"PowerShell\", press Enter. Paste with Ctrl+V, press Enter, sign in, then test again."
+            Hint(list, OperatingSystem.IsWindows() ? "Press the Windows key, type \"PowerShell\", press Enter. Paste with Ctrl+V, press Enter, sign in, then test again."
                 : "Copy the command, paste it into a terminal, press Enter and sign in. Then test again.");
             if (service.Id == "claude-key") Warn(list, $"This can switch all of your Claude Code to paid use. To use your plan, choose \"{Service.Get("claude").Label}\" above.");
         }
