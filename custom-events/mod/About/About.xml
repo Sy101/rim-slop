@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>Rim Slop: Custom Events (experimental)</name>
+  <author>Sy101</author>
+  <packageId>Sy101.RimSlop.CustomEvents</packageId>
+  <supportedVersions>
+    <li>1.7</li>
+  </supportedVersions>
+  <modDependencies>
+    <li>
+      <packageId>Sy101.RimSlop</packageId>
+      <displayName>Rim Slop</displayName>
+      <downloadUrl>https://github.com/Sy101/rim-slop</downloadUrl>
+    </li>
+  </modDependencies>
+  <loadAfter>
+    <li>Sy101.RimSlop</li>
+  </loadAfter>
+  <description>EXPERIMENTAL. READ THIS FIRST: this add-on runs program code written by an AI on your computer.
+
+- It compiles code while you play. The AI writes a new event as C# code, and this add-on turns it into a program library with Microsoft's C# compiler, which is included.
+- It starts a second, hidden copy of RimWorld. That copy plays the event through with a copy of your colony. It has no window, needs extra memory, and closes when the test is over.
+- It then runs that code in your own game.
+
+The code may only use an approved part of the game: no files, no internet and no other programs. It is checked for that each time before it runs. No check is perfect, so only use this add-on if you are comfortable with it. The full source code is at https://github.com/Sy101/rim-slop
+
+What you get: Rim Slop's AI storyteller normally picks from the game's events and mixes its own from tested building blocks. With this add-on it may also invent a completely new event, as a last resort, when nothing else can do what the story needs.
+
+It is off until you switch it on under Options > Mod options > Rim Slop > Advanced. Each event takes several requests to your AI service.
+
+You can remove this add-on from a running colony. What it had planned or going on is then dropped. Rim Slop works fully without it.
+
+Includes the .NET Compiler Platform ("Roslyn"), copyright (c) .NET Foundation and Contributors, under the MIT licence. The licence texts are in the Compiler folder.
+
+Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.</description>
+</ModMetaData>

@@ -15,12 +15,10 @@ public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps, 
 public sealed record WeatherChoice(string Name, float Hours);
 public sealed record RollChoice(int Id, string Action, float Hours, JsonObject Step, string Why);
 
-public sealed record CustomIdea(string Title, float InDays, string Idea, string Why);
-
 public sealed class Plan
 {
     public int MapId = -1; // The colony it was made and checked for.
-    public CustomIdea Custom;
+    public Action Extra; // Of the add-on.
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
     public readonly List<RollChoice> Rolls = [];
@@ -31,7 +29,7 @@ public sealed class Plan
     public JsonObject Answer;
 
     // A quiet day is fine, but the AI says so in the reason. Taken as a plan, this would only wipe its notes.
-    public bool Empty => Custom == null && Answer == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
+    public bool Empty => Extra == null && Answer == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
 }
 
 // One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
@@ -59,7 +57,6 @@ public sealed class Conversation
     private readonly Service service = Settings.Current.Service;
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key;
     private readonly (string model, string effort, TimeSpan timeout) planning = Settings.Current.Planning, correcting = Settings.Current.Correcting;
-    private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
     private readonly List<Plea> heard = GameMaster.Current.Prayers.Next;
     private readonly string rules, schema;
 
@@ -71,9 +68,9 @@ public sealed class Conversation
 
     public Conversation(GameMaster master, Scan scan, Map map)
     {
-        (this.master, this.scan, this.map) = (master, scan, map);
-        rules = Protocol.RulesFor(master.Personality, custom, heard.Any(plea => !plea.Direct), heard.Any(plea => plea.Direct));
-        schema = Protocol.SchemaFor(custom, heard.Count > 0);
+        (this.master, this.scan, this.map, rules, schema) = (master, scan, map, Protocol.RulesFor(master.Personality), Protocol.Schema);
+        master.AddOn.Offer(ref rules, ref schema);
+        if (heard.Count > 0) (rules, schema) = (rules + Protocol.AnswerRulesFor(heard.Any(plea => !plea.Direct), heard.Any(plea => plea.Direct)), Protocol.WithAnswer(schema));
         message.Append(Briefing.Write(master, scan, map, out condensedUntil)).Append(master.Prayers.Report(heard));
         Send();
     }
@@ -220,13 +217,7 @@ public sealed class Conversation
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
         }
 
-        // The last resort: without a reason why events and steps can't do it, there is none.
-        if (custom && answer["custom"] is JsonObject idea && Text.Clean(Json.Str(idea, "idea"), 1000, lines: true) is { Length: > 0 } what && Text.Clean(Json.Str(idea, "missing"), 400) is { Length: > 0 } missing)
-        {
-            Log.Message("[Rim Slop] A custom event is needed: " + missing);
-            string title = Text.Clean(Json.Str(idea, "title"), 60);
-            plan.Custom = new CustomIdea(title == "" ? "Something new" : title, Math.Clamp(Json.Num(idea, "in_days") ?? 5, Workshop.MinDays, Workshop.MaxDays), what, Text.Clean(Json.Str(idea, "why"), 200));
-        }
+        plan.Extra = master.AddOn.Read(answer, map.uniqueID);
 
         foreach (var entry in Json.List(answer, "rolls").Take(30)) ReadRoll(entry, plan, errors);
         if (heard.Count > 0) ReadAnswer(answer["answer"] as JsonObject ?? [], plan, errors);

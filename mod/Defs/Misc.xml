@@ -20,11 +20,6 @@
   </LetterDef>
 
   <LetterDef ParentName="RimSlop_Choice">
-    <defName>RimSlop_CustomChoice</defName>
-    <letterClass>RimSlop.ChoiceLetter_Custom</letterClass>
-  </LetterDef>
-
-  <LetterDef ParentName="RimSlop_Choice">
     <defName>RimSlop_Send</defName>
     <letterClass>RimSlop.ChoiceLetter_Send</letterClass>
   </LetterDef>
