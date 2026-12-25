@@ -217,8 +217,10 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!RollBreak(three) && !three.InMentalState && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "a mental break is held for the AI");
         Check(!RollBreak(three) && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "rolling again does not add a second one");
         string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
-            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick;
+            + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick
+            + "#" + Master.Log.Count(line => line.told) + "#" + Master.MarkedFrom + "#" + string.Join("|", Master.Chapters.Select(line => line.text.Replace("\r", "")));
         Master.lastSettlementTick = 123;
+        ((List<LogLine>)Master.Chapters).Add(new LogLine { tick = Find.TickManager.TicksGame, text = "The Landing\nThey fell.\n\nThey got up." });
         string before = Snapshot();
         for (int round = 0; round < 2; round++) // Twice, because a line break in a saved text changes again the second time.
         {
@@ -475,6 +477,61 @@ public partial class SelfTest(Game game) : GameComponent
             ScreenshotTaker.TakeNonSteamShot(shown ? "story-spoilers" : "story-coming");
             foreach (int _ in Frames(20)) yield return 0;
         }
+        MainTabWindow_Story.page = MainTabWindow_Story.Page.Chronicle;
+        var shownLines = (List<LogLine>)Master.Chronicle;
+        var realLines = shownLines.ToList();
+        shownLines.Clear();
+        int today = Find.TickManager.TicksGame;
+        shownLines.Add(new LogLine { tick = today - 9 * GenDate.TicksPerDay, text = "Three strangers crawled out of their pods and slept under a half-built roof. Rain put out their only fire." });
+        shownLines.Add(new LogLine { tick = today - 5 * GenDate.TicksPerDay, text = "Greta #987654321 and Osei #987654322 got married", lasting = true });
+        shownLines.Add(new LogLine { tick = today - 2 * GenDate.TicksPerDay, text = "Raiders came at dawn. The wall held, but the storehouse burned with most of the rice." });
+        shownLines.Add(new LogLine { tick = today, text = "Osei #987654322 died", lasting = true });
+        string history = MainTabWindow_Story.History(Master);
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "history.txt"), history);
+        Check(history.StartsWith(Faction.OfPlayer.Name) && !history.Contains('#') && history.IndexOf("Greta and Osei got married") is > 0 and var wedding && history.EndsWith("Osei died") && history.IndexOf("Three strangers") < wedding,
+            "the copied history has the colony's name and is in order, without the AI's numbers: " + history);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-history");
+        foreach (int _ in Frames(20)) yield return 0;
+        shownLines.Clear();
+        shownLines.AddRange(realLines);
+
+        // A chapter: the player's click is one request, it tells only what the player saw, and a failure is not tried again.
+        Set.askFirst = true;
+        string hero = Colony.Tag(Colony.People()[0]);
+        Master.Record("You cancelled \"Secret raid\"");
+        Master.Record($"{hero} planted a tree", told: true);
+        int chapters = Master.Chapters.Count, sent = Asked;
+        Say(null, "crash");
+        Master.WriteChapter();
+        while (Master.WritesChapter) yield return 0;
+        foreach (int _ in Frames(20)) yield return 0;
+        Check(Asked == sent + 1 && Master.Chapters.Count == chapters && ChapterWriter.WhyNot(Master) == null, "a chapter that fails is not tried again by itself, and the player may");
+        Say(JsonNode.Parse($$"""{"title":"The Tree","text":"{{hero}} dug a hole.\n\nBy evening there was a tree in it, no taller than a hand, and everybody had an opinion about where it should have gone."}"""));
+        Set.service = "claude-key"; // Paid, to see that it is counted.
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
+        Master.WriteChapter();
+        Master.WriteChapter();
+        while (Master.WritesChapter) yield return 0;
+        string request = LastReport;
+        Check(Set.UsageDetails?.Contains(": 12,000 tokens sent and 800 written") == true, "a chapter is in the cost: " + Set.Usage);
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Set.service = "claude";
+        ((Dictionary<string, Spent>)AccessTools.Field(typeof(Settings), "spent").GetValue(Set)).Clear(); // The test of the cost begins at zero.
+        Check(Asked == sent + 2 && Master.Chapters.Count == chapters + 1 && !Master.Chapters[^1].text.Contains('#'), $"a chapter takes one request, also with a double click: {Asked - sent - 1}, {Master.Chapters[^1].text}");
+        Check(request.Contains($"{Text.ForPlayer(hero)} planted a tree") && request.Contains($"{Text.ForPlayer(hero)}: ") && request.Contains("They fell.") && !request.Contains("Secret raid") && !request.Contains("started by") && !request.Contains("Prevented: "),
+            "it gets what the player saw, who is who and the last chapter, but none of the AI's secrets");
+        Check(ChapterWriter.WhyNot(Master) != null, "without news there is no next one: " + ChapterWriter.WhyNot(Master));
+        Set.askFirst = false;
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "chapter-request.txt"), request);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-chapters");
+        foreach (int _ in Frames(20)) yield return 0;
+        ChapterWriter.Read(Master.Chapters[^1]);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-chapter-open");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_MessageBox), false);
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         Find.MainTabsRoot.EscapeCurrentTab(false);
 
@@ -1131,10 +1188,18 @@ public partial class SelfTest(Game game) : GameComponent
         Set.recentDays = 3;
         var log = (List<LogLine>)AccessTools.Field(typeof(GameMaster), "log").GetValue(Master);
         int covered = Master.CondensedUntil;
-        var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = covered + i, text = $"Old news {i}. {new string('x', 80)}" }).ToList();
+        var news = Enumerable.Range(1, 60).Select(i => new LogLine { tick = covered + i, text = $"Old news {i}. {new string('x', 80)}", told = true }).ToList();
+        var secret = new LogLine { tick = covered + 1, text = "A secret of the AI" };
         log.InsertRange(0, news);
+        log.Insert(0, secret);
         string crowded = Briefing.Write(Master, scan, Map, out int until);
-        log.RemoveRange(0, news.Count);
+        var markedFrom = AccessTools.Field(typeof(GameMaster), "markedFrom");
+        object marked = markedFrom.GetValue(Master);
+        markedFrom.SetValue(Master, covered + 2);
+        bool oldSave = Briefing.Write(Master, scan, Map, out _).Contains(secret.text);
+        markedFrom.SetValue(Master, marked);
+        log.RemoveRange(0, news.Count + 1);
+        Check(!crowded.Contains(secret.text) && oldSave, "what the player didn't see is not condensed for the history they read, except from before lines were marked");
         Check(until > covered + 1 && until <= covered + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - covered - 1} of {news.Count} shown");
         var many = Enumerable.Range(1, 60).Select(i => new HediffDef { defName = "RimSlopTest_Illness" + i }).ToList();
         foreach (var illness in many) Catalog.Illnesses.Add(illness, []);
@@ -1618,6 +1683,15 @@ public partial class SelfTest(Game game) : GameComponent
             ("released", true, GuestStatus.Prisoner, GenGuest.PrisonerRelease),
             ("a released slave", true, GuestStatus.Slave, GenGuest.SlaveRelease),
             ("banished", true, null, pawn => PawnBanishUtility.Banish(pawn)),
+            ("banished from a caravan, to die there", true, null, pawn =>
+            {
+                pawn.DeSpawn();
+                pawn.inventory.DestroyAll();
+                var caravan = CaravanMaker.MakeCaravan([pawn], Faction.OfPlayer, Map.Tile, true);
+                pawn.health.AddHediff(HediffDefOf.Anesthetic); // Those who can't walk mostly die at once.
+                PawnBanishUtility.Banish(pawn);
+                if (!caravan.Destroyed) caravan.Destroy();
+            }),
             ("sent away in a pod", true, GuestStatus.Prisoner, pawn => { pawn.DeSpawn(); pod.innerContainer.TryAdd(pawn); FactionGiftUtility.GiveGift([pod], Colony.Settlements[0]); }),
             ("recruited", false, GuestStatus.Prisoner, pawn => RecruitUtility.Recruit(pawn, Faction.OfPlayer)),
             ("enslaved", false, GuestStatus.Prisoner, pawn => pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave)),
@@ -1645,6 +1719,15 @@ public partial class SelfTest(Game game) : GameComponent
         TaleRecorder.RecordTale(TaleDefOf.GaveBirth, fresh[2], guest);
         Check(Births() == births + 1 && Master.Chronicle[^1].text.StartsWith(Colony.Tag(fresh[2])), "a colonist who gives birth is");
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn == guest || pawn.def == dog.def).ToList()) pawn.Destroy();
+
+        // The game says nothing when somebody gives birth or dies in captivity, so the player must not read it in the history.
+        var captive = New(PawnKindDefOf.Colonist, Faction.OfPlayer);
+        captive.DeSpawn();
+        Find.WorldPawns.PassToWorld(captive);
+        string tag = Colony.Tag(captive);
+        TaleRecorder.RecordTale(TaleDefOf.GaveBirth, captive, guest);
+        captive.Kill(null);
+        Check(captive.Dead && !Master.Chronicle.Concat(Master.Log).Any(line => line.text.Contains(tag)), "a birth or death far away that the game keeps quiet about is not written down");
 
         // Allies help in a good share of serious fights, and only then.
         var help = Find.Storyteller.storytellerComps.Find(comp => comp is StorytellerComp_AlliedHelp);
