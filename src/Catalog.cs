@@ -12,11 +12,17 @@ namespace RimSlop;
 // Every event and quest the AI may start, read from whatever is loaded. No event is named here, so other mods' events just work.
 public static class Catalog
 {
+    private static List<IncidentDef> known;
     private static List<IncidentDef> events;
+    private static int eventsTick = -1;
+    private static HashSet<IncidentDef> started;
     private static List<QuestScriptDef> quests;
     private static readonly Dictionary<Type, bool> takesFaction = [];
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
+
+    // Events and quests of mods that failed with an error since the game was started. The AI isn't offered them again.
+    public static readonly HashSet<Def> Broken = [];
 
     // The one whose personality the player can write. All of ours run the same parts, so it also stands for the others.
     public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlop");
@@ -25,9 +31,18 @@ public static class Catalog
     public static bool IsOurs(StorytellerDef def) => def.HasModExtension<Personality>();
     public static string PersonalityOf(StorytellerDef def) => Text.Clean(def.GetModExtension<Personality>()?.text, Personality.MaxLength, lines: true);
 
-    public static List<IncidentDef> Events => events ??= FindEvents();
+    // Asked again every tick it is needed, because other mods can change an event's chance during a game, for example once somebody was kidnapped.
+    public static List<IncidentDef> Events
+    {
+        get
+        {
+            int tick = Find.TickManager?.TicksGame ?? 0;
+            if (events == null || eventsTick != tick) (events, eventsTick) = (FindEvents(), tick);
+            return events;
+        }
+    }
 
-    public static List<QuestScriptDef> Quests => quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList();
+    public static List<QuestScriptDef> Quests => (quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList()).FindAll(quest => !Broken.Contains(quest));
 
     // Illness -> the body parts it goes for. Diseases the game spreads, plus what it gives people at random, such as heart attacks.
     public static Dictionary<HediffDef, List<BodyPartDef>> Illnesses
@@ -57,16 +72,29 @@ public static class Catalog
 
     private static List<IncidentDef> FindEvents()
     {
+        known ??= Known();
+        return known.Where(def =>
+        {
+            // With no chance of its own, an event is normally started by its mod. Not ours to pick, unless a storyteller lists it.
+            try { return !Broken.Contains(def) && (started.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null || def.Worker.BaseChanceThisGame > 0); }
+            catch (Exception e)
+            {
+                Log.WarningOnce($"[Rim Slop] Skipping the event {def.defName}: {e.Message}", def.shortHash ^ 0x51A9);
+                return false;
+            }
+        }).ToList();
+    }
+
+    private static List<IncidentDef> Known()
+    {
         // Endings, one-time story quests and the last rescue: our storyteller already runs these. Allies come by themselves too, but the AI may still send them.
         var kept = StartedBy(Ours).Where(def => def.Worker is not IncidentWorker_RaidFriendly).ToHashSet();
-        var usedByOthers = DefDatabase<StorytellerDef>.AllDefs.Where(def => !IsOurs(def)).SelectMany(StartedBy).ToHashSet();
+        started = DefDatabase<StorytellerDef>.AllDefs.Where(def => !IsOurs(def)).SelectMany(StartedBy).ToHashSet();
         return DefDatabase<IncidentDef>.AllDefs.Where(def =>
         {
             try
             {
-                if (kept.Contains(def) || def == IncidentDefOf.GiveQuest_Random || def.category == null) return false;
-                // With no chance of its own, an event is normally started by its mod. Not ours to pick, unless a storyteller lists it.
-                return def.Worker.BaseChanceThisGame > 0 || usedByOthers.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null;
+                return !kept.Contains(def) && def.category != null && !AnyQuest(def);
             }
             catch (Exception e)
             {
@@ -75,6 +103,10 @@ public static class Catalog
             }
         }).ToList();
     }
+
+    // Brings whatever quest the dice pick, unless the storyteller it was made for says which. The AI picks quests by name instead.
+    private static bool AnyQuest(IncidentDef def) => def.questScriptDef == null && def.Worker is IncidentWorker_GiveQuest
+        && AccessTools.Method(def.Worker.GetType(), "TryExecuteWorker").DeclaringType == typeof(IncidentWorker_GiveQuest);
 
     private static IEnumerable<IncidentDef> StartedBy(StorytellerDef storyteller) =>
         storyteller.comps.SelectMany(comp => comp.GetType().GetFields().Where(field => field.FieldType == typeof(IncidentDef))

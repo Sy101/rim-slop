@@ -134,7 +134,7 @@ public class GameMaster : GameComponent
     private Scan scan;
     private Conversation talk;
     private ChapterWriter writer;
-    private StandIn standIn;
+    public readonly StandIn StandIn = new();
     private Rhythm rhythm;
     private StorytellerDef teller; // Who told the story last.
     private bool fighting;
@@ -234,7 +234,7 @@ public class GameMaster : GameComponent
         if (now % 250 == 11) TendHeldRolls();
         if (now % 250 == 13) WatchFight();
         if (now % 250 == 17) StartPlanning();
-        if (now % Storyteller.CheckInterval == 23 && !AiInCharge) (standIn ??= new StandIn()).Run(this);
+        if (now % Storyteller.CheckInterval == 23 && !AiInCharge) StandIn.Run(this);
     }
 
     // Every frame, also while the game is paused, so an answer never waits.
@@ -436,6 +436,7 @@ public class GameMaster : GameComponent
     {
         foreach (var item in plans.Where(item => item.tick <= Now).ToList())
         {
+            if (Recorder.Asking) return; // A mod asks the player about the one before.
             if (!plans.Remove(item)) continue; // First, so an event that breaks can never come back every tick. Gone already if it was about someone who just died.
             if (Now <= item.giveUpTick) Run(item); // Otherwise it is stale, for example after playing with another storyteller for a while.
         }
@@ -745,9 +746,15 @@ public sealed class StandIn
     private StorytellerDef def;
     private List<StorytellerComp> comps;
 
+    public List<StorytellerComp> CompsOf(StorytellerDef backup)
+    {
+        if (def != backup) Load(backup);
+        return comps;
+    }
+
     public void Run(GameMaster master)
     {
-        if (def != master.Backup) Load(master.Backup);
+        var comps = CompsOf(master.Backup);
         var storyteller = Find.Storyteller;
         var ours = storyteller.storytellerComps;
         foreach (var comp in comps)
@@ -767,7 +774,7 @@ public sealed class StandIn
                 if (Catalog.IsBigThreat(incident.def) && master.TooSoonAfterAi) continue; // Otherwise it keeps its own rhythm.
                 try
                 {
-                    using (Recorder.Watch("the backup storyteller " + def.label)) storyteller.TryFire(incident);
+                    using (Recorder.Watch("the backup storyteller " + def.label)) Recorder.Fire(incident, out _);
                 }
                 catch (Exception e) { Log.Warning($"[Rim Slop] The event {incident.def.defName} failed and was skipped. {e}"); }
             }

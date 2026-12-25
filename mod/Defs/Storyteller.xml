@@ -100,6 +100,13 @@
       </li>
       <!-- Only listens: tells the mod when a colonist is lost. -->
       <li Class="RimSlop.StorytellerCompProperties_RimSlop" />
+      <!-- Never starts anything: other mods ask a threat timer how strong a raid should be. The numbers only have to be valid. Last, because the game seeds each part's timing with its place in this list. -->
+      <li Class="RimSlop.StorytellerCompProperties_Silent">
+        <category>ThreatBig</category>
+        <onDays>1</onDays>
+        <numIncidentsRange>1</numIncidentsRange>
+        <allowedTargetTags><li>Map_PlayerHome</li></allowedTargetTags>
+      </li>
     </comps>
   </StorytellerDef>
   <StorytellerDef ParentName="RimSlopStoryteller">
