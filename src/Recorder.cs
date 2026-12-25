@@ -93,7 +93,7 @@ public static class Recorder
             {
                 string label = let.Label.Resolve();
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
-                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}");
+                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack && let is not ChoiceLetter_Answer); // The game drops the others. An answer to a prayer is written down on its own, and one to a chat is not part of the story.
             });
         }
     }
@@ -112,7 +112,7 @@ public static class Recorder
                     return;
                 }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
-                if (def == TaleDefOf.GaveBirth && pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true }) return; // Animals and guests give birth too.
+                if (def == TaleDefOf.GaveBirth && (pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true } mother || Unheard(mother))) return; // Animals and guests give birth too.
                 var people = pawns.Select(Colony.Tag).ToList();
                 if (people.Count > 0) master.Milestone(def == TaleDefOf.Marriage ? string.Join(" and ", people) + " got married" : people[0] + " had a child");
             });
@@ -130,21 +130,25 @@ public static class Recorder
             AccessTools.Method(typeof(FactionGiftUtility), "GiveGiftInternal"),
         ];
 
-        // A colonist who is let out of prison, or a slave who was one before, stays.
+        // A colonist who is let out of prison, or a slave who was one before, stays. Whoever is banished from a caravan may already be dead here, which the player isn't told.
         private static void Postfix(Thing __0) => Safely(master =>
         {
-            if (__0 is Pawn { RaceProps.Humanlike: true, Dead: false, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
+            if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
         });
     }
 
+    // One of ours who is far away, such as the kidnapped. The game doesn't tell the player what happens to them, so neither do we.
+    private static bool Unheard(Pawn pawn) => pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn);
+
     private static void Gone(GameMaster master, Pawn pawn, string how)
     {
-        master.Record($"{Colony.Tag(pawn)} was {how}"); // The game sends no letter about it.
+        master.Record($"{Colony.Tag(pawn)} was {how}", told: true); // The game sends no letter about it.
         master.Forget(pawn);
     }
 
     public static void PawnEvent(Pawn pawn, AdaptationEvent what) => Safely(master =>
     {
+        if (what is AdaptationEvent.Died or AdaptationEvent.Downed && Unheard(pawn)) return;
         Safely(_ => master.Fights.PawnEvent(pawn, what)); // On its own, so an error in it can't keep a death out of the chronicle.
         if (!pawn.RaceProps.Humanlike) return;
         if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
@@ -152,7 +156,7 @@ public static class Recorder
             if (pawn.HostFaction == Faction.OfPlayer && what != AdaptationEvent.Downed) master.Forget(pawn);
             return;
         }
-        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down"); return; }
+        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down", told: true); return; }
         master.Milestone(Colony.Tag(pawn) + (what == AdaptationEvent.Died ? " died" : what == AdaptationEvent.Kidnapped ? " was kidnapped" : " was left behind"));
         master.Forget(pawn);
         master.PlanSoon();

@@ -349,7 +349,7 @@ public class Fights : IExposable
         fight.over = true;
         if (fight.Small) { fights.Remove(fight); return; }
         if (fight.worth > 0 && map != null) fight.wealth = map.wealthWatcher.WealthTotal;
-        master.Record(fight.Summary);
+        master.Record(fight.Summary, told: true);
         while (fights.Count > Kept && fights.Find(old => old.over) is { } oldest)
         {
             while (older.Count <= (int)oldest.Verdict) older.Add(0);
