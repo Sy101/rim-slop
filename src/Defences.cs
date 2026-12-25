@@ -67,9 +67,13 @@ public static class Defences
             + (weapons.Count > 0 ? $" Technology up to {weapons.Max(weapon => weapon.def.techLevel).ToStringHuman()}." : "");
     }
 
+    // As a share of what a flak vest gives in this game, because some mods measure armour in other units.
+    private static float Protection(Thing piece) =>
+        piece.GetStatValue(StatDefOf.ArmorRating_Sharp) / Math.Max(0.01f, DefDatabase<ThingDef>.GetNamedSilentFail("Apparel_FlakVest")?.GetStatValueAbstract(StatDefOf.ArmorRating_Sharp) ?? 1);
+
     // By the best piece they wear: a flak vest, plate or power armour is heavy, leather and dusters are light.
     private static string ArmourOf(Pawn pawn) =>
-        (pawn.apparel?.WornApparel.Select(piece => piece.GetStatValue(StatDefOf.ArmorRating_Sharp)).DefaultIfEmpty().Max() ?? 0) switch { >= 0.8f => "heavy", >= 0.25f => "light", _ => "none" };
+        (pawn.apparel?.WornApparel.Select(Protection).DefaultIfEmpty().Max() ?? 0) switch { >= 0.8f => "heavy", >= 0.25f => "light", _ => "none" };
 
     private static string Armour(List<Pawn> fighters)
     {
@@ -151,7 +155,7 @@ public static class Defences
     private static string Fighter(Pawn pawn)
     {
         string quality = pawn.equipment?.Primary.TryGetQuality(out var level) == true ? $" ({level.GetLabel()})" : "";
-        string worn = Grouped(pawn.apparel?.WornApparel.Where(piece => piece.GetStatValue(StatDefOf.ArmorRating_Sharp) >= 0.25f || piece.GetComp<CompShield>() != null).Select(piece => Text.Clean(piece.def.label, 30)) ?? [], 4);
+        string worn = Grouped(pawn.apparel?.WornApparel.Where(piece => Protection(piece) >= 0.25f || piece.GetComp<CompShield>() != null).Select(piece => Text.Clean(piece.def.label, 30)) ?? [], 4);
         return $"{Colony.Tag(pawn)}: {Weapon(pawn)}{quality}, {(worn == "" ? "no armour" : worn)}, {Skills(pawn)}, health {pawn.health.summaryHealth.SummaryHealthPercent:P0}{(WhyNot(pawn) is { } why ? ", can't fight: " + why : "")}";
     }
 

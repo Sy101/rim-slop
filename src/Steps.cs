@@ -199,6 +199,12 @@ public static partial class Steps
                 if (left.Count == 0) scene.Item.why = ""; // It never happened.
             }
             string whyNot = Json.Str(step, "if_not");
+            if (Recorder.Asking && left.Count > 0)
+            {
+                if (whyNot != "") ForgetWhyNot(left);
+                scene.Master.PlanRest(scene.Item, left, 1, retry: false); // The game stands still until the player has answered.
+                return;
+            }
             if (outcome == Outcome.Failed) Excuse(scene.Item.title, whyNot, left);
             else if (whyNot != "") ForgetWhyNot(left);
         }
@@ -471,9 +477,20 @@ public static partial class Steps
             if (!CanFire(incident.Worker, parms)) return Outcome.Later;
         }
 
+        float share = normal > 0 ? parms.points / normal : Math.Min(Json.Num(step, "strength") ?? 1, GameMaster.Current.Rhythm.MaxStrength);
+        var windows = Find.WindowStack.Windows.ToHashSet();
         using (Recorder.Watch("AI", title, text))
+        using (OtherMods.Strength(parms, share))
         {
-            if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms))) return scene.Fail($"{incident.LabelCap} could not happen");
+            if (!Recorder.Fire(new FiringIncident(incident, null, parms), out string broken))
+                // Some say no although their letter is out, for example because they come later.
+                return broken == "" && title + text != "" && !Recorder.TakeWords() ? Outcome.Done : scene.Fail($"{incident.LabelCap} could not happen{broken}");
+            if (Recorder.NothingCame)
+            {
+                if (Find.WindowStack.Windows.FirstOrDefault(window => window.forcePause && !windows.Contains(window)) is not { } question) return scene.Fail($"{incident.LabelCap} was started, but nothing came of it so far");
+                Recorder.AwaitAnswer(question, scene.Master);
+                return Outcome.Done;
+            }
             // An event without a letter still gets its story told.
             if (title != "" && text != "" && Recorder.TakeWords()) SendLetter(title, text, LetterDefOf.NeutralEvent);
         }
@@ -495,7 +512,7 @@ public static partial class Steps
         var giver = IncidentDefOf.GiveQuest_Random;
         if (!CanFire(giver.Worker, parms)) return Outcome.Later;
         using (Recorder.Watch("AI"))
-            return Find.Storyteller.TryFire(new FiringIncident(giver, null, parms)) ? Outcome.Done : scene.Fail("the quest could not be offered");
+            return Recorder.Fire(new FiringIncident(giver, null, parms), out string broken) ? Outcome.Done : scene.Fail($"the quest {parms.questScriptDef.defName} could not be offered{broken}");
     }
 
     // ---- Letters ----
