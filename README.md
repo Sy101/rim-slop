@@ -88,7 +88,7 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Days between plans | 1 | Shorter reacts faster and costs more |
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
-| Ask me before each request (advanced) | off | You send every request yourself, with a click on the alert or in the Story tab. If you don't, your backup storyteller takes over once the last plan has run out |
+| Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. If you don't, your backup storyteller takes over once the last plan has run out |
 | Advanced | | Reasoning level, any other model name, and how much the AI is told |
 
 ### Custom events (experimental)

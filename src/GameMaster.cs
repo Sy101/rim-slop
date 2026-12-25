@@ -130,6 +130,7 @@ public class GameMaster : GameComponent
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
     private bool readyToPlan, clicked; // Only when the player sends every request.
+    private bool told = true; // There is a letter about it. True at first, so that one from the save is taken away.
 
     public GameMaster(Game game)
     {
@@ -197,6 +198,26 @@ public class GameMaster : GameComponent
     public override void GameComponentUpdate()
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
+        Work();
+        if (AwaitsClick == told) return;
+        if (told) TakeLetter();
+        else
+        {
+            told = true;
+            Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("RimSlop_Send")));
+        }
+    }
+
+    // Also out of the game's list of old letters, or every request would leave one there.
+    private void TakeLetter()
+    {
+        told = false;
+        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.LetterStack.RemoveLetter(letter);
+        foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
+    }
+
+    private void Work()
+    {
         if (Active) workshop.Update();
         else workshop.Stop();
         if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; return; }
@@ -254,6 +275,7 @@ public class GameMaster : GameComponent
         if (talk?.AwaitsClick == true) talk.Click();
         else if (!readyToPlan && workshop.AwaitsClick) workshop.Click();
         else (clicked, readyToPlan) = (true, false);
+        TakeLetter(); // If something else is waiting too, it gets its own.
     }
 
     // The player may just have fixed what was wrong.

@@ -170,6 +170,16 @@ public class Alert_Send : Alert
     protected override void OnClick() => GameMaster.Current?.Click();
 }
 
+// The same as a letter, which is harder to miss. The alert stays if the player dismisses it.
+public class ChoiceLetter_Send : ChoiceLetter
+{
+    public override IEnumerable<DiaOption> Choices => ArchivedOnly ? [Option_Close] :
+    [
+        new DiaOption("Send") { resolveTree = true, action = () => { if (GameMaster.Current is { AwaitsClick: true } master) master.Click(); } },
+        Option_Postpone,
+    ];
+}
+
 // Tells the player when the AI is not the one telling the story.
 public class Alert_StandIn : Alert
 {
