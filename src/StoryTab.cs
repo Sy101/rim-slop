@@ -109,7 +109,7 @@ public class MainTabWindow_Story : MainTabWindow
                 foreach (var line in master.Decisions.Reverse()) yield return (line.tick, null, line.text, line.problem);
                 break;
             case Page.Chronicle:
-                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, line.text, false);
+                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, Text.ForPlayer(line.text), false);
                 break;
             case Page.Plans when spoilers:
                 foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return (0, "in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title), false);
