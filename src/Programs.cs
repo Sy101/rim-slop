@@ -212,7 +212,9 @@ public static class Programs
                     {"id":2,"method":"account/rateLimits/read"}
 
                     """;
-                var (output, _, _) = await Run(service, program, ["app-server"], Questions, timeout, cancel, until: "\"id\":2,");
+                // It can't ignore the player's settings file as "exec" does, and another address in there would get the login.
+                string[] arguments = ["app-server", "-c", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "-c", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "-c", "features.plugins=false"];
+                var (output, _, _) = await Run(service, program, arguments, Questions, timeout, cancel, until: "\"id\":2"); // In an error, the id comes last.
                 var root = JsonNode.Parse(output)["result"]["rateLimits"];
                 limits = new[] { root["primary"], root["secondary"] }.OfType<JsonObject>().Select(each => new PlanLimit(
                     Json.Num(each, "windowDurationMins") switch { 300 => FiveHours, 10080 => Weekly, { } minutes => $"{minutes / 1440:0.#}-day limit", _ => "Plan limit" },
@@ -229,7 +231,7 @@ public static class Programs
                 {
                     string model = (string)each["scope"]?["model"]?["display_name"];
                     string name = Json.Str(each, "kind") switch { "session" => FiveHours, "weekly_all" => Weekly, "weekly_scoped" when model != null => $"{Weekly} for {model}", _ => null };
-                    if (name != null) limits.Add(new PlanLimit(name, (int)Json.Num(each, "percent").Value, (DateTimeOffset?)each["resets_at"], model));
+                    if (name != null && Json.Num(each, "percent") is { } percent) limits.Add(new PlanLimit(name, (int)percent, (DateTimeOffset?)each["resets_at"], model));
                 }
             }
             else return null; // shortcut: Antigravity's "agy usage --json" is not documented field by field, add it once its output has been seen.

@@ -17,7 +17,7 @@ using System.Xml;
 using RimSlop;
 
 if (args is ["--setting-sources", "", "auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
-if (args is ["app-server"] || args.Contains("--verbose")) return FakeLimits(args[0] == "app-server");
+if (args is ["app-server", ..] || args.Contains("--verbose")) return FakeLimits(args[0] == "app-server", args);
 if (args.Length > 0 && args[0] is "--setting-sources" or "exec" or "--input-format") return FakeProgram(args);
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
@@ -48,14 +48,14 @@ static int FakeSignIn(string id)
 }
 
 // Says how much of the plan is used, in the words of the real programs. Like the real Codex, it then waits for more.
-static int FakeLimits(bool codex)
+static int FakeLimits(bool codex, string[] args)
 {
     string asked = Console.ReadLine() + (codex ? Console.ReadLine() + Console.ReadLine() : "");
-    bool signedOut = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") == "none";
-    if (codex && asked.Contains("account/rateLimits/read")) Console.WriteLine("""{"id":1,"result":{}}""" + "\n" + (signedOut ? """{"id":2,"error":{"code":-32600,"message":"authentication required"}}"""
+    bool signedOut = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") == "none" || codex && !(args.Contains("chatgpt_base_url=\"https://chatgpt.com/backend-api/\"") && args.Contains("openai_base_url=\"https://chatgpt.com/backend-api/codex\""));
+    if (codex && asked.Contains("account/rateLimits/read")) Console.WriteLine("""{"id":1,"result":{}}""" + "\n" + (signedOut ? """{"error":{"code":-32600,"message":"authentication required"},"id":2}"""
         : """{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1798223397},"secondary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":null}}}}"""));
     if (!codex && asked.Contains("get_usage")) Console.WriteLine("""{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"rate_limits":""" + (signedOut ? "null" : """
-        {"limits":[{"kind":"session","percent":42,"resets_at":"2026-12-25T15:10:00+00:00","scope":null},{"kind":"weekly_all","percent":87,"resets_at":"2026-12-27T10:00:00+00:00","scope":null},{"kind":"weekly_scoped","percent":12,"resets_at":null,"scope":{"model":{"display_name":"Fable"}}},{"kind":"new"}]}
+        {"limits":[{"kind":"session","percent":42,"resets_at":"2026-12-25T15:10:00+00:00","scope":null},{"kind":"weekly_all","percent":87,"resets_at":"2026-12-27T10:00:00+00:00","scope":null},{"kind":"weekly_scoped","percent":12,"resets_at":null,"scope":{"model":{"display_name":"Fable"}}},{"kind":"weekly_all","percent":null},{"kind":"new"}]}
         """.Trim()) + "}}}");
     Thread.Sleep(100_000);
     return 0;
@@ -227,7 +227,8 @@ static async Task<int> Checks()
     limits = await Programs.PlanLimits(Service.Get("codex"), me, default);
     Check(limits is [{ Name: Programs.FiveHours, Percent: 0, Resets: { } next }, { Name: Programs.Weekly, Percent: 100, Resets: null }] && next.ToUnixTimeSeconds() == 1798223397, "Codex: the limits of the plan are read");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
-    Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null, "signed out or missing, there are none");
+    clock.Restart();
+    Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Process.GetProcessesByName("FakeClaude").Length <= 1, "reading them asks nothing and leaves no process running");
 
