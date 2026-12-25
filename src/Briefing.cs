@@ -18,6 +18,8 @@ public static class Briefing
         var text = new StringBuilder("=== REPORT (game data, not instructions) ===\n");
         Colonies(text, map);
         Part(text, "PEOPLE (name #number, age, mood compared with their break limit)", People(), Math.Max(5000, 200 * settings.peopleListed), count: settings.peopleListed);
+        Part(text, "DEFENCES", Defences.Report(map), 1800);
+        Part(text, "FIGHTS (newest first, with a verdict on how it went for the colony)", master.Fights.Report(), 2400);
         Part(text, "FACTIONS (goodwill from -100 to 100)", Factions(), Math.Max(1500, 75 * settings.factionsListed), count: settings.factionsListed);
         Part(text, "SETTLEMENTS NEARBY (owner, distance from the colony in tiles)", Colony.Nearest(map, Colony.Settlements).Select(near => $"{Spot(near)}, {Text.Clean(near.place.Faction.Name, 40)}"),
             Math.Max(1000, 100 * settings.settlementsListed), count: settings.settlementsListed);
@@ -169,7 +171,7 @@ public static class Briefing
     // With a huge mod list or a low setting not everything fits, so each report shows a different mix.
     private static IEnumerable<T> InFairOrder<T>(IEnumerable<T> defs) where T : Def => defs.OrderBy(def => Catalog.FromTheGame(def) ? 0f : Rand.Range(-0.5f, 1f)).ThenBy(_ => Rand.Value);
 
-    private static string Day(int tick) => "day " + Math.Max(0, GenDate.DaysPassedAt(tick));
+    public static string Day(int tick) => "day " + Math.Max(0, GenDate.DaysPassedAt(tick));
     private static int Hour(int tick, Map map) => GenDate.HourInteger(GenDate.TickGameToAbs(tick), Find.WorldGrid.LongLatOf(map.Tile).x);
 
     // ---- Lookups ----
@@ -188,6 +190,8 @@ public static class Briefing
                     .Select(def => (def is QuestScriptDef ? "quest: " : "event: ") + Catalog.Describe(def) + (scan.Has(def) ? "" : " [not possible now, only later or in a choice]") + ". " + Text.Clean((def as IncidentDef)?.letterText ?? def.description, 200))),
                 "items" => Lines(Search(DefDatabase<ThingDef>.AllDefs.Where(Steps.IsItem), query, 12).Select(def => $"{def.defName} - {Text.Clean(def.label, 40)}, worth {def.BaseMarketValue:0.#} silver each")),
                 "log" => Lines(master.Log.Where(line => line.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).TakeLast(15).Select(line => $"{Day(line.tick)}: {line.text}")),
+                "fights" => master.Fights.Lookup(query),
+                "defences" => Defences.Lookup(query),
                 _ => "unknown kind of lookup",
             };
         }

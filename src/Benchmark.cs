@@ -59,6 +59,7 @@ public partial class SelfTest
             AccessTools.Method(typeof(Conversation), "Read"), AccessTools.Method(typeof(Settings), nameof(Settings.TryUseCall)), AccessTools.Method(typeof(Programs), nameof(Programs.Find)),
             AccessTools.Method(typeof(MainTabWindow_Story), nameof(MainTabWindow_Story.DoWindowContents)), AccessTools.Method(typeof(RimSlopMod), nameof(RimSlopMod.DoSettingsWindowContents)),
             AccessTools.Method(typeof(Alert_StandIn), nameof(Alert_StandIn.GetReport)),
+            AccessTools.Method(typeof(Fights), nameof(Fights.Look)), AccessTools.Method(typeof(Fights), nameof(Fights.PawnEvent)), AccessTools.Method(typeof(Defences), nameof(Defences.Lookup)),
         ];
         foreach (var part in parts) harmony.Patch(part, new HarmonyMethod(typeof(SelfTest), nameof(Start)), new HarmonyMethod(typeof(SelfTest), nameof(Stop)));
 
@@ -105,6 +106,16 @@ public partial class SelfTest
         timing = "after loading: ";
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
+
+        // A raid of 80 on 28 colonists, for two hours.
+        timing = "fighting: ";
+        var enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.def.permanentEnemy && faction.def.humanlikeFaction);
+        var raiders = Enumerable.Range(0, 80).Select(_ => (Pawn)GenSpawn.Spawn(PawnGenerator.GeneratePawn(PawnKindDefOf.Pirate, enemy), CellFinder.RandomEdgeCell(Map), Map)).ToList();
+        Verse.AI.Group.LordMaker.MakeNewLord(enemy, new LordJob_AssaultColony(enemy), Map, raiders);
+        foreach (int _ in Ticks(2 * GenDate.TicksPerHour)) yield return 0;
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Defences.Lookup("");
         harmony.UnpatchAll(harmony.Id);
 
         Check(Master.Log.Count == 5000 && Master.Problem == "", $"measured with {DefDatabase<ThingDef>.DefCount} things, {Catalog.Events.Count} events, {Map.mapPawns.FreeColonistsCount} colonists. Calls, average ms, worst ms, KB for each call:");

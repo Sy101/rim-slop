@@ -497,6 +497,9 @@ public partial class SelfTest(Game game) : GameComponent
 
         foreach (int _ in WebService()) yield return 0;
 
+        foreach (int _ in FightRecords()) yield return 0;
+        three = Map.mapPawns.FreeColonistsSpawned.Find(pawn => pawn.thingIDNumber == three.thingIDNumber); // It loads the game once.
+
         // 8. With another storyteller the mod keeps out of the way.
         Find.Storyteller.def = StorytellerDefOf.Cassandra;
         three.mindState.mentalStateHandler.CurState?.RecoverFromState();
