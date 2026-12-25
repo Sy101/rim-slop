@@ -1,4 +1,5 @@
 #if DEBUG
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -6,6 +7,7 @@ using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
+using UnityEngine;
 using Verse;
 
 namespace RimSlop;
@@ -80,9 +82,17 @@ public partial class SelfTest
         AccessTools.Field(typeof(GameMaster), "threatsInAll").SetValue(Master, 0);
         Master.RecordThreat("RaidEnemy", PastThreat.ByAi, Map);
         Master.OwnPersonality = "You are <b>Bo</b>.\n- Voice: \"dry\" {0}";
+        string pictures = Path.Combine(GenFilePaths.SaveDataFolderPath, "portrait-test.png"), broken = Path.ChangeExtension(pictures, ".jpg");
+        var drawn = new Texture2D(2000, 1000, TextureFormat.RGBA32, false);
+        drawn.SetPixels32(Enumerable.Range(0, 2000 * 1000).Select(i => i % 2000 is < 500 or >= 1500 ? new Color32(255, 0, 0, 255) : i < 1000 * 1000 ? new Color32(20, 60, 140, 255) : new Color32(230, 190, 90, 128)).ToArray()); // Red at the sides, blue at the bottom, see-through yellow at the top.
+        File.WriteAllBytes(pictures, drawn.EncodeToPNG());
+        File.WriteAllText(broken, "no picture");
+        Master.Portrait = Portrait.Add(pictures);
+        string portrait = Master.Portrait;
         GameDataSaveLoader.SaveGame("rimslop-backup");
         Master.Backup = Named("Randy");
         Master.OwnPersonality = Protocol.Balanced;
+        Master.Portrait = "";
         Check(Master.OwnPersonality == "" && Master.Personality == Protocol.Balanced, "the balanced personality doesn't count as one of the player's own");
         var restarted = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
         Check(restarted.backup == "Randy", "the last choice is remembered");
@@ -101,11 +111,29 @@ public partial class SelfTest
         foreach (int _ in Load("rimslop-backup")) yield return 0;
         Check(Master.Backup.defName == "Phoebe" && Master.Threats is [{ what: "RaidEnemy", by: "you", place: "home" }] && Master.ThreatsInAll == 1, $"the colony keeps its own backup storyteller and its threats: {Master.Backup.defName}, {Master.Threats.Count}");
         Check(Master.Personality.ReplaceLineEndings("\n") == "You are Bo.\n- Voice: \"dry\" (0)", "and the personality the player wrote: " + Master.Personality);
+        var (normal, small) = (Catalog.Ours.portraitLargeTex, Catalog.Ours.portraitTinyTex);
+        Portrait.Show(Master.Portrait, true);
+        var cut = new Texture2D(2, 2);
+        cut.LoadImage(File.ReadAllBytes(Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlopPortraits", portrait)));
+        Color32 upper = cut.GetPixel(290, 600), lower = cut.GetPixel(290, 20), side = cut.GetPixel(3, 20);
+        bool Near(Color32 a, Color32 b) => Math.Abs(a.r - b.r) + Math.Abs(a.g - b.g) + Math.Abs(a.b - b.b) + Math.Abs(a.a - b.a) < 12;
+        Check(Master.Portrait == portrait && (cut.width, cut.height) == (580, 620) && Near(upper, new Color32(230, 190, 90, 128)) && Near(lower, new Color32(20, 60, 140, 255)) && Near(side, lower), $"and the portrait, cut to size with its colours: {Master.Portrait}, {cut.width} x {cut.height}, {upper}, {lower}, {side}");
+        Check(Catalog.Ours.portraitLargeTex != normal && Catalog.Ours.portraitTinyTex != small, "the storyteller screen gets the portrait");
+        Color32 faded = Catalog.Ours.portraitLargeTex.GetPixel(40, 20), kept = Catalog.Ours.portraitLargeTex.GetPixel(290, 20), whole = Catalog.Ours.portraitTinyTex.GetPixel(40, 20);
+        Check(faded.a == 0 && kept.a == 255 && whole.a == 255, $"only the large one is clear where the game writes its text: {faded}, {kept}, {whole}");
+        Portrait.Show("gone.png", true);
+        var plain = ContentFinder<Texture2D>.Get("RimSlop/Placeholder");
+        Check(plain != normal && Catalog.Ours.portraitLargeTex == plain && Catalog.Ours.portraitTinyTex == plain, "without a picture, a storyteller the player wrote has the placeholder");
+        Portrait.Show("", false);
+        Check(Catalog.Ours.portraitLargeTex == normal && Catalog.Ours.portraitTinyTex == small, "and the balanced one its normal portraits");
+        string refused = "";
+        try { Portrait.Add(broken); } catch (InvalidDataException e) { refused = e.Message; }
+        Check(refused != "", "a file that is no picture is refused: " + refused);
 
         // A save and settings from before all this.
         string save = GenFilePaths.FilePathForSavedGame("rimslop-backup"), text = File.ReadAllText(save);
         Check(text.Contains("<backup>Phoebe</backup>"), "the save holds the choice");
-        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
+        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
         string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*RimSlop*.xml").Single(), own = File.ReadAllText(file);
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
         var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
@@ -115,6 +143,7 @@ public partial class SelfTest
         foreach (int _ in Load("rimslop-backup")) yield return 0;
         Check(Master.Backup.defName == "Randy" && Master.Threats.Count == 0 && Master.ThreatsInAll == Find.StoryWatcher.statsRecord.numThreatBigs, $"an old save takes over the value of the settings, and the game's own count: {Master.Backup.defName}, {Master.ThreatsInAll}");
         Check(Master.Personality == Protocol.Balanced, "and an old colony stays with the balanced personality");
+        Check(Master.Portrait == "", "and with the normal portrait");
 
         // An ambush on a caravan keeps the next big threat away from the colony, though the game itself forgets it.
         (plans, past) = ((List<Planned>)Master.Plans, (List<PastThreat>)Master.Threats);
@@ -218,6 +247,17 @@ public partial class SelfTest
         Find.Storyteller.def = Catalog.Ours;
         Find.Storyteller.Notify_DefChanged();
         foreach (int _ in PlanRound()) yield return 0; // So that nothing is planned because of the switch in the tests after this.
+        Master.Portrait = Portrait.Add(Path.Combine(GenFilePaths.SaveDataFolderPath, "portrait-test.png"));
+        Find.WindowStack.Add(new Page_SelectStorytellerInGame());
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("portrait-own");
+        foreach (int _ in Frames(10)) yield return 0;
+        (Master.Portrait, Master.OwnPersonality) = ("", "You are Bo.");
+        foreach (int _ in Frames(10)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("portrait-placeholder");
+        foreach (int _ in Frames(10)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Page_SelectStorytellerInGame), false);
+        Master.OwnPersonality = "";
         Find.WindowStack.Add(new Dialog_Personality(Master));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("personality-own");
