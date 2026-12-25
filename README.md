@@ -80,7 +80,7 @@ Each one takes several requests and memory for the second copy. The game is save
 
 ### Privacy
 
-The AI service gets a report on your colony: names, health, moods, factions and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+The AI service gets a report on your colony: people with their past, health, moods and relationships, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
 
 ### Problems
 
@@ -135,13 +135,14 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 
 **The game's own dice.** Harmony hooks catch random rolls such as mental breaks. Each becomes a held roll that the AI can release, delay, change (mental breaks only) or drop. Weather is different: the AI plans it ahead. If a hook fails, the game rolls as usual.
 
-**Memory.** The history (the last 5,000 entries) is saved with the colony. The report holds only recent days, a short chronicle and the AI's own notes, so it doesn't keep growing. The AI can search the rest.
+**Memory.** The history (the last 5,000 entries) is saved with the colony. The report holds only recent days, a short chronicle and the AI's own notes, so it doesn't keep growing. The AI can search the rest, and look up the whole file of any person.
 
 | File in `src/` | Job |
 |---|---|
 | `GameMaster.cs` | When to plan, what is due, held rolls, memory, the stand-in storyteller. Most of what is saved |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
 | `Briefing.cs` | Writes the report and answers lookups |
+| `Character.cs` | One line about everybody for the report, and the whole file of one person for a lookup |
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
 | `Steps.cs`, `World.cs` | The building blocks: a check and a run for each |
 | `Catalog.cs` | Finds every event and quest, and which can happen now |
@@ -151,7 +152,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Settings.cs`, `StoryTab.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
 | `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
-| `SelfTest.cs` | The tests in the game (debug builds only) |
+| `SelfTest*.cs` | The tests in the game (debug builds only) |
 
 [HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
 

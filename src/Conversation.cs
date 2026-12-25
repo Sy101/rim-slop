@@ -139,7 +139,7 @@ public sealed class Conversation
         var plan = new Plan
         {
             Reason = Text.Clean(Json.Str(answer, "reason"), 400),
-            Notes = Text.Clean(Json.Str(answer, "notes"), 1000, lines: true),
+            Notes = Text.Clean(Json.Str(answer, "notes"), GameMaster.MaxNotes, lines: true),
             ChronicleAdd = Text.Clean(Json.Str(answer, "chronicle_add"), 400),
             ChronicleRewrite = Text.Clean(Json.Str(answer, "chronicle_rewrite"), 2000, lines: true),
             CondensedUntil = condensedUntil,

@@ -92,6 +92,7 @@ public class GameMaster : GameComponent
     private const int MinTicksBeforeRollPlan = GenDate.TicksPerDay / 3; // Small rolls are common, so they may not ask as often as big moments.
     private const int MaxLogLines = 5000;
     private const int FullChronicle = 3000;
+    public const int MaxNotes = 2400; // The AI is asked to stay under 2,000.
 
     private static GameMaster instance;
     private readonly Game game;
@@ -237,6 +238,8 @@ public class GameMaster : GameComponent
         coveredUntil = nextPlanTick + GraceTicks;
 
         if (plan.Reason != "") Decide(plan.Reason);
+        foreach (string title in plans.Where(item => plan.Cancel.Contains(item.id)).Select(item => item.title).Concat(workshop.Drafts.Where(draft => plan.Cancel.Contains(draft.id)).Select(draft => draft.title)).ToList())
+            Record($"You cancelled \"{title}\"");
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
         workshop.Cancel(plan.Cancel);
         if (plan.Custom is { } idea && workshop.WantsIdea) workshop.Add(new Draft { id = nextId++, title = idea.Title, idea = idea.Idea, why = idea.Why, due = Now + (int)(idea.InDays * GenDate.TicksPerDay) });
@@ -372,11 +375,11 @@ public class GameMaster : GameComponent
         if (roll == null) return;
         held.Remove(roll);
         string why = choice.Why == "" ? "" : ". " + choice.Why;
-        if (choice.Action == "drop") { Decide("Prevented: " + roll.what + why); return; }
+        if (choice.Action == "drop") { Note("Prevented: " + roll.what + why); return; }
         if (choice.Action == "change") roll.step = choice.Step.ToJsonString();
         int latest = roll.since + MaxHoldTicks;
         int when = choice.Action == "delay" ? Math.Min(Now + Steps.Hours(choice.Hours), Math.Max(Now, latest - GenDate.TicksPerHour)) : Now;
-        Decide((choice.Action switch { "delay" => "Delayed: ", "change" => $"Changed to {NewBreak(choice)}: ", _ => "Allowed: " }) + roll.what + why);
+        Note((choice.Action switch { "delay" => "Delayed: ", "change" => $"Changed to {NewBreak(choice)}: ", _ => "Allowed: " }) + roll.what + why);
         Release(roll, when);
     }
 
@@ -396,7 +399,9 @@ public class GameMaster : GameComponent
             if (inCharge && !tooLong && !Settings.Current.leftToGame.Contains(roll.kind)) continue;
             held.Remove(roll);
             // A mental break that waited two days goes back to the game's dice. Anything else simply happens, as the game wanted.
-            if (!tooLong || roll.kind != "mental_break") Release(roll, Now);
+            bool released = !tooLong || roll.kind != "mental_break";
+            if (released) Release(roll, Now);
+            Record((released ? "Went ahead without your decision: " : "Back to the game's dice, because it waited too long: ") + roll.what);
         }
         // Nothing waits a whole day for its decision.
         if (inCharge && !Thinking && held.Any(roll => Now - roll.since >= GenDate.TicksPerHour)) PlanSoon(MinTicksBeforeRollPlan);

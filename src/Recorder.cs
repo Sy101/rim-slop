@@ -140,7 +140,7 @@ public static class Recorder
         if (!pawn.RaceProps.Humanlike) return;
         if (!pawn.IsColonist && pawn.Faction != Faction.OfPlayer)
         {
-            if (pawn.IsPrisonerOfColony && what != AdaptationEvent.Downed) master.Forget(pawn);
+            if (pawn.HostFaction == Faction.OfPlayer && what != AdaptationEvent.Downed) master.Forget(pawn);
             return;
         }
         if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down"); return; }
