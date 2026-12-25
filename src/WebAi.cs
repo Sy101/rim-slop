@@ -47,10 +47,13 @@ public static class WebAi
                 if (key != "") request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
                 using var response = await Http.SendAsync(request, limit.Token);
                 string text = await response.Content.ReadAsStringAsync(limit.Token);
-                if (response.IsSuccessStatusCode && CutOff(text, rules.Length + schema.Length + message.Length))
-                    return new AiReply(null, $"{name} read only part of the report.{hint}");
                 if (response.IsSuccessStatusCode)
-                    return Read(text) is { } answer ? new AiReply(answer, null) : new AiReply(null, Problem($"{name} gave no usable answer.{(ErrorIn(text) is { Length: > 0 } error ? " " + error : hint)}"));
+                {
+                    var used = UsedIn(text, model);
+                    // Ollama silently drops the start of a report that is too long for the model, rules included. A token is 3 to 5 characters, so with more than 7 something is missing.
+                    if (used?.Read > 0 && rules.Length + schema.Length + message.Length > 7 * used.Read) return new AiReply(null, $"{name} read only part of the report.{hint}", Used: used);
+                    return Read(text) is { } answer ? new AiReply(answer, null, Used: used) : new AiReply(null, Problem($"{name} gave no usable answer.{(ErrorIn(text) is { Length: > 0 } error ? " " + error : hint)}"), Used: used);
+                }
                 refused = $"{name} said ({(int)response.StatusCode}): {(ErrorIn(text) is { Length: > 0 } why ? why : response.ReasonPhrase)}{(response.StatusCode == HttpStatusCode.InternalServerError ? hint : "")}";
                 if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)) break;
             }
@@ -78,11 +81,10 @@ public static class WebAi
         catch (JsonException) { return null; }
     }
 
-    // Ollama silently drops the start of a report that is too long for the model, rules included. A token is 3 to 5 characters, so with more than 7 something is missing.
-    private static bool CutOff(string output, int length)
+    private static Used UsedIn(string output, string model)
     {
-        try { return (JsonNode.Parse(output) as JsonObject)?["usage"] is JsonObject usage && Json.Num(usage, "prompt_tokens") is > 0 and var read && length > 7 * read; }
-        catch (JsonException) { return false; }
+        try { return Costs.OfWeb(JsonNode.Parse(output) as JsonObject, model, DateTime.UtcNow); }
+        catch (Exception e) when (e is JsonException or ArgumentException) { return null; } // Or a field that is there twice.
     }
 
     // The models a server offers, or none if it can't be reached.

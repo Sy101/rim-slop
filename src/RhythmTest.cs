@@ -144,6 +144,12 @@ public partial class SelfTest
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
         var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
         Check(old.backup == "Randy" && old.callLimit == Set.callLimit, "old settings with a harshness still load");
+        foreach (var (written, limit, period) in new[] { ("", 40, Period.Hour), ("<callPeriod>Day</callPeriod>", 20, Period.Day), ("<callLimit>35</callLimit>", 35, Period.Hour), ("<callLimit>40</callLimit><callPeriod>Week</callPeriod>", 40, Period.Week) })
+        {
+            File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<callLimit>\d+</callLimit>|<callPeriod>\w+</callPeriod>", "").Replace("<standIn>", written + "<standIn>"));
+            old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+            Check((old.callLimit, old.callPeriod) == (limit, period), $"settings with \"{written}\" give {limit} requests per {period}: {old.callLimit} per {old.callPeriod}");
+        }
         File.WriteAllText(file, own);
         Find.StoryWatcher.statsRecord.numThreatBigs = 7;
         foreach (int _ in Load("rimslop-backup")) yield return 0;

@@ -13,6 +13,7 @@ public sealed record Service(string Id, string Name, string Uses, string Program
     public string Label => $"{Name} ({Uses})";
     public bool Local => Url == "";
     public bool OnPlan => Program != null && Id != "claude-key";
+    public bool Paid => !OnPlan && !Local; // By the token.
     public const string LocalAddress = "http://localhost:11434/v1"; // Ollama's own.
     public const string LmStudioAddress = "http://localhost:1234/v1", LmStudioPage = "https://lmstudio.ai/download";
 
