@@ -30,7 +30,7 @@ There is no ready-made download yet, so you build it once:
 
 A small window comes up in the first colony you play with the mod.
 
-1. Click **Connect your AI**. If you already have Claude Code, Codex, Antigravity, Ollama or LM Studio, it is found and chosen for you. Otherwise pick an **AI service** from the list below, and use the button next to it: **Open install page**, **Get a key** or **Get Ollama**.
+1. Click **Connect your AI**. If you already have Claude Code, Codex, Antigravity, or a running Ollama or LM Studio with a model, it is found and chosen for you. Otherwise pick an **AI service** from the list below, and use the button next to it: **Open install page**, **Get a key** or **Get Ollama**.
 2. Click **Test the connection**. For a plan or Claude Code it only checks that you are signed in, which costs nothing. If you are not, it gives you the command to sign in and says where to paste it. For the others it sends one very short request.
 3. Close the settings, and pick an AI storyteller if you haven't yet.
 

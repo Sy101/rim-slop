@@ -493,11 +493,20 @@ public partial class SelfTest(Game game) : GameComponent
         Set.program = @"C:\nowhere\claude.exe";
         var usual = Find.Storyteller.def;
         Find.Storyteller.def = StorytellerDefOf.Cassandra;
+        bool chosen = Set.serviceChosen;
+        Set.serviceChosen = true;
+        Check(Dialog_Welcome.Status(Set) == "Claude Code was not found on this computer.", "it says what is missing for the service the player chose: " + Dialog_Welcome.Status(Set));
+        Set.serviceChosen = chosen;
         foreach (int _ in Frames(5)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("welcome-nothing");
         foreach (int _ in Frames(20)) yield return 0;
         Set.program = real;
         Find.Storyteller.def = usual;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+        RimSlopMod.Instance.TestConnection(Set);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Check(RimSlopMod.Instance.Failed && Dialog_Welcome.Status(Set).Contains("found a problem"), "after a test that failed it doesn't say that nothing was tested: " + Dialog_Welcome.Status(Set));
         // As the player does it: into the settings, test, and back.
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         RimSlopMod.Instance.TestConnection(Set);
@@ -561,7 +570,7 @@ public partial class SelfTest(Game game) : GameComponent
             return player;
         }
         Check(With(_ => { }, codex) is { service: "codex", model: "gpt-6.2-sol", serviceChosen: false } && With(_ => { }, local) is { service: "local", model: "qwen3:8b", address: Service.LmStudioAddress }, "a new player starts with the AI that is on their computer");
-        Check(new Action<Settings>[] { s => s.serviceChosen = true, s => s.model = "opus", s => s.program = "x", s => s.customModel = "haiku" }.All(choose => With(choose, codex).service == "claude"), "whatever the player chose stays");
+        Check(new Action<Settings>[] { s => s.serviceChosen = true, s => s.model = "opus", s => s.program = "x", s => s.customModel = "haiku", s => ((List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(s)).Add(1) }.All(choose => With(choose, codex).service == "claude"), "whatever the player chose stays");
         Check(With(s => (s.service, s.model, s.serviceChosen) = ("local", "", true), local) is { model: "qwen3:8b", address: Service.LmStudioAddress } && With(s => (s.service, s.model, s.address) = ("local", "", "http://other:1/v1"), local).model == "",
             "for a local model the address and the only model are filled in, but never over an address the player typed");
         File.WriteAllText(Set.program, "");

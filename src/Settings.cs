@@ -78,7 +78,8 @@ public class Settings : ModSettings
     }
 
     // Still as the mod came. Any of these is a choice that another service would undo.
-    public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && customModel + correctionModel + repairModel == "";
+    public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && customModel + correctionModel + repairModel == ""
+        && callTimes.Count == 0; // Whoever has used it chose it, also before we kept note of that.
     public bool NeedsLocal => Service.Local && model == "" && address == Service.LocalAddress;
 
     public void Take(Found found)
@@ -292,6 +293,7 @@ public class RimSlopMod : Mod
 
     // The last test found nothing wrong, and nothing has changed since.
     internal bool Works => test is { IsCompletedSuccessfully: true, Result: null } && tested == Tested(Settings.Current);
+    internal bool Failed => test is { IsCompletedSuccessfully: true, Result: not null } && tested == Tested(Settings.Current);
     internal static string Worked(Service service) => service.Program != null ? $"{service.Name} is signed in with your {service.Uses}." : $"It works: {service.Name} answered.";
 
     // Which AI, and how often it may be asked.
@@ -320,7 +322,7 @@ public class RimSlopMod : Mod
             if (settings.Model == "")
             {
                 Todo(list, "No local model is chosen yet.", null, ("Get Ollama", () => Application.OpenURL(service.Page)), ("Get LM Studio", () => Application.OpenURL(Service.LmStudioPage)));
-                Hint(list, "Install one of the two, download a model there and choose it above. LM Studio also needs its server started, on its Developer page.");
+                Hint(list, "Install one of the two and download a model there. In LM Studio, also start the server, on its Developer page.");
             }
             else if (settings.Missing is { } missing) Warn(list, missing);
             Hint(list, "In Ollama or LM Studio, set the context length to 32,000 tokens or more, or the AI misses part of the report.");
@@ -358,7 +360,7 @@ public class RimSlopMod : Mod
             foreach (string name in (string[])[Programs.FiveHours, Programs.Weekly]) Bar(Row(list, name, null), 0, "Looking...");
             return;
         }
-        if (plan.Result == null) { Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
+        if (plan.Result == null) { if (!Failed) Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
         string[] used = [settings.Model, settings.Correcting.model, .. settings.customEvents ? (string[])[settings.Writing.model, settings.Repairing.model] : []];
         foreach (var limit in plan.Result.Where(each => each.Model == null || used.Any(model => model.Contains(each.Model, StringComparison.OrdinalIgnoreCase))))
             Bar(Row(list, limit.Name, $"Everything you do with your {service.Uses} counts, not only this mod."), limit.Percent / 100f,
@@ -402,7 +404,7 @@ public class RimSlopMod : Mod
                     GUIUtility.systemCopyBuffer = command;
                     Messages.Message("The command is copied.", MessageTypeDefOf.NeutralEvent, historical: false);
                 }));
-            Hint(list, OperatingSystem.IsWindows() ? "Copy the command. Press the Windows key, type \"PowerShell\" and press Enter. Paste with Ctrl+V, press Enter and sign in. Then test again."
+            Hint(list, OperatingSystem.IsWindows() ? "Copy the command. Press the Windows key, type \"PowerShell\", press Enter. Paste with Ctrl+V, press Enter, sign in, then test again."
                 : "Copy the command, paste it into a terminal, press Enter and sign in. Then test again.");
             if (service.Id == "claude-key") Warn(list, $"This can switch all of your Claude Code to paid use. To use your plan, choose \"{Service.Get("claude").Label}\" above.");
         }
