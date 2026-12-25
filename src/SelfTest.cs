@@ -159,8 +159,9 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Letter("A voice on the radio") is StandardLetter, "its open question is an ordinary letter now");
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
-        string told = File.ReadAllText(Directory.GetFiles(Fake, "args-*.txt").Order().Last()) + LastReport.Split("--- RECENT DAYS ---")[0] + LastReport.Split("--- YOUR NOTES ---")[^1];
-        Check(Master.Problem == "" && !told.Contains("custom", StringComparison.OrdinalIgnoreCase), "the AI goes on planning and hears nothing of custom events: " + Master.Problem); // What already happened stays in the history.
+        // What already happened stays in the history: under RECENT DAYS, and as a past threat.
+        string told = File.ReadAllText(Directory.GetFiles(Fake, "args-*.txt").Order().Last()) + LastReport.Split("--- RECENT DAYS ---")[0].Replace("custom event \"The hunted stranger\"", "") + LastReport.Split("--- YOUR NOTES ---")[^1];
+        Check(Master.Problem == "" && !told.Contains("custom", StringComparison.OrdinalIgnoreCase), $"the AI goes on planning and hears nothing of custom events: {Master.Problem} {string.Join(" | ", told.Split('\n').Where(line => line.Contains("custom", StringComparison.OrdinalIgnoreCase)))}");
         foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
         GameDataSaveLoader.SaveGame("rimslop-without");
         Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("rimslop-without")).Contains("ChoiceLetter_Custom"), "saved again, nothing of it is left");
@@ -352,6 +353,7 @@ public partial class SelfTest(Game game) : GameComponent
         int asks = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(notes.Length == GameMaster.MaxNotes && LastReport.Contains(notes), "long notes are in the next report");
+        Check(LastReport.Contains("The player's language is English."), "the report says which language to write in");
         Check(System.Text.RegularExpressions.Regex.IsMatch(LastReport, @"WEATHER \(now: \w+, for \d+ more hours\)"), "the report says how long the weather lasts, because the AI may have promised it to the player");
         Check(Asked == asks + 3 && Master.Problem.Contains("kept asking") && Master.Notes == notes, "a third question is a failed try and keeps the notes: " + Master.Problem);
         Say(JsonNode.Parse("{}"));
@@ -507,13 +509,50 @@ public partial class SelfTest(Game game) : GameComponent
         Find.WindowStack.Add(new Dialog_MessageBox("The scenario's introduction"));
         foreach (int _ in Frames(5)) yield return 0;
         bool patient = !Find.WindowStack.IsOpen<Dialog_Welcome>();
-        Find.WindowStack.TryRemove(typeof(Dialog_MessageBox), false);
+        foreach (var window in Find.WindowStack.Windows.Where(window => window.forcePause).ToList()) Find.WindowStack.TryRemove(window, false); // Also a question the game happens to ask, which the welcome would wait for too.
         foreach (int _ in Frames(40)) yield return 0;
         var welcome = Find.WindowStack.WindowOfType<Dialog_Welcome>();
         Check(patient && welcome != null && welcome.height > 100 && welcome.height <= welcome.Room, $"the welcome comes after the introduction, and its text fits: {welcome?.height:0} of {welcome?.Room:0}");
+        Check(!RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set).Contains("not tested yet"), "it says that the AI was found, and no more: " + Dialog_Welcome.Status(Set));
         ScreenshotTaker.TakeNonSteamShot("welcome");
         foreach (int _ in Frames(20)) yield return 0;
+        var (service, model) = (Set.service, Set.model);
+        foreach (var each in Service.All)
+        {
+            (Set.service, Set.model) = (each.Id, each.DefaultModel);
+            foreach (int _ in Frames(3)) yield return 0;
+            Check(welcome.height <= welcome.Room, $"what the welcome says about {each.Id} fits in its box: {welcome.height:0}");
+        }
+        (Set.service, Set.model) = (service, model);
+        string real = Set.program;
+        Set.program = @"C:\nowhere\claude.exe";
+        var usual = Find.Storyteller.def;
+        Find.Storyteller.def = StorytellerDefOf.Cassandra;
+        bool picked = Set.serviceChosen;
+        Set.serviceChosen = true;
+        Check(Dialog_Welcome.Status(Set) == "Claude Code was not found on this computer.", "it says what is missing for the service the player chose: " + Dialog_Welcome.Status(Set));
+        Set.serviceChosen = picked;
+        foreach (int _ in Frames(5)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("welcome-nothing");
+        foreach (int _ in Frames(20)) yield return 0;
+        Set.program = real;
+        Find.Storyteller.def = usual;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+        RimSlopMod.Instance.TestConnection(Set);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Check(RimSlopMod.Instance.Failed && Dialog_Welcome.Status(Set).Contains("found a problem"), "after a test that failed it doesn't say that nothing was tested: " + Dialog_Welcome.Status(Set));
+        // As the player does it: into the settings, test, and back.
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        RimSlopMod.Instance.TestConnection(Set);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set) == "Claude Code is signed in with your Claude plan.", "after the test the welcome shows what it found: " + Dialog_Welcome.Status(Set));
+        ScreenshotTaker.TakeNonSteamShot("welcome-tested");
+        foreach (int _ in Frames(20)) yield return 0;
         welcome?.Close(false);
+        Check(RimSlopMod.Instance.test == null, "and it is forgotten once the welcome is closed");
         foreach (int _ in Frames(5)) yield return 0;
         Check(!Find.WindowStack.IsOpen<Dialog_Welcome>() && LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod)).welcomed, "once closed, the welcome never comes again");
 
@@ -545,9 +584,30 @@ public partial class SelfTest(Game game) : GameComponent
 
         // A program that is installed while the settings are open.
         string typed = Set.program;
-        Set.program = Path.Combine(Path.GetTempPath(), "RimSlop-late.exe");
+        Set.program = Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlop-late.exe");
         File.Delete(Set.program);
         bool early = RimSlopMod.ShownPath(Set) != null;
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-not-installed");
+        Check(RimSlopMod.Instance.height <= 528, $"the settings fit when nothing is installed: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+
+        // What is found on this computer replaces only what the player has not touched.
+        var codex = new Found(Service.Get("codex"), "", "gpt-6.2-sol");
+        var local = new Found(Service.Get("local"), Service.LmStudioAddress, "qwen3:8b");
+        Settings With(Action<Settings> choose, Found found)
+        {
+            var player = new Settings();
+            choose(player);
+            player.Take(found);
+            return player;
+        }
+        Check(With(_ => { }, codex) is { service: "codex", model: "gpt-6.2-sol", serviceChosen: false } && With(_ => { }, local) is { service: "local", model: "qwen3:8b", address: Service.LmStudioAddress }, "a new player starts with the AI that is on their computer");
+        Check(new Action<Settings>[] { s => s.serviceChosen = true, s => s.model = "opus", s => s.program = "x", s => s.correctionModel = "haiku", s => ((List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(s)).Add(1) }.All(choose => With(choose, codex).service == "claude"), "whatever the player chose stays");
+        Check(With(s => (s.service, s.model, s.serviceChosen) = ("local", "", true), local) is { model: "qwen3:8b", address: Service.LmStudioAddress } && With(s => (s.service, s.model, s.address) = ("local", "", "http://other:1/v1"), local).model == "",
+            "for a local model the address and the only model are filled in, but never over an address the player typed");
         File.WriteAllText(Set.program, "");
         bool planning = Set.Missing == null;
         for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 1.2;) yield return 0;
@@ -760,9 +820,15 @@ public partial class SelfTest(Game game) : GameComponent
             Check(RimSlopMod.Instance.height <= 528, $"the settings of {id} fit without scrolling: {RimSlopMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
         }
-        (Set.service, Set.model, Set.address) = ("local", "", "http://localhost:47832");
+        int port; // A free one, because several tests can run at once.
+        using (var any = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0)) { any.Start(); port = ((System.Net.IPEndPoint)any.LocalEndpoint).Port; }
+        (Set.service, Set.model, Set.address) = ("local", "", $"http://localhost:{port}");
         Check(Set.Key == "" && Set.Missing.Contains("No local model"), "another service does not get that key, and a local one needs a model");
-        Check(Set.Address == "http://localhost:47832/v1", "an address without /v1 is completed");
+        Check(Set.Address == $"http://localhost:{port}/v1", "an address without /v1 is completed");
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-local");
+        Check(RimSlopMod.Instance.height <= 528, $"the settings fit while no local model is chosen: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
         Set.model = "qwen3:8b";
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-other");
@@ -778,7 +844,7 @@ public partial class SelfTest(Game game) : GameComponent
         while (!test.IsCompleted) yield return 0;
         test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}"""), false);
         while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
-        Check(RimSlopMod.Instance.test.Result == null && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
+        Check(RimSlopMod.Instance.Works && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
         var body = Task.Run(async () =>
         {
             var context = await server.GetContextAsync();
@@ -1402,6 +1468,8 @@ public partial class SelfTest(Game game) : GameComponent
         string shown = Colony.ForPlayer($"Rose {rose}'s bed, Rose Smith {rose}, Rose ({rose}). Ask {rose}! {rose} in room #5, #99999999");
         Check(shown == "Rose's bed, Rose Smith, Rose. Ask Rose! Rose in room #5, #99999999", "people's numbers are not shown, other numbers stay: " + shown);
         Check(Colony.ForPlayer($"They chose a primrose {rose}") == "They chose a primrose Rose", "a word that only ends like a name is not the name");
+        shown = Colony.ForPlayer($"昨晚Rose {rose}在Rose{rose}的床上，Rose（{rose}）问{rose}是否。Roses {rose} Bett, Rose {rose}s Bett");
+        Check(shown == "昨晚Rose在Rose的床上，Rose问Rose是否。Roses Bett, Roses Bett", "nor in languages without spaces or with other endings: " + shown);
         var body = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
         body.Kill(null);
         Check(body.Corpse?.Spawned == true && Colony.ForPlayer($"{Colony.Tag(body)} was buried") == $"{Text.Clean(body.LabelShort, 30)} was buried", "nor are those of the dead who are not in the chronicle");
@@ -1440,7 +1508,9 @@ public partial class SelfTest(Game game) : GameComponent
         int far = Find.TickManager.TicksGame + GenDate.TicksPerDay;
         foreach (var (title, steps) in ((string, string)[])[("Only a question", few), ("Gift and question", Gift + "," + few), ("Question in a question", Ask("Outer", Option("Pay", Price + "," + few), Option("Wait", Gift), Option("No")))])
             ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = title, tick = far, giveUpTick = far, steps = $"[{steps}]" });
+        ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = "昨晚", tick = far, giveUpTick = far, steps = $$"""[{"do":"letter","title":"昨晚","text":"她{{rose}}在哭。"}]""" });
         fresh[1].Kill(null);
+        Check(!Master.Plans.Any(item => item.title == "昨晚"), "a story that names the dead by number is withdrawn in a language without spaces too");
         Check(asksRose != null && !Find.LetterStack.LettersListForReading.Contains(asksRose), "a letter that only names the dead by number is withdrawn");
         Check(Colony.ForPlayer($"Rose {rose} is gone. Remember {rose}.") == $"Rose is gone. Remember {rose}.", "the numbers of the dead are not shown either");
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";

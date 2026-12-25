@@ -123,6 +123,9 @@ static async Task<int> Checks()
         "a repeated pair of letters counts once, but its length counts in full");
     Check(Text.IsPlain("Herbal-Medicine", "herbalmedicine") && Text.IsPlain(null, "") && !Text.IsPlain("herbal", "herbalmedicine") && !Text.IsPlain("herbal medicines", "herbalmedicine"), "names are compared by their letters and digits only");
     Check(Text.Mentions("For Rose.", "Rose") && Text.Mentions("x #12, y", "#12") && !Text.Mentions("the sun rose, Rosemary, #123", "Rose") && !Text.Mentions("#123", "#12") && !Text.Mentions("a", ""), "names are found as whole words");
+    Check(Text.Mentions("昨晚Rose死了", "Rose") && Text.Mentions("小明死了", "小明") && Text.Mentions("로즈가 죽었다", "로즈") && Text.Mentions("Rose#12死了", "#12") && Text.Mentions("Rose #12s Bett", "#12") && !Text.Mentions("#123死了", "#12"), "also next to letters of a language without spaces");
+    Check(Text.ForPlayer("Rose #12は眠る。#7さん, Rose #12s Bett") == "Roseは眠る。さん, Roses Bett", "and so are the numbers of people");
+    Check(Text.EndsWithName("昨晚Rose", "Rose") && Text.EndsWithName("昨晚小明", "小明") && Text.EndsWithName("кровать Розы", "Роза") && Text.EndsWithName("Das Bett Roses", "Rose") && !Text.EndsWithName("a primrose", "Rose") && !Text.EndsWithName("Rose und", "Rose") && Text.EndsWithName("ask rose", "Rose") && !Text.EndsWithName("A meal for", "Ford") && !Text.EndsWithName("Sie spricht mit", "Mita") && !Text.EndsWithName("Dann", "Dan") && !Text.EndsWithName("x", ""), "a name before a number is known with another ending too");
     var odd = JsonNode.Parse("""{"a":"x","b":3,"c":[1,{"d":true}]}""").AsObject();
     Check(Json.Str(odd, "b") == "" && Json.Num(odd, "a") == null && Json.Num(odd, "b") == 3 && Json.List(odd, "c").Count() == 1 && !Json.List(odd, "a").Any(), "wrong JSON types never throw");
     // The game's own way to write and read a text in a save, on Windows.
@@ -149,11 +152,16 @@ static async Task<int> Checks()
         "five storytellers have a personality, and it is in the rules");
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + EventProtocol.SchemaWithCustom).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
-    string me = Environment.ProcessPath, folder = Path.Combine(Path.GetTempPath(), "rimslop-test", "offline");
+    string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     Directory.CreateDirectory(folder);
     Environment.SetEnvironmentVariable("RIMSLOP_FAKE", folder);
     int count = 0;
+    int Running() => Process.GetProcessesByName("FakeClaude").Count(each => // Those of other tests don't count.
+    {
+        try { return each.MainModule.FileName == me; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } // Just ended.
+    });
     void Next(string mode, string answer = "null") => File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), $$"""{"mode":"{{mode}}","answer":{{answer}}}""");
     Task<AiReply> Ask(double seconds = 20, CancellationToken cancel = default) => AskAs("claude", "claude-haiku-5-5", "max", seconds, cancel);
     Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, "Héllo \"wörld\" \ud83d\ude00\nline 2", TimeSpan.FromSeconds(seconds), cancel);
@@ -178,7 +186,7 @@ static async Task<int> Checks()
     using var stop = new CancellationTokenSource(500);
     Check((await Ask(20, stop.Token)).Error == "Cancelled.", "a talk can be cancelled");
     await Task.Delay(300);
-    Check(Process.GetProcessesByName("FakeClaude").Length <= 1, "no process is left running");
+    Check(Running() <= 1, "no process is left running");
     Check((await Programs.Ask(Service.All[0], Path.Combine(folder, "nothing.exe"), "haiku", "low", "", "", "", TimeSpan.FromSeconds(2), default)).Error.StartsWith("Could not run"), "a missing program is reported");
     Check(Programs.Find("claude", @"C:\Windows\System32\cmd.exe") != null && Programs.Find("claude", Path.Combine(folder, "x.cmd")) == null, "scripts are refused");
 
@@ -239,8 +247,17 @@ static async Task<int> Checks()
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
-    Check((await Programs.SignInProblem(Service.Get("codex"), me, default)).Contains("is not used") && !(await Programs.SignInProblem(Service.Get("antigravity"), me, default)).Contains("is not used"), "only where keys are taken out does the message say that they are not used");
+    Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == Programs.NotSignedIn(each)), "signed out is told apart from every other problem, so the settings can show how to sign in");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+    if (OperatingSystem.IsWindows())
+    {
+        // The command is pasted into PowerShell, so that has to understand it. This program answers "login --status" as Antigravity would.
+        string strange = Directory.CreateDirectory(Path.Combine(folder, "O'Brien $x (1)")).FullName;
+        File.WriteAllText(Path.Combine(strange, "say.cmd"), "@echo said %*");
+        using var shell = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", Programs.SignInCommand(Service.Get("claude-key"), Path.Combine(strange, "say.cmd"))]) { RedirectStandardOutput = true });
+        string said = shell.StandardOutput.ReadToEnd().Trim();
+        Check(said == "said auth login --console", "the command to sign in works in PowerShell, whatever the folder is called: " + said);
+    }
     Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
     Check(Service.All.Where(each => each.Program != null && each.Id != "claude-key").All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
@@ -254,12 +271,14 @@ static async Task<int> Checks()
     clock.Restart();
     Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
-    Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Process.GetProcessesByName("FakeClaude").Length <= 1, "reading them asks nothing and leaves no process running");
+    Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Running() <= 1, "reading them asks nothing and leaves no process running");
 
     // The web services, played by a small server of our own.
     const string Key = "sk-secret-0123456789";
     using var server = new HttpListener();
-    string address = "http://localhost:47831/v1";
+    int port;
+    using (var any = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0)) { any.Start(); port = ((IPEndPoint)any.LocalEndpoint).Port; }
+    string address = $"http://localhost:{port}/v1";
     server.Prefixes.Add(address + "/");
     server.Start();
     async Task<(AiReply reply, JsonObject[] sent, string auth)> Web(string effort, string key, double seconds, params (int code, string body)[] answers)
@@ -304,8 +323,22 @@ static async Task<int> Checks()
     var asked = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));
     asked.Response.Close(Encoding.UTF8.GetBytes("""{"data":[{"id":"qwen3:8b"},{"id":5},{"id":"mistral"}]}"""), false);
     Check(asked.Request.Url.AbsolutePath == "/v1/models" && (await listing).SequenceEqual(["mistral", "qwen3:8b"]), "the models of a local server are listed");
+    // What is on this computer: only what "has" says is installed, and our server as the local one.
+    async Task<Found> Look(string has, string models = null, bool onlyLocal = false, params string[] first)
+    {
+        var looking = Service.OnThisComputer(onlyLocal, name => has.Split(' ').Contains(name) ? name : null, [.. first, address]);
+        if (models != null) (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
+        return await looking;
+    }
+    const string One = """{"data":[{"id":"nomic-embed-text"},{"id":"gpt-oss:120b-cloud"},{"id":"glm-4.6:cloud"},{"id":"qwen3:8b"}]}""", Two = """{"data":[{"id":"qwen3:8b"},{"id":"mistral"}]}""", None = """{"data":[]}""";
+    Check((await Look("agy codex claude")).Service.Id == "claude" && await Look("agy codex") is { Service.Id: "codex", Model: "gpt-6.2-sol" }, "the best tested program on this computer comes first");
+    Check(await Look("agy", One) == new Found(Service.Get("local"), address, "qwen3:8b") && await Look("", Two, false, "http://127.0.0.1:47833/v1") == new Found(Service.Get("local"), address, ""), "a local model is found at the second address too, and only chosen if there is just one");
+    Check((await Look("agy", None)).Service.Id == "antigravity" && await Look("", None) == null, "Antigravity comes last, and without anything there is nothing");
+    Check(await Look("", """{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
+    Check(await Look("claude agy", None, onlyLocal: true) == null, "whoever chose a local model gets nothing else");
     server.Stop();
     Check((await WebAi.Models(address, "")).Count == 0, "no server, no models");
+    Check(Service.All.All(each => Uri.TryCreate(each.Page, UriKind.Absolute, out var page) && page.Scheme == "https"), "every service has a page to get it from");
     Check((await Web("low", Key, 20)).reply.Error.StartsWith("Could not reach Testco"), "a service that is not there is reported");
     Check(Service.All.All(each => each.Models.Length == 0 || each.Models.Any(model => model.id == each.DefaultModel)) && Service.All.Select(each => each.Id).Distinct().Count() == Service.All.Length, "every default model is in its list");
 

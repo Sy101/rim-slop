@@ -60,6 +60,7 @@ Rules, checked by the game:
 - Everybody you spawn needs something to do: give groups a lord (LordMaker.MakeNewLord). Everybody hostile or visiting must leave or be dealt with in the end.
 - Nobody plays during the rehearsal: nobody is rescued, captured or drafted, and a hurt stranger crawls off the map within hours. If you use Ask, let it come early or whatever the player did, because an event whose question never comes is refused.
 - Always tell the player what is going on with letters: plain words, 1 to 4 short sentences, no markup, in the voice of WHO TELLS THE STORY but never with "I". Say what they see, not how it works.
+- Write all text for the player, options included, in the language that YOUR TURN names, whatever language the idea and WHO TELLS THE STORY are in. Code, defNames and Memory keys stay English. Names of people stay as they are.
 
 Answer in one of two ways:
 1. look_up: leave code empty. You get what the game really offers. Ask for a type to see its members, for example "PawnGenerator", or for names, for example "ThingDef: mortar" or "PawnKindDef: pirate". Look up everything you are not certain of, all at once: this is version 1.7, and much changed since the versions you know best.

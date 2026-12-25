@@ -1,6 +1,11 @@
+using System;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace RimSlop;
+
+// An AI on the player's computer. Model: empty if the player has to choose one.
+public sealed record Found(Service Service, string Address, string Model);
 
 // Where the AI comes from. Either Program is set (it runs on the player's own sign-in there) or Url (empty when the player fills it in).
 public sealed record Service(string Id, string Name, string Uses, string Program, string Url, string DefaultModel, (string id, string label)[] Models)
@@ -9,6 +14,7 @@ public sealed record Service(string Id, string Name, string Uses, string Program
     public bool Local => Url == "";
     public bool OnPlan => Program != null && Id != "claude-key";
     public const string LocalAddress = "http://localhost:11434/v1"; // Ollama's own.
+    public const string LmStudioAddress = "http://localhost:1234/v1", LmStudioPage = "https://lmstudio.ai/download";
 
     // What Claude Code calls them. The short names always mean the newest one.
     private static readonly (string id, string label)[] ClaudeModels =
@@ -45,6 +51,37 @@ public sealed record Service(string Id, string Name, string Uses, string Program
             ("~deepseek/deepseek-flash-latest", "Newest DeepSeek Flash"), ("~x-ai/grok-latest", "Newest Grok"), ("qwen/qwen4-max", "Qwen 4 Max"), ("mistralai/mistral-large-4-0", "Mistral Large 4"),
         ]),
     ];
+
+    // Where the player gets what this service needs: the program, or an API key. Checked on 25 December 2026.
+    public string Page => Id switch
+    {
+        "claude" or "claude-key" => "https://code.claude.com/docs/en/terminal-guide", // Written for people who never used a terminal.
+        "codex" => "https://learn.chatgpt.com/docs/codex/cli",
+        "antigravity" => "https://antigravity.google/docs/getting-started/?tab=cli",
+        "local" => "https://ollama.com/download",
+        "openai" => "https://platform.openai.com/api-keys",
+        "gemini" => "https://aistudio.google.com/api-keys",
+        "qwen" => "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
+        "mistral" => "https://console.mistral.ai/api-keys",
+        "deepseek" => "https://platform.deepseek.com/api_keys",
+        "openrouter" => "https://openrouter.ai/settings/keys",
+        _ => null,
+    };
+
+    // What the player already has on this computer, the best tested first, or null. The Google AI plan comes last, because a ban is likeliest there.
+    public static async Task<Found> OnThisComputer(bool onlyLocal, Func<string, string> find, params string[] addresses)
+    {
+        bool Has(string id) => !onlyLocal && find(Get(id).Program) != null;
+        foreach (string id in (string[])["claude", "codex"])
+            if (Has(id)) return new Found(Get(id), "", Get(id).DefaultModel);
+        foreach (var (address, asked) in addresses.Select(address => (address, WebAi.Models(address, ""))).ToList())
+        {
+            // Embedding models can't write, and Ollama also lists models that run on its own servers: those are only for whoever picks them.
+            var models = (await asked).Where(name => !name.Contains("embed", StringComparison.OrdinalIgnoreCase) && !name.EndsWith("cloud", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (models.Count > 0) return new Found(Get("local"), address, models.Count == 1 ? models[0] : "");
+        }
+        return Has("antigravity") ? new Found(Get("antigravity"), "", Get("antigravity").DefaultModel) : null;
+    }
 
     public static Service Get(string id) => All.FirstOrDefault(each => each.Id == id) ?? All[0];
 }

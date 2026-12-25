@@ -114,9 +114,10 @@ public class CustomEventsMod : Mod
             list.GapLine();
             RimSlopMod.Hint(list, "Each one takes several requests, and is only written while less than half of the request limit is used. The second copy of the game needs memory and may slow your game for a few minutes. Your game stops for a moment before each test, as when it saves.\n"
                 + "Just before the event, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again.");
-            main.Job(list, settings, "Write custom events", own.customModel, own.Writing.model, value => own.customModel = value, own.customEffort, value => own.customEffort = value, null,
+            // Whoever picks a model here has chosen its service too, so the first setup may not change it any more.
+            main.Job(list, settings, "Write custom events", own.customModel, own.Writing.model, value => (own.customModel, settings.serviceChosen) = (value, true), own.customEffort, value => own.customEffort = value, null,
                 "Writing code is harder than planning, so a stronger model gets there with fewer tries. Next to it is its reasoning level.");
-            main.Job(list, settings, "Fix custom events", own.repairModel, own.Repairing.model, value => own.repairModel = value, own.repairEffort, value => own.repairEffort = value, "Same as writing",
+            main.Job(list, settings, "Fix custom events", own.repairModel, own.Repairing.model, value => (own.repairModel, settings.serviceChosen) = (value, true), own.repairEffort, value => own.repairEffort = value, "Same as writing",
                 "A custom event that has mistakes or fails its test goes back up to six times. This model then corrects the code.");
         }
         height = list.CurHeight;
