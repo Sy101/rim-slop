@@ -19,7 +19,7 @@ public static class Briefing
         Colonies(text, map);
         Part(text, "THREATS", Late(() => Threats(master, map)), 1800);
         People(text);
-        Part(text, "DEFENCES", Defences.Report(map), 1800);
+        Part(text, "DEFENCES", Late(() => Defences.Report(map)), 1800);
         Part(text, "FIGHTS (newest first, with a verdict on how it went for the colony)", Late(master.Fights.Report), 2400);
         Part(text, "FACTIONS (goodwill from -100 to 100, and what they could come for now)", Late(() => Factions(map)), Math.Max(2000, 100 * settings.factionsListed), count: settings.factionsListed);
         Part(text, "SETTLEMENTS NEARBY (owner, distance from the colony in tiles)", Late(() => Colony.Nearest(map, Colony.Settlements)).Select(near => $"{Spot(near)}, {Text.Clean(near.place.Faction.Name, 40)}"),

@@ -28,6 +28,8 @@ public partial class SelfTest
         }
         // Enemies who are there but do nothing by themselves, so that only the test decides what happens.
         void Freeze() { foreach (var pawn in Find.Maps.SelectMany(map => map.mapPawns.AllPawnsSpawned).Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.stances.stunner.StunFor(100_000, null); }
+        // Where real raids walk in. Just any cell can be in the fog, where the game sees no danger.
+        IntVec3 Edge(Map map = null) => RCellFinder.TryFindRandomPawnEntryCell(out var cell, map ?? Map, 0) ? cell : CellFinder.RandomEdgeCell(map ?? Map);
         var center = Map.mapPawns.FreeColonistsSpawned.First().Position;
         List<Pawn> Attack(Faction faction, string kind, int count, IntVec3 spot, Map map = null)
         {
@@ -96,7 +98,7 @@ public partial class SelfTest
         bool came = IncidentDefOf.RaidEnemy.Worker.TryExecute(parms);
         Freeze();
         foreach (int _ in Ticks(251)) yield return 0;
-        int raiders = Map.mapPawns.SpawnedPawnsInFaction(enemy).Count(pawn => pawn.RaceProps.Humanlike);
+        int raiders = Map.mapPawns.SpawnedPawnsInFaction(enemy).Count; // With their animals.
         var fight = all.FirstOrDefault();
         string going = Master.Fights.Report().FirstOrDefault() ?? "";
         Check(came && all.Count == 1 && fight.foes.Count == raiders && going.StartsWith("GOING ON NOW at home") && going.Contains($"{raiders} of {Text.Clean(enemy.Name, 40)}") && going.Contains("immediate attack, edge walk in") && fight.points > 0, $"a fight that is going on is in the report: {going}");
@@ -115,7 +117,7 @@ public partial class SelfTest
         guards = guards.Select(old => Map.mapPawns.FreeColonistsSpawned.Find(pawn => pawn.thingIDNumber == old.thingIDNumber)).ToList();
         center = guards[0].Position;
         Freeze();
-        var left = Map.mapPawns.SpawnedPawnsInFaction(enemy).ToList();
+        var left = Map.mapPawns.SpawnedPawnsInFaction(enemy).OrderByDescending(pawn => pawn.RaceProps.Humanlike).ToList(); // The first is captured later, so no animal.
         HealthUtility.DamageLegsUntilIncapableOfMoving(left[0], allowBleedingWounds: false);
         foreach (var pawn in left.Skip(1)) Slay(pawn);
         int logged = Master.Log.Count;
@@ -133,7 +135,7 @@ public partial class SelfTest
         left[0].Destroy();
 
         // 2. Another fight soon after, with losses of our own, a second wave by others, and at the same time one on another map.
-        var first = Attack(enemy, "Mercenary_Gunner", 3, CellFinder.RandomEdgeCell(Map));
+        var first = Attack(enemy, "Mercenary_Gunner", 3, Edge());
         foreach (int _ in Ticks(251)) yield return 0;
         TileFinder.TryFindNewSiteTile(out var tile);
         var camp = (MapParent)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.Camp);
@@ -141,9 +143,9 @@ public partial class SelfTest
         Find.WorldObjects.Add(camp);
         var field = GetOrGenerateMapUtility.GetOrGenerateMap(tile, new IntVec3(75, 1, 75), WorldObjectDefOf.Camp);
         foreach (var pawn in field.mapPawns.AllPawnsSpawned.ToList()) pawn.Destroy(); // A random place may have dangers of its own.
-        var traveller = New(PawnKindDefOf.Colonist, Faction.OfPlayer, field.Center, field);
-        var bandits = Attack(enemy, "Drifter", 2, field.Center, field);
-        var machines = Attack(Faction.OfMechanoids, "Mech_Scyther", 2, CellFinder.RandomEdgeCell(Map));
+        var traveller = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Edge(field), field);
+        var bandits = Attack(enemy, "Drifter", 2, Edge(field), field);
+        var machines = Attack(Faction.OfMechanoids, "Mech_Scyther", 2, Edge());
         turrets = Map.listerBuildings.allBuildingsColonist.Where(building => building.def.defName == "Turret_MiniTurret").ToList();
         turrets[0].TakeDamage(new DamageInfo(DamageDefOf.Blunt, 9999));
         turrets[1].Destroy(DestroyMode.Deconstruct);
@@ -164,7 +166,7 @@ public partial class SelfTest
         if (!camp.Destroyed) camp.Destroy();
 
         // 3. One that ends with the enemies running away.
-        var cowards = Attack(enemy, "Drifter", 4, CellFinder.RandomEdgeCell(Map));
+        var cowards = Attack(enemy, "Drifter", 4, Edge());
         foreach (int _ in Ticks(251)) yield return 0;
         Slay(cowards[0]);
         foreach (var pawn in cowards.Skip(1)) pawn.mindState.mentalStateHandler.TryStartMentalState(MentalStateDefOf.PanicFlee, forced: true, forceWake: true);
@@ -176,7 +178,7 @@ public partial class SelfTest
 
         // 4. A mad squirrel is nothing, prisoners who break out are.
         int fights = all.Count;
-        var squirrel = New(DefDatabase<PawnKindDef>.GetNamed("Squirrel"), null, CellFinder.RandomEdgeCell(Map));
+        var squirrel = New(DefDatabase<PawnKindDef>.GetNamed("Squirrel"), null, Edge());
         squirrel.mindState.mentalStateHandler.TryStartMentalState(MentalStateDefOf.Manhunter, forced: true);
         Freeze();
         foreach (int _ in Ticks(251)) yield return 0;
@@ -185,7 +187,7 @@ public partial class SelfTest
         Slay(squirrel);
         foreach (int _ in Ticks(1300)) yield return 0;
         Check(all.Count == fights, "and leaves nothing behind");
-        var prisoner = New(PawnKindDefOf.Pirate, enemy, CellFinder.RandomEdgeCell(Map));
+        var prisoner = New(PawnKindDefOf.Pirate, enemy, Edge());
         prisoner.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner);
         LordMaker.MakeNewLord(enemy, new LordJob_PrisonBreak(prisoner.Position, prisoner.Position, -1), Map, [prisoner]);
         prisoner.stances.stunner.StunFor(100_000, null);
@@ -205,7 +207,7 @@ public partial class SelfTest
         var worst = all.Find(one => one.Verdict != Verdict.Easy);
         for (int i = 0; i < 50; i++) all.Insert(0, new Fight { over = true, attackers = "2 of Nobody", fates = "2 killed", place = "at home", start = i, lastDanger = i, had = 5, least = 5, wealth = 100, worth = i < 2 ? 50 : 0 });
         int total = all.Count;
-        var last = Attack(enemy, "Drifter", 1, CellFinder.RandomEdgeCell(Map));
+        var last = Attack(enemy, "Drifter", 1, Edge());
         foreach (int _ in Ticks(251)) yield return 0;
         Slay(last[0]);
         foreach (int _ in Ticks(1300)) yield return 0;

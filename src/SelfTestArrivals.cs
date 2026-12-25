@@ -92,7 +92,7 @@ public partial class SelfTest
         // The ones that were chosen really come.
         foreach (var raiders in (Faction[])[north, knives, north])
         {
-            var came = Come(Event("RaidEnemy", raiders, ""","title":"Old quarrel","text":"They are back." """));
+            var came = Come(Event("RaidEnemy", raiders, ""","arrival":"EdgeWalkIn","title":"Old quarrel","text":"They are back." """));
             Check(came.SequenceEqual([raiders]) && LastEvent() == $"[RaidEnemy by {raiders.Name}, started by you]", $"a raid by {raiders.Name} is theirs: {Names(came)}, {LastEvent()}");
         }
         foreach (string visit in (string[])["TraderCaravanArrival", "VisitorGroup", "TravelerGroup"])

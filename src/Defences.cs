@@ -12,13 +12,14 @@ public static class Defences
     private const int LineLength = 260;
 
     // Why this person can't fight now, or null if they can.
-    public static string WhyNot(Pawn pawn) =>
+    // Somebody of another mod who can't be read counts as able, so that they don't cost the AI the whole report.
+    public static string WhyNot(Pawn pawn) => Briefing.Safely("who can fight", () =>
         pawn.Downed ? "downed"
         : pawn.DevelopmentalStage.Juvenile() ? "a child"
         : pawn.WorkTagIsDisabled(WorkTags.Violent) ? "incapable of violence"
         : pawn.InMentalState ? "in a breakdown"
         : !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Moving) || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation) || pawn.health.summaryHealth.SummaryHealthPercent < 0.4f ? "too hurt or ill"
-        : null;
+        : null);
 
     // "3 assault rifles, 2 clubs, 1 unarmed", the most frequent first.
     public static string Grouped(IEnumerable<string> labels, int most = 6, bool things = true)

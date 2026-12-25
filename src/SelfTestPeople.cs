@@ -124,6 +124,7 @@ public partial class SelfTest
 
         // Modded people may lack anything.
         var bare = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 50);
+        bare.health.AddHediff(HediffMaker.MakeHediff(DefDatabase<HediffDef>.GetNamed("AlcoholAddiction"), bare)); // Without needs, the game can't even tell what they are able to do.
         var (story, skills, needs, genes) = (bare.story, bare.skills, bare.needs, bare.genes);
         (bare.story, bare.skills, bare.needs, bare.genes) = (null, null, null, null);
         (string bareLine, string bareFile) = (LineOf(bare), Look(Colony.Tag(bare)));
