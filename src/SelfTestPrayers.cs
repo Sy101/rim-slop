@@ -12,7 +12,7 @@ using Verse.AI.Group;
 
 namespace RimSlop;
 
-// Turning to the storyteller: a prayer, an offering, a ritual, and writing to it directly.
+// Turning to the storyteller: a prayer, a ritual, and writing to it directly.
 // RIMSLOP_PRAYERS=fake runs only this part. RIMSLOP_PRAYERS=live does so with the real Claude Code, for real answers.
 public partial class SelfTest
 {
@@ -67,7 +67,7 @@ public partial class SelfTest
         void NextDay() { foreach (var plea in prayers.All) plea.tick -= GenDate.TicksPerDay; }
 
         WakeAll();
-        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState);
+        var one = Map.mapPawns.FreeColonistsSpawned.First(pawn => !pawn.Downed && !pawn.InMentalState && pawn.Ideo == Faction.OfPlayer.ideos?.PrimaryIdeo);
         foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);
 
         // A prayer.
@@ -76,9 +76,25 @@ public partial class SelfTest
         Find.Selector.Select(one);
         Find.CameraDriver.JumpToCurrentMapLoc(one.Position);
         Find.CameraDriver.SetRootSize(14);
-        Check(one.GetGizmos().OfType<Command_Action>().Any(button => button.defaultLabel == "Pray" && !button.Disabled), "a selected colonist can pray");
+        bool Prays() => one.GetGizmos().OfType<Command_Action>().Any(button => button.defaultLabel == "Pray" && !button.Disabled);
+        if (ModsConfig.IdeologyActive)
+        {
+            foreach (var role in one.Ideo.RolesListForReading.Where(role => role.IsAssigned(one)).ToList()) role.Unassign(one, false);
+            Check(!Prays(), "somebody without a role can't pray");
+            Set.everyonePrays = true;
+            Check(Prays(), "unless the player lets everyone");
+            Set.everyonePrays = false;
+            foreach (var (def, name) in new[] { (PreceptDefOf.IdeoRole_Moralist, "a moral guide"), (PreceptDefOf.IdeoRole_Leader, "the leader") })
+            {
+                var role = one.Ideo.RolesListForReading.First(role => role.def == def);
+                role.Assign(one, false);
+                Check(Prays(), name + " can pray");
+                if (def != PreceptDefOf.IdeoRole_Leader) role.Unassign(one, false);
+            }
+        }
+        else Check(Prays(), "without Ideology, everyone can pray");
         foreach (int _ in Shot("prayer-button")) yield return 0;
-        var window = new Dialog_Plea(Way.Prayer, one, null) { words = "Please, we are hungry and afraid. Send us food, and let no one come for us this week." };
+        var window = new Dialog_Plea(one) { words = "Please, we are hungry and afraid. Send us food, and let no one come for us this week." };
         Find.WindowStack.Add(window);
         foreach (int _ in Shot("prayer-prayer-window")) yield return 0;
         window.Send();
@@ -91,33 +107,19 @@ public partial class SelfTest
         Check(prayers.WhyNot()?.Contains("once a day") == true, "only one prayer a day");
         NextDay();
 
-        // An offering.
+        // A deal, named by the storyteller.
         Tell("RimSlop_Martha");
         WakeAll();
-        if (!CellFinder.TryFindRandomCellNear(one.Position, Map, 12, cell => GenAdj.CellsOccupiedBy(cell, Rot4.North, new IntVec2(4, 4)).All(each => each.InBounds(Map) && each.Standable(Map) && each.GetEdifice(Map) == null), out var place)) place = one.Position;
-        var shrine = GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("RimSlop_Shrine"), ThingDefOf.BlocksGranite), place, Map, WipeMode.Vanish);
-        shrine.SetFaction(Faction.OfPlayer);
         var silver = ThingMaker.MakeThing(ThingDefOf.Silver);
         silver.stackCount = 400;
         GenPlace.TryPlaceThing(silver, one.Position, Map, ThingPlaceMode.Near);
         silver.SetForbidden(false, false);
-        int had = Colony.Stock(Map, ThingDefOf.Silver).Sum(thing => thing.stackCount);
-        Find.Selector.ClearSelection();
-        Find.Selector.Select(shrine);
-        Find.CameraDriver.JumpToCurrentMapLoc(shrine.Position);
-        foreach (int _ in Shot("prayer-shrine")) yield return 0;
-        window = new Dialog_Plea(Way.Offering, one, shrine) { tone = 1, gift = ThingDefOf.Silver, amount = 300, words = "Three hundred silver for you. In return, send us a healer, or medicine at least." };
+        window = new Dialog_Plea(one) { tone = 1, words = "We have a little silver. What would medicine cost us?" };
         Find.WindowStack.Add(window);
-        foreach (int _ in Shot("prayer-offering-window")) yield return 0;
         window.Send();
-        for (int i = 0; i < 100 && one.CurJobDef?.defName == "RimSlop_Pray" && one.pather.Moving; i++) foreach (int _ in Ticks(30)) yield return 0;
-        foreach (int _ in Ticks(200)) yield return 0;
-        one.Drawer.tweener = new PawnTweener(one);
-        foreach (int _ in Shot("prayer-offering")) yield return 0;
-        foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
-        Check(prayers.Waiting.Count == 1 && Colony.Stock(Map, ThingDefOf.Silver).Sum(thing => thing.stackCount) == had - 300, "the offering is taken once they are done");
-        Fake("""{"text":"Keep half of it, dear. I will see who is on the road.","choices":[{"label":"Give a little more","if_not":"","steps":[{"do":"take_items","name":"silver","amount":20},{"do":"items","name":"herbal medicine","amount":4}]},{"label":"Thank her and leave it","if_not":"","steps":[]}]}""");
-        foreach (int _ in Answered("offering")) yield return 0;
+        foreach (int _ in Ticks(GenDate.TicksPerHour + 300)) yield return 0;
+        Fake("""{"text":"Something for something, dear.","choices":[{"label":"Pay her","if_not":"","steps":[{"do":"take_items","name":"silver","amount":20},{"do":"items","name":"herbal medicine","amount":4}]},{"label":"Thank her and leave it","if_not":"","steps":[]}]}""");
+        foreach (int _ in Answered("deal")) yield return 0;
         NextDay();
 
         // A ritual, from the player's own ideoligion.

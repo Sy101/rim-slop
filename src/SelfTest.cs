@@ -693,6 +693,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!Rescue() && Map.mapPawns.FreeColonistsSpawned.Any(pawn => pawn.kindDef.defName == "StrangerInBlack" && !pawn.Downed), "and he arrives");
 
         foreach (int _ in RhythmAndBackup()) yield return 0;
+        foreach (int _ in PrayersTest()) yield return 0;
     }
 
     // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.

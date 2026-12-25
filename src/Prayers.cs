@@ -12,7 +12,7 @@ using Verse.AI;
 namespace RimSlop;
 
 // How somebody turned to the storyteller. All but Direct happen inside the story.
-public enum Way { Prayer, Offering, Ritual, Direct }
+public enum Way { Prayer, Ritual, Direct }
 
 // Words to the storyteller, and what it answered.
 public class Plea : IExposable
@@ -22,7 +22,7 @@ public class Plea : IExposable
     public string who = ""; // Name and #number, or empty when nobody in particular spoke.
     public string tone = "";
     public string words = "";
-    public string with = ""; // What was given, or how the ritual went.
+    public string with = ""; // Their role in the colony, or how the ritual went.
     public string answer = "";
     public bool waiting = true;
 
@@ -52,8 +52,6 @@ public class Prayers : IExposable
     private List<Plea> all = []; // Newest last.
     private Plea coming; // Its colonist is still on the way or on their knees.
     private int comingFrom;
-    private ThingDef gift;
-    private int giftAmount;
 
     public IReadOnlyList<Plea> All => all;
     public List<Plea> Waiting => all.Where(plea => plea.waiting).ToList();
@@ -83,29 +81,17 @@ public class Prayers : IExposable
 
     // ---- A colonist does it ----
 
-    public void Send(Pawn pawn, Thing shrine, Plea plea, ThingDef gift = null, int amount = 0)
+    public void Send(Pawn pawn, Plea plea)
     {
-        (coming, comingFrom, this.gift, giftAmount) = (plea, pawn.thingIDNumber, gift, amount);
-        pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(DefDatabase<JobDef>.GetNamed("RimSlop_Pray"), shrine != null ? shrine : pawn.Position));
+        (coming, comingFrom) = (plea, pawn.thingIDNumber);
+        pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(DefDatabase<JobDef>.GetNamed("RimSlop_Pray"), pawn.Position));
     }
 
-    // They are done. The offering is taken only now, so nothing is lost if they were called away.
     public void Finish(Pawn pawn)
     {
-        if (coming == null || comingFrom != pawn.thingIDNumber || GameMaster.Current is not { Active: true } master) return;
+        if (coming == null || comingFrom != pawn.thingIDNumber || GameMaster.Current is not { Active: true }) return;
         var plea = coming;
         coming = null;
-        if (plea.way == Way.Offering)
-        {
-            var price = new JsonObject { ["steps"] = new JsonArray(new JsonObject { ["do"] = "take_items", ["name"] = gift.defName, ["amount"] = giftAmount }) };
-            if (!Steps.Pay(price, new Scene(master, pawn.Map, new Planned { title = "Offering" })))
-            {
-                Messages.Message($"There is not enough {gift.label} left for the offering.", pawn, MessageTypeDefOf.RejectInput, historical: false);
-                return;
-            }
-            float worth = gift.BaseMarketValue * giftAmount;
-            plea.with = $"{giftAmount} {gift.label}, worth {worth:0} silver, {worth / Math.Max(1, pawn.Map.wealthWatcher.WealthTotal):P1} of all the colony owns";
-        }
         Say(plea);
     }
 
@@ -121,8 +107,7 @@ public class Prayers : IExposable
             {
                 Way.Direct => "The player writes to you",
                 Way.Ritual => $"The colony held a ritual ({plea.with}). Then somebody spoke for all of them and {plea.tone}",
-                Way.Offering => $"{plea.who} laid down an offering ({plea.with}) and {plea.tone}",
-                _ => $"{plea.who} prays to you and {plea.tone}",
+                _ => $"{plea.who}{(plea.with == "" ? "" : $", {plea.with},")} prays to you and {plea.tone}",
             });
             text.Append(plea.words == "" ? ", without words.\n" : $": «{plea.words}»\n");
         }
@@ -164,23 +149,23 @@ public class Prayers : IExposable
         Scribe_Collections.Look(ref all, "all", LookMode.Deep);
         Scribe_Deep.Look(ref coming, "coming");
         Scribe_Values.Look(ref comingFrom, "comingFrom");
-        Scribe_Defs.Look(ref gift, "gift");
-        Scribe_Values.Look(ref giftAmount, "giftAmount");
         if (Scribe.mode == LoadSaveMode.PostLoadInit) all = all?.Where(plea => plea != null).ToList() ?? [];
     }
 
     // ---- Where it starts ----
 
-    public static Command Button(Way way, Pawn pawn, Thing shrine) => new Command_Action
-    {
-        defaultLabel = way == Way.Offering ? "Make an offering" : "Pray",
-        defaultDesc = way == Way.Offering ? $"Give something to {Name}, and say what you hope for in return." : $"Let {pawn.LabelShort} pray to {Name}, who decides what happens to all of you.",
-        icon = Find.Storyteller.def.portraitTinyTex,
-        action = () => Find.WindowStack.Add(new Dialog_Plea(way, pawn, shrine)),
-    };
+    // With Ideology only a leader or a moral guide, unless the player lets everyone. Without it nobody has such a role.
+    public static bool MayPray(Pawn pawn) => !ModsConfig.IdeologyActive || Settings.Current.everyonePrays || pawn.Ideo?.GetRole(pawn)?.def is { } role && (role.leaderRole || role == PreceptDefOf.IdeoRole_Moralist);
 
-    public static Command Checked(Command button)
+    private static Command Button(Pawn pawn)
     {
+        var button = new Command_Action
+        {
+            defaultLabel = "Pray",
+            defaultDesc = $"Let {pawn.LabelShort} pray to {Name}, who decides what happens to all of you.",
+            icon = Find.Storyteller.def.portraitTinyTex,
+            action = () => Find.WindowStack.Add(new Dialog_Plea(pawn)),
+        };
         if (GameMaster.Current.Prayers.WhyNot() is { } why) button.Disable(why);
         return button;
     }
@@ -191,8 +176,8 @@ public class Prayers : IExposable
         private static IEnumerable<Gizmo> Postfix(IEnumerable<Gizmo> all, Pawn __instance)
         {
             foreach (var each in all) yield return each;
-            if (GameMaster.Current is { Active: true } && __instance is { IsFreeColonist: true, Drafted: false, Downed: false, InMentalState: false, Spawned: true } && Find.Selector.SingleSelectedThing == __instance)
-                yield return Checked(Button(Way.Prayer, __instance, null));
+            if (GameMaster.Current is { Active: true } && __instance is { IsFreeColonist: true, Drafted: false, Downed: false, InMentalState: false, Spawned: true } && Find.Selector.SingleSelectedThing == __instance && MayPray(__instance))
+                yield return Button(__instance);
         }
     }
 
@@ -218,39 +203,16 @@ public class Prayers : IExposable
     }
 }
 
-public class CompShrine : ThingComp
+public class JobDriver_Pray : JobDriver
 {
-    public override IEnumerable<Gizmo> CompGetGizmosExtra()
-    {
-        if (GameMaster.Current is not { Active: true }) yield break;
-        var pawn = parent.Map.mapPawns.FreeColonistsSpawned.Where(pawn => pawn is { Downed: false, Drafted: false, InMentalState: false } && pawn.CanReserveAndReach(parent, PathEndMode.InteractionCell, Danger.Some))
-            .OrderBy(pawn => pawn.Position.DistanceToSquared(parent.Position)).FirstOrDefault();
-        var button = Prayers.Checked(Prayers.Button(Way.Offering, pawn, parent));
-        if (pawn == null) button.Disable("Nobody can get there.");
-        yield return button;
-    }
-}
-
-public class JobDriver_Appeal : JobDriver
-{
-    private const int Duration = GenDate.TicksPerHour;
-
-    public override bool TryMakePreToilReservations(bool errorOnFailed) => !TargetA.HasThing || pawn.Reserve(TargetA, job, errorOnFailed: errorOnFailed);
+    public override bool TryMakePreToilReservations(bool errorOnFailed) => true;
 
     protected override IEnumerable<Toil> MakeNewToils()
     {
-        bool shrine = TargetA.HasThing;
-        if (shrine) this.FailOnDespawnedNullOrForbidden(TargetIndex.A);
-        yield return Toils_Goto.Goto(TargetIndex.A, shrine ? PathEndMode.InteractionCell : PathEndMode.OnCell);
-        var pray = Toils_General.Wait(Duration, shrine ? TargetIndex.A : TargetIndex.None);
+        yield return Toils_Goto.Goto(TargetIndex.A, PathEndMode.OnCell);
+        var pray = Toils_General.Wait(GenDate.TicksPerHour);
         pray.socialMode = RandomSocialMode.Off;
-        pray.AddPreTickAction(() =>
-        {
-            if (pawn.IsHashIntervalTick(100)) FleckMaker.ThrowMetaIcon(pawn.Position, pawn.Map, FleckDefOf.Meditating);
-            if (!shrine || !pawn.IsHashIntervalTick(20)) return;
-            FleckMaker.ThrowFireGlow(TargetThingA.TrueCenter(), pawn.Map, 0.7f);
-            FleckMaker.ThrowSmoke(TargetThingA.TrueCenter(), pawn.Map, 1);
-        });
+        pray.AddPreTickAction(() => { if (pawn.IsHashIntervalTick(100)) FleckMaker.ThrowMetaIcon(pawn.Position, pawn.Map, FleckDefOf.Meditating); });
         yield return pray;
         yield return Toils_General.Do(() => GameMaster.Current?.Prayers.Finish(pawn));
     }
@@ -265,7 +227,7 @@ public class Letter_Listening : LetterWithTimeout
     protected override string GetMouseoverText() => what;
     public override void OpenLetter()
     {
-        if (!ArchivedOnly) Find.WindowStack.Add(new Dialog_Plea(Way.Ritual, null, null, this));
+        if (!ArchivedOnly) Find.WindowStack.Add(new Dialog_Plea(null, this));
     }
 
     public override void ExposeData()
@@ -322,29 +284,18 @@ public class Dialog_Answer(DiaNode node, string heading, StorytellerDef teller) 
 public class Dialog_Plea : Window
 {
     private readonly GameMaster master = GameMaster.Current;
-    private readonly Way way;
-    private readonly Pawn pawn;
-    private readonly Thing shrine;
+    private readonly Pawn pawn; // Who prays. Null after a ritual.
     private readonly Letter_Listening listening;
-    private readonly List<(ThingDef def, int count)> stock = [];
     internal int tone;
     internal string words = "";
-    internal ThingDef gift;
-    internal float amount;
 
-    public override Vector2 InitialSize => new(740, way == Way.Offering ? 470 : 410);
+    public override Vector2 InitialSize => new(740, 410);
 
-    public Dialog_Plea(Way way, Pawn pawn, Thing shrine, Letter_Listening listening = null)
+    public Dialog_Plea(Pawn pawn, Letter_Listening listening = null)
     {
-        (this.way, this.pawn, this.shrine, this.listening) = (way, pawn, shrine, listening);
+        (this.pawn, this.listening) = (pawn, listening);
         (forcePause, absorbInputAroundWindow, closeOnClickedOutside, closeOnAccept) = (true, true, false, false);
-        if (way != Way.Offering) return;
-        stock = shrine.Map.listerThings.AllThings.Where(thing => thing.Spawned && Steps.IsItem(thing.def) && !thing.IsForbidden(Faction.OfPlayer) && !thing.Position.Fogged(shrine.Map))
-            .GroupBy(thing => thing.def).Select(group => (def: group.Key, count: group.Sum(thing => thing.stackCount))).OrderByDescending(entry => entry.def == ThingDefOf.Silver).ThenBy(entry => entry.def.label).ToList();
-        if (stock.Count > 0) Choose(stock[0]);
     }
-
-    private void Choose((ThingDef def, int count) entry) => (gift, amount) = (entry.def, Math.Max(1, entry.count / 4));
 
     // The portrait of who listens, on the left. Returns where the rest of the window begins.
     public static float DrawTeller(Rect inRect, StorytellerDef teller)
@@ -360,25 +311,14 @@ public class Dialog_Plea : Window
     {
         float left = DrawTeller(inRect, Find.Storyteller.def), width = inRect.width - left, y = 44;
         Verse.Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(left, 0, width, 34), way == Way.Offering ? $"An offering to {Prayers.Name}" : way == Way.Ritual ? $"{Prayers.Name} listens" : $"{pawn.LabelShortCap} prays to {Prayers.Name}");
+        Widgets.Label(new Rect(left, 0, width, 34), pawn == null ? $"{Prayers.Name} listens" : $"{pawn.LabelShortCap} prays to {Prayers.Name}");
         Verse.Text.Font = GameFont.Small;
 
-        if (way == Way.Ritual)
+        if (pawn == null)
         {
             float tall = Verse.Text.CalcHeight(listening.what, width);
             Widgets.Label(new Rect(left, y, width, tall), listening.what);
             y += tall + 8;
-        }
-        if (way == Way.Offering)
-        {
-            if (gift == null) Widgets.Label(new Rect(left, y, width, 28), "The colony has nothing to give.");
-            else
-            {
-                if (Widgets.ButtonText(new Rect(left, y, 170, 30), gift.LabelCap)) Find.WindowStack.Add(new FloatMenu(stock.Select(entry => new FloatMenuOption($"{entry.def.LabelCap} ({entry.count})", () => Choose(entry), entry.def)).ToList()));
-                int most = stock.Find(entry => entry.def == gift).count;
-                amount = Widgets.HorizontalSlider(new Rect(left + 185, y, width - 185, 30), amount, 1, most, label: $"{amount:0} of {most}, worth {gift.BaseMarketValue * Mathf.Round(amount):0} silver", roundTo: 1);
-            }
-            y += 42;
         }
         for (int i = 0; i < Prayers.Tones.Length; i++)
             if (Widgets.RadioButtonLabeled(new Rect(left + i % 2 * (width / 2), y + i / 2 * 28, width / 2 - 30, 26), Prayers.Tones[i].label, tone == i)) tone = i;
@@ -390,23 +330,23 @@ public class Dialog_Plea : Window
         if (words.Length > Prayers.MaxWords) words = words[..Prayers.MaxWords];
         GUI.color = ColoredText.SubtleGrayColor;
         if (words == "" && GUI.GetNameOfFocusedControl() != "RimSlopPlea") Widgets.Label(box.ContractedBy(6), "In your own words, if you like.");
-        Widgets.Label(new Rect(left, inRect.height - 72, width, 24), way == Way.Prayer ? "The answer comes with the next plan." : "The answer comes within a few hours.");
+        Widgets.Label(new Rect(left, inRect.height - 72, width, 24), pawn == null ? "The answer comes within a few hours." : "The answer comes with the next plan.");
         GUI.color = Color.white;
 
         var buttons = new Rect(left, inRect.height - 36, width, 36);
         if (Widgets.ButtonText(buttons.LeftPartPixels(150), "Cancel")) Close();
-        if (Widgets.ButtonText(buttons.RightPartPixels(150), way switch { Way.Offering => "Lay it down", Way.Ritual => "Speak", _ => "Pray" }, active: way != Way.Offering || gift != null)) Send();
+        if (Widgets.ButtonText(buttons.RightPartPixels(150), pawn == null ? "Speak" : "Pray")) Send();
     }
 
     internal void Send()
     {
-        var plea = new Plea { way = way, tone = Prayers.Tones[tone].id, words = words, who = pawn == null ? "" : Colony.Tag(pawn), with = listening?.with ?? "" };
-        if (way == Way.Ritual)
+        var plea = new Plea { way = pawn == null ? Way.Ritual : Way.Prayer, tone = Prayers.Tones[tone].id, words = words, who = pawn == null ? "" : Colony.Tag(pawn), with = listening?.with ?? (pawn.Ideo?.GetRole(pawn) is { } role ? Text.Clean(role.LabelForPawn(pawn), 40) : "") };
+        if (pawn == null)
         {
             master.Prayers.Say(plea);
             Find.LetterStack.RemoveLetter(listening);
         }
-        else master.Prayers.Send(pawn, shrine, plea, gift, (int)amount);
+        else master.Prayers.Send(pawn, plea);
         Close();
     }
 }

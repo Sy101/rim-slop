@@ -43,51 +43,10 @@
 
   <JobDef>
     <defName>RimSlop_Pray</defName>
-    <driverClass>RimSlop.JobDriver_Appeal</driverClass>
+    <driverClass>RimSlop.JobDriver_Pray</driverClass>
     <reportString>praying.</reportString>
     <casualInterruptible>false</casualInterruptible>
   </JobDef>
-
-  <!-- For offerings. It borrows the look of the game's grand sculpture. -->
-  <ThingDef ParentName="BuildingBase">
-    <defName>RimSlop_Shrine</defName>
-    <label>story shrine</label>
-    <description>A place for offerings to the higher being that decides what happens on this world. It may listen. It may even be moved.</description>
-    <thingClass>Building</thingClass>
-    <graphicData>
-      <graphicClass>Graphic_Random</graphicClass>
-      <texPath>Things/Building/Art/SculptureGrand</texPath>
-      <drawSize>(4,4)</drawSize>
-    </graphicData>
-    <uiIconScale>0.6666</uiIconScale>
-    <altitudeLayer>Building</altitudeLayer>
-    <passability>PassThroughOnly</passability>
-    <pathCost>50</pathCost>
-    <fillPercent>0.5</fillPercent>
-    <rotatable>false</rotatable>
-    <size>(2,2)</size>
-    <hasInteractionCell>true</hasInteractionCell>
-    <interactionCellOffset>(0,0,-1)</interactionCellOffset>
-    <statBases>
-      <MaxHitPoints>200</MaxHitPoints>
-      <WorkToBuild>3000</WorkToBuild>
-      <Mass>28</Mass>
-      <Flammability>0.5</Flammability>
-      <Beauty>10</Beauty>
-    </statBases>
-    <stuffCategories>
-      <li>Metallic</li>
-      <li>Woody</li>
-      <li>Stony</li>
-    </stuffCategories>
-    <costStuffCount>100</costStuffCount>
-    <designationCategory>Misc</designationCategory>
-    <comps>
-      <li>
-        <compClass>RimSlop.CompShrine</compClass>
-      </li>
-    </comps>
-  </ThingDef>
 
   <ThoughtDef>
     <defName>RimSlop_StoryMood</defName>

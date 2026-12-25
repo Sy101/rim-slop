@@ -38,6 +38,7 @@ public class Settings : ModSettings
     public string personality = "", portrait = ""; // The same for the personality the player wrote and the picture they chose.
     public string program = "";
     public bool customEvents;
+    public bool everyonePrays; // With Ideology: not only leaders and moral guides.
     public bool talk; // The player may write to the AI directly.
     public string customModel = "", customEffort = "medium"; // Without a model: chosen by CustomModel.
     public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
@@ -135,6 +136,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Values.Look(ref program, "program", "");
         Scribe_Values.Look(ref customEvents, "customEvents");
+        Scribe_Values.Look(ref everyonePrays, "everyonePrays");
         Scribe_Values.Look(ref talk, "talk");
         Scribe_Values.Look(ref customModel, "customModel", "");
         Scribe_Values.Look(ref customEffort, "customEffort", "medium");
@@ -382,7 +384,8 @@ public class RimSlopMod : Mod
         }
         list.GapLine();
 
-        list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your colonists can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
+        if (ModsConfig.IdeologyActive) list.CheckboxLabeled("Everyone can pray to the storyteller", ref settings.everyonePrays, "Otherwise only the leader and the moral guides of your ideoligions can. Either way, one prayer a day is heard.");
+        list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your people can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
         list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
         if (!settings.customEvents) return;
         var service = settings.Service;
