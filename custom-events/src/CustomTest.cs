@@ -176,10 +176,12 @@ public static class CustomTest
         Check(words.Contains("Told ") && words.Contains("Thank ") && !words.Contains('#') && talked.memory["said"].Contains('#'), "people's numbers are not shown, but the event still gets the option as it wrote it: " + words);
 
         var blank = (ChoiceLetter_Custom)LetterMaker.MakeLetter("Nothing to choose", "x", DefDatabase<LetterDef>.GetNamed("RimSlop_CustomChoice"));
-        blank.options = [" "];
-        Check(blank.Choices.Count(option => !option.disabled) == 2, "a question with only a blank choice has a way out that can be seen");
-        blank.options = [];
-        CloseEmpty(blank);
+        CloseEmpty(blank, () =>
+        {
+            blank.options = [" "];
+            Check(blank.Choices.Count(option => !option.disabled) == 2, "a question with only a blank choice has a way out that can be seen");
+            blank.options = [];
+        });
 
         // What can still go wrong at the real moment.
         Steps.RunList([new JsonObject { ["do"] = "custom", ["name"] = new string('A', 64) }], new Scene(Master, Map, new Planned { title = "Not from here" }));

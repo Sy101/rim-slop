@@ -127,10 +127,11 @@ public partial class SelfTest(Game game) : GameComponent
     // The model and reasoning level of each request so far.
     internal static List<string> UsedModels() => Directory.GetFiles(Fake, "args-*.txt").Order().Select(File.ReadAllLines).Select(args => args[Array.IndexOf(args, "--model") + 1] + " " + args[Array.IndexOf(args, "--effort") + 1]).ToList();
 
-    internal static void CloseEmpty(ChoiceLetter empty)
+    internal static void CloseEmpty(ChoiceLetter empty, Action whileOpen = null)
     {
         empty.StartTimeout(1);
         Find.LetterStack.ReceiveLetter(empty);
+        whileOpen?.Invoke();
         empty.Choices.FirstOrDefault(option => !option.disabled)?.action();
         Check(Letter("Nothing to choose") == null, "a question without choices can be closed: " + empty.def.defName);
         if (Letter("Nothing to choose") != null) Find.LetterStack.RemoveLetter(empty);
