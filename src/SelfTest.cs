@@ -510,6 +510,7 @@ public partial class SelfTest(Game game) : GameComponent
         while (Master.WritesChapter) yield return 0;
         foreach (int _ in Frames(20)) yield return 0;
         Check(Asked == sent + 1 && Master.Chapters.Count == chapters && ChapterWriter.WhyNot(Master) == null, "a chapter that fails is not tried again by itself, and the player may");
+        Check(ProblemReport.Write().Contains("REQUEST: Writing a chapter, at "), "the problem report has the failed chapter");
         Say(JsonNode.Parse($$"""{"title":"The Tree","text":"{{hero}} dug a hole.\n\nBy evening there was a tree in it, no taller than a hand, and everybody had an opinion about where it should have gone."}"""));
         Set.service = "claude-key"; // Paid, to see that it is counted.
         Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
