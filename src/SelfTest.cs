@@ -483,7 +483,7 @@ public partial class SelfTest(Game game) : GameComponent
         Find.WindowStack.Add(new Dialog_MessageBox("The scenario's introduction"));
         foreach (int _ in Frames(5)) yield return 0;
         bool patient = !Find.WindowStack.IsOpen<Dialog_Welcome>();
-        Find.WindowStack.TryRemove(typeof(Dialog_MessageBox), false);
+        foreach (var window in Find.WindowStack.Windows.Where(window => window.forcePause).ToList()) Find.WindowStack.TryRemove(window, false); // Also a question the game happens to ask, which the welcome would wait for too.
         foreach (int _ in Frames(40)) yield return 0;
         var welcome = Find.WindowStack.WindowOfType<Dialog_Welcome>();
         Check(patient && welcome != null && welcome.height > 100 && welcome.height <= welcome.Room, $"the welcome comes after the introduction, and its text fits: {welcome?.height:0} of {welcome?.Room:0}");
