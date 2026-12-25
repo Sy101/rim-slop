@@ -109,7 +109,7 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
 | Which model does what (advanced) | all as planning, custom events with Opus | A model and a reasoning level for each job: planning, correcting a plan, writing custom events and fixing them. You can type any other model name |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
-| Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. If you don't, your backup storyteller takes over once the last plan has run out |
+| Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. A chapter needs no second click. If you don't, your backup storyteller takes over once the last plan has run out |
 
 ### What an API key costs
 
