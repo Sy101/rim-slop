@@ -43,7 +43,7 @@ public sealed class EventWriter
     {
         this.draft = draft;
         title = draft.title;
-        message.Append($"=== IDEA ===\n{draft.title}: {draft.idea}\n\n=== WHO TELLS THE STORY (only for the voice of the letters) ===\n{GameMaster.Current.Personality}\n\n").Append(Briefing.ForWriter(map)).Append("\n=== YOUR TURN ===\nLook things up or send the code.");
+        message.Append($"=== IDEA ===\n{draft.title}: {draft.idea}\n\n=== WHO TELLS THE STORY (only for the voice of the letters) ===\n{GameMaster.Current.Personality}\n\n").Append(Briefing.ForWriter(map)).Append("\n=== YOUR TURN ===\nLook things up or send the code. ").Append(Briefing.Language);
         (next, waitWhy) = (Begin, "about to start");
     }
 
