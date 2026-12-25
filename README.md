@@ -82,6 +82,7 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Setting | Default | What it does |
 |---|---|---|
 | Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
+| Five-hour and weekly limit | | Bars that show how much of your plan is used, by everything you do with it. Only for Claude Code and Codex |
 | Request limit | 20 per real hour | A plan usually takes one or two |
 | Days between plans | 1 | Shorter reacts faster and costs more |
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |

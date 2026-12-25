@@ -17,6 +17,9 @@ namespace RimSlop;
 // Unsent: it failed before anything was asked, so it cost no request.
 public sealed record AiReply(JsonObject Answer, string Error, bool Unsent = false);
 
+// One limit of the player's plan. Model: the only one it counts for, or null for all.
+public sealed record PlanLimit(string Name, int Percent, DateTimeOffset? Resets, string Model = null);
+
 // Starts the player's own AI program (Claude Code, Codex or Antigravity) as "text in, JSON out" with its tools off, so it runs on their plan.
 // Knows nothing about the game, and never reads a login itself.
 public static class Programs
@@ -95,8 +98,8 @@ public static class Programs
         e is not OperationCanceledException ? $"Could not run {service.Name}: {e.Message}"
         : cancel.IsCancellationRequested ? "Cancelled." : $"{service.Name} did not answer within {timeout.TotalSeconds:0} seconds.";
 
-    // Runs the program to its end. Throws when it can't start, takes too long or is cancelled.
-    private static async Task<(string output, string errors, int exitCode)> Run(Service service, string program, string[] arguments, string input, TimeSpan timeout, CancellationToken cancel)
+    // Runs the program to its end, or only to the first line that contains "until". Throws when it can't start, takes too long or is cancelled.
+    private static async Task<(string output, string errors, int exitCode)> Run(Service service, string program, string[] arguments, string input, TimeSpan timeout, CancellationToken cancel, string until = null)
     {
         // An empty folder, so the program has no project to look at.
         string folder = Path.Combine(Path.GetTempPath(), "RimSlop-empty");
@@ -125,15 +128,17 @@ public static class Programs
         limit.CancelAfter(timeout);
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+            var output = until == null ? process.StandardOutput.ReadToEndAsync(limit.Token) : LineWith(process.StandardOutput, until, limit.Token);
             var errors = process.StandardError.ReadToEndAsync(limit.Token);
             try
             {
                 // The colony text goes through stdin: it is too long, and too untrusted, for a command line.
                 await process.StandardInput.WriteAsync(input.AsMemory(), limit.Token);
-                process.StandardInput.Close();
+                if (until == null) process.StandardInput.Close();
+                else await process.StandardInput.FlushAsync(limit.Token); // Codex gives no answer once its input is closed.
             }
             catch (IOException) { } // It stopped before reading everything. Its output says why.
+            if (until != null) return (await output, "", 0);
             await process.WaitForExitAsync(limit.Token);
             return (await output, await errors, process.ExitCode);
         }
@@ -142,6 +147,13 @@ public static class Programs
             Kill(process);
             lock (Running) Running.Remove(process);
         }
+    }
+
+    private static async Task<string> LineWith(StreamReader from, string text, CancellationToken cancel)
+    {
+        while (await from.ReadLineAsync(cancel) is { } line)
+            if (line.Contains(text)) return line;
+        return "";
     }
 
     // The player's settings files can also hold a key or another address, and "auth status" doesn't show the address.
@@ -184,6 +196,49 @@ public static class Programs
             return Broke(service, e, timeout, cancel);
         }
     }
+
+    // How much of the player's plan is used, or null if the program doesn't say. Costs no request and never throws.
+    public static async Task<List<PlanLimit>> PlanLimits(Service service, string program, CancellationToken cancel)
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        try
+        {
+            List<PlanLimit> limits;
+            if (service.Id == "codex")
+            {
+                const string Questions = """
+                    {"id":1,"method":"initialize","params":{"clientInfo":{"name":"rimslop","version":"1.0"}}}
+                    {"method":"initialized"}
+                    {"id":2,"method":"account/rateLimits/read"}
+
+                    """;
+                var (output, _, _) = await Run(service, program, ["app-server"], Questions, timeout, cancel, until: "\"id\":2,");
+                var root = JsonNode.Parse(output)["result"]["rateLimits"];
+                limits = new[] { root["primary"], root["secondary"] }.OfType<JsonObject>().Select(each => new PlanLimit(
+                    Json.Num(each, "windowDurationMins") switch { 300 => FiveHours, 10080 => Weekly, { } minutes => $"{minutes / 1440:0.#}-day limit", _ => "Plan limit" },
+                    (int)each["usedPercent"], (long?)each["resetsAt"] is { } seconds ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null)).ToList();
+            }
+            else if (service.Id == "claude")
+            {
+                string[] arguments = [.. NoSettings, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
+                // Not "/usage": a version that doesn't know this refuses it, where a text could be sent to the model.
+                const string Question = """{"type":"control_request","request_id":"1","request":{"subtype":"get_usage"}}""" + "\n";
+                var (output, _, _) = await Run(service, program, arguments, Question, timeout, cancel, until: "\"control_response\"");
+                limits = [];
+                foreach (var each in Json.List((JsonObject)JsonNode.Parse(output)["response"]["response"]["rate_limits"], "limits"))
+                {
+                    string model = (string)each["scope"]?["model"]?["display_name"];
+                    string name = Json.Str(each, "kind") switch { "session" => FiveHours, "weekly_all" => Weekly, "weekly_scoped" when model != null => $"{Weekly} for {model}", _ => null };
+                    if (name != null) limits.Add(new PlanLimit(name, (int)Json.Num(each, "percent").Value, (DateTimeOffset?)each["resets_at"], model));
+                }
+            }
+            else return null; // shortcut: Antigravity's "agy usage --json" is not documented field by field, add it once its output has been seen.
+            return limits.Count > 0 ? limits : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    public const string FiveHours = "Five-hour limit", Weekly = "Weekly limit";
 
     private static string[] CodexArguments(string model, string effort, string rules)
     {
