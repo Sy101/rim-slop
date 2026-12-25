@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Everything the code of a custom event may use. Whatever is not here is refused, so it has no way to files, the internet, other programs or reflection.
 // Before adding a type, read its members: none may touch those, take a System.Type or run code by name.
@@ -27,7 +27,7 @@ public static class Allowed
         """;
 
     private const string Basics = """
-        RimSlop: StoryEvent Guard.Tick
+        Unwritten: StoryEvent Guard.Tick
         Verse: CellRect/Enumerator GenList.Shuffle ThingCompUtility.TryGetComp
         UnityEngine: Color Vector2 Vector3 Mathf
         System: Object String Char Boolean Byte Int32 Int64 UInt32 Single Double Math MathF Nullable`1 Array IDisposable.Dispose Random IComparable`1 IEquatable`1

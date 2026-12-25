@@ -10,12 +10,12 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // test.ps1 -Bench: how long each part of the mod keeps the game waiting, in a colony with a long history. Measures only, never fails for being slow.
 public partial class SelfTest
 {
-    private static readonly bool Bench = Environment.GetCommandLineArgs().Contains("-rimslopbench");
+    private static readonly bool Bench = Environment.GetCommandLineArgs().Contains("-unwrittenbench");
 
     private static readonly Dictionary<string, (int calls, double total, double worst, long bytes)> Timed = [];
     private static string timing = "";
@@ -33,7 +33,7 @@ public partial class SelfTest
 
     private static IEnumerable<int> Benchmark()
     {
-        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         (Set.callLimit, Set.timeoutSeconds) = (1000, 30);
         for (int i = 0; i < 25; i++) GenSpawn.Spawn(PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer), CellFinder.RandomClosewalkCellNear(Map.Center, Map, 20), Map);
         var foods = DefDatabase<ThingDef>.AllDefs.Where(def => Steps.IsItem(def) && def.IsNutritionGivingIngestible).Take(20).ToList();
@@ -50,14 +50,14 @@ public partial class SelfTest
         for (int i = 0; i < 60; i++) Master.Milestone($"Moment {i}: {words}");
         for (int i = 0; i < 1000; i++) ((List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set)).Add(DateTime.UtcNow.AddDays(-3).Ticks);
 
-        var harmony = new Harmony("Sy101.RimSlop.Bench");
+        var harmony = new Harmony("Sy101.Unwritten.Bench");
         MethodBase[] parts =
         [
             AccessTools.Method(typeof(GameMaster), nameof(GameMaster.GameComponentTick)), AccessTools.Method(typeof(GameMaster), nameof(GameMaster.GameComponentUpdate)),
             AccessTools.Method(typeof(GameMaster), nameof(GameMaster.ExposeData)), AccessTools.Constructor(typeof(Scan)), AccessTools.Method(typeof(Scan), nameof(Scan.Tick)),
             AccessTools.GetDeclaredConstructors(typeof(Conversation), false).Single(), AccessTools.Method(typeof(Briefing), nameof(Briefing.Write)), AccessTools.Method(typeof(Briefing), nameof(Briefing.Lookup)),
             AccessTools.Method(typeof(Conversation), "Read"), AccessTools.Method(typeof(Settings), nameof(Settings.TryUseCall)), AccessTools.Method(typeof(Programs), nameof(Programs.Find)),
-            AccessTools.Method(typeof(MainTabWindow_Story), nameof(MainTabWindow_Story.DoWindowContents)), AccessTools.Method(typeof(RimSlopMod), nameof(RimSlopMod.DoSettingsWindowContents)),
+            AccessTools.Method(typeof(MainTabWindow_Story), nameof(MainTabWindow_Story.DoWindowContents)), AccessTools.Method(typeof(UnwrittenMod), nameof(UnwrittenMod.DoSettingsWindowContents)),
             AccessTools.Method(typeof(Alert_StandIn), nameof(Alert_StandIn.GetReport)),
             AccessTools.Method(typeof(Fights), nameof(Fights.Look)), AccessTools.Method(typeof(Fights), nameof(Fights.PawnEvent)), AccessTools.Method(typeof(Defences), nameof(Defences.Lookup)),
         ];
@@ -76,7 +76,7 @@ public partial class SelfTest
         foreach (int _ in Ticks(3 * GenDate.TicksPerHour)) yield return 0;
         foreach (int _ in Frames(60)) yield return 0;
 
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (var page in Enum.GetValues<MainTabWindow_Story.Page>())
         {
             (MainTabWindow_Story.page, MainTabWindow_Story.spoilers) = (page, true);
@@ -86,10 +86,10 @@ public partial class SelfTest
             timing = "";
         }
         Find.MainTabsRoot.EscapeCurrentTab(false);
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        foreach (var page in Enum.GetValues<RimSlopMod.Page>())
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
+        foreach (var page in Enum.GetValues<UnwrittenMod.Page>())
         {
-            RimSlopMod.Instance.page = page;
+            UnwrittenMod.Instance.page = page;
             foreach (int _ in Frames(5)) yield return 0;
             timing = $"{page}: ";
             foreach (int _ in Frames(120)) yield return 0;
@@ -98,9 +98,9 @@ public partial class SelfTest
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
         timing = "saving: ";
-        for (int i = 0; i < 3; i++) GameDataSaveLoader.SaveGame("rimslop-bench");
+        for (int i = 0; i < 3; i++) GameDataSaveLoader.SaveGame("unwritten-bench");
         timing = "loading: ";
-        GameDataSaveLoader.LoadGame("rimslop-bench");
+        GameDataSaveLoader.LoadGame("unwritten-bench");
         yield return 0;
         while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
         timing = "after loading: ";

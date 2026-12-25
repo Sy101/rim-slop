@@ -6,7 +6,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 public class CustomEventsSettings : ModSettings
 {
@@ -51,13 +51,13 @@ public class CustomEventsMod : Mod
     {
         Instance = this;
         if (Fits) Begin();
-        else Log.Error($"[Rim Slop: Custom Events] {Mismatch}");
+        else Log.Error($"[Unwritten: Custom Events] {Mismatch}");
     }
 
-    // Steam can update one of the two mods before the other. Then what this one calls in Rim Slop may be gone, which would stop the whole storyteller.
-    // Built is a constant, so it is the number of the Rim Slop this was built with. Loaded is that of the one in the game.
+    // Steam can update one of the two mods before the other. Then what this one calls in Unwritten may be gone, which would stop the whole storyteller.
+    // Built is a constant, so it is the number of the Unwritten this was built with. Loaded is that of the one in the game.
     private static readonly bool Fits = BuildNumber.Built == BuildNumber.Loaded;
-    private const string Mismatch = "Custom events are off, because this mod and Rim Slop are not from the same version. Update both and restart the game. "
+    private const string Mismatch = "Custom events are off, because this mod and Unwritten are not from the same version. Update both and restart the game. "
         + "If your colony has custom events, don't save it before that: they would be lost.";
 
     [MethodImpl(MethodImplOptions.NoInlining)] // So that nothing in it is looked up when the two don't fit.
@@ -66,9 +66,9 @@ public class CustomEventsMod : Mod
         CustomEventsSettings.Current = GetSettings<CustomEventsSettings>();
         AddOn.Make = () => new Workshop();
         Steps.Blocks["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => Workshop.Current.Begin(step, scene), "a custom event"); // Only the workshop makes these.
-        (RimSlopMod.AddOnPage, RimSlopMod.SaveAddOn) = (Page, WriteSettings);
-        RimSlopMod.OtherModels = () => CustomEventsSettings.Current is { customEvents: true } on ? [on.Writing.model, on.Repairing.model] : [];
-        Rolls.PatchAll("Sy101.RimSlop.CustomEvents", GetType().Assembly);
+        (UnwrittenMod.AddOnPage, UnwrittenMod.SaveAddOn) = (Page, WriteSettings);
+        UnwrittenMod.OtherModels = () => CustomEventsSettings.Current is { customEvents: true } on ? [on.Writing.model, on.Repairing.model] : [];
+        Rolls.PatchAll("Sy101.Unwritten.CustomEvents", GetType().Assembly);
         if (Rehearsal.On) Rehearsal.Watchdog();
         else Task.Run(RehearsalRun.DeleteOld);
 #if DEBUG
@@ -76,20 +76,20 @@ public class CustomEventsMod : Mod
 #endif
     }
 
-    // The settings are on the Advanced page of Rim Slop. Only when that is not possible this mod has a page of its own, to say so.
-    public override string SettingsCategory() => Fits ? "" : "Rim Slop: Custom Events";
+    // The settings are on the Advanced page of Unwritten. Only when that is not possible this mod has a page of its own, to say so.
+    public override string SettingsCategory() => Fits ? "" : "Unwritten: Custom Events";
     public override void DoSettingsWindowContents(Rect inRect) => Widgets.Label(inRect, Mismatch);
 
     private static void Page(Listing_Standard list)
     {
-        var (own, main, settings) = (CustomEventsSettings.Current, RimSlopMod.Instance, Settings.Current);
+        var (own, main, settings) = (CustomEventsSettings.Current, UnwrittenMod.Instance, Settings.Current);
         if (own.service != settings.service) (own.service, own.customModel, own.repairModel) = (settings.service, "", "");
         list.GapLine();
         list.CheckboxLabeled("Custom events (experimental)", ref own.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. Switching this off also ends one that is going on.");
-        RimSlopMod.Warn(list, "With this on, your computer runs program code written by an AI. This mod compiles it while you play, and first tests it in a second, hidden copy of RimWorld. The code can't use files, the internet or other programs, but no check is perfect.");
+        UnwrittenMod.Warn(list, "With this on, your computer runs program code written by an AI. This mod compiles it while you play, and first tests it in a second, hidden copy of RimWorld. The code can't use files, the internet or other programs, but no check is perfect.");
         if (own.customEvents)
         {
-            RimSlopMod.Hint(list, "Each one takes several requests. The hidden copy needs memory and may slow your game for a few minutes.",
+            UnwrittenMod.Hint(list, "Each one takes several requests. The hidden copy needs memory and may slow your game for a few minutes.",
                 "A custom event is only written while less than half of the request limit is used. Your game stops for a moment before each test, as when it saves.\n\n"
                 + "Just before the event, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again.");
             // Whoever picks a model here has chosen its service too, so the first setup may not change it any more.
@@ -101,7 +101,7 @@ public class CustomEventsMod : Mod
     }
 }
 
-// Comes up once, after the welcome of Rim Slop, in the first colony that our storyteller tells with this add-on.
+// Comes up once, after the welcome of Unwritten, in the first colony that our storyteller tells with this add-on.
 public class Dialog_CustomEvents : Window
 {
     internal float height; // Of everything above the last button.
@@ -114,13 +114,13 @@ public class Dialog_CustomEvents : Window
     public override void DoWindowContents(Rect inRect)
     {
         Verse.Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(0, 0, inRect.width, 34), "Rim Slop: Custom Events");
+        Widgets.Label(new Rect(0, 0, inRect.width, 34), "Unwritten: Custom Events");
         Verse.Text.Font = GameFont.Small;
         var list = new Listing_Standard { ColumnWidth = inRect.width, maxOneColumn = true };
         list.Begin(new Rect(0, 40, inRect.width, inRect.height - 40));
         list.Label("Thank you for downloading this add-on! When nothing else fits the story, the AI can now invent a completely new event. This is experimental, and off until you switch it on.");
         list.Gap(6);
-        RimSlopMod.Warn(list, "Know what it does before you switch it on:\n"
+        UnwrittenMod.Warn(list, "Know what it does before you switch it on:\n"
             + "-  The AI writes the event as program code, and this mod compiles it while you play.\n"
             + "-  A second, hidden copy of RimWorld tests it with a copy of your colony.\n"
             + "-  What passes is then run in your own game.\n"
@@ -130,15 +130,15 @@ public class Dialog_CustomEvents : Window
 
         // This window stays open below the settings, to come back to.
         bool on = CustomEventsSettings.Current.customEvents;
-        if (Dialog_Welcome.Step(ref height, inRect.width, "Custom events", on ? "Switched on." : "Switched off. You find the switch in the settings of Rim Slop, on the Advanced page.", on, "Open settings"))
+        if (Dialog_Welcome.Step(ref height, inRect.width, "Custom events", on ? "Switched on." : "Switched off. You find the switch in the settings of Unwritten, on the Advanced page.", on, "Open settings"))
         {
-            RimSlopMod.Instance.page = RimSlopMod.Page.Advanced;
-            Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+            UnwrittenMod.Instance.page = UnwrittenMod.Page.Advanced;
+            Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         }
 
         var size = Dialog_Welcome.ButtonSize;
         var done = new Rect(inRect.center.x - size.x / 2, inRect.height - size.y, size.x, size.y);
-        TooltipHandler.TipRegion(done, "You can change this at any time under Options > Mod options > Rim Slop > Advanced.");
+        TooltipHandler.TipRegion(done, "You can change this at any time under Options > Mod options > Unwritten > Advanced.");
         if (Widgets.ButtonText(done, "Continue")) Close();
     }
 

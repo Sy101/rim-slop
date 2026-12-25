@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Compiles one custom event. What protects the player's computer is CheckReach: it reads the finished library and refuses everything
 // that is not on the list of allowed types. The rules about the source only give clearer messages and keep the event from hanging or spoiling a save.
@@ -20,7 +20,7 @@ public static class EventCompiler
         global using System;
         global using System.Collections.Generic;
         global using System.Linq;
-        global using RimSlop;
+        global using Unwritten;
         global using RimWorld;
         global using RimWorld.Planet;
         global using UnityEngine;
@@ -40,7 +40,7 @@ public static class EventCompiler
         CheckSource(root, problems);
         if (problems.Count > 0) return (null, problems, names);
 
-        var compilation = CSharpCompilation.Create("RimSlopEvent" + Guid.NewGuid().ToString("N"), [CSharpSyntaxTree.ParseText(Usings, options), tree],
+        var compilation = CSharpCompilation.Create("UnwrittenEvent" + Guid.NewGuid().ToString("N"), [CSharpSyntaxTree.ParseText(Usings, options), tree],
             references.Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, allowUnsafe: false, nullableContextOptions: NullableContextOptions.Disable));
         var errors = compilation.GetDiagnostics().Where(found => found.Severity == DiagnosticSeverity.Error).ToList();
@@ -233,7 +233,7 @@ public static class EventCompiler
     // Puts Guard.Tick() into every loop and every method, so code that never ends is stopped instead of freezing the game.
     private sealed class Guards(SemanticModel model) : CSharpSyntaxRewriter
     {
-        private static readonly StatementSyntax Guard = SyntaxFactory.ParseStatement("global::RimSlop.Guard.Tick();");
+        private static readonly StatementSyntax Guard = SyntaxFactory.ParseStatement("global::Unwritten.Guard.Tick();");
 
         private static BlockSyntax Guarded(StatementSyntax body) => body is BlockSyntax block ? block.WithStatements(block.Statements.Insert(0, Guard)) : SyntaxFactory.Block(Guard, body);
 

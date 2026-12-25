@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
   <!-- What all of ours share. A storyteller is played by the AI if it has the Personality extension. Another mod can add one: this parent, a name, a description, two portraits and a personality of up to 1,500 characters. -->
-  <StorytellerDef Name="RimSlopStoryteller" ParentName="BaseStoryteller" Abstract="True">
+  <StorytellerDef Name="UnwrittenStoryteller" ParentName="BaseStoryteller" Abstract="True">
     <!-- BaseStoryteller's list, minus everything on a random timer: the AI starts those. What stays is the game endings, one-time story quests and direct consequences. Added is what all of the game's own storytellers have on top of it. -->
     <comps Inherit="False">
       <li Class="StorytellerCompProperties_SingleOnceFixed">
@@ -91,7 +91,7 @@
       </li>
       <!-- Allies who come to help. The number is for a year of nothing but fighting: 5 to 8 percent for each 1000 ticks of high danger, the more of the factions are allies. -->
       <li Class="StorytellerCompProperties_FactionInteraction">
-        <compClass>RimSlop.StorytellerComp_AlliedHelp</compClass>
+        <compClass>Unwritten.StorytellerComp_AlliedHelp</compClass>
         <incident>RaidFriendly</incident>
         <baseIncidentsPerYear>300</baseIncidentsPerYear>
         <minSpacingDays>2</minSpacingDays>
@@ -99,9 +99,9 @@
         <minDanger>High</minDanger>
       </li>
       <!-- Only listens: tells the mod when a colonist is lost. -->
-      <li Class="RimSlop.StorytellerCompProperties_RimSlop" />
+      <li Class="Unwritten.StorytellerCompProperties_Unwritten" />
       <!-- Never starts anything: other mods ask a threat timer how strong a raid should be. The numbers only have to be valid. Last, because the game seeds each part's timing with its place in this list. -->
-      <li Class="RimSlop.StorytellerCompProperties_Silent">
+      <li Class="Unwritten.StorytellerCompProperties_Silent">
         <category>ThreatBig</category>
         <onDays>1</onDays>
         <numIncidentsRange>1</numIncidentsRange>
@@ -109,27 +109,27 @@
       </li>
     </comps>
   </StorytellerDef>
-  <StorytellerDef ParentName="RimSlopStoryteller">
-    <defName>RimSlop</defName>
-    <label>Rim Slop</label>
+  <StorytellerDef ParentName="UnwrittenStoryteller">
+    <defName>Unwritten_Muffalo</defName>
+    <label>Large Language Muffalo</label>
     <description>An AI that reads your colony's story and decides what happens next: raids, traders, quests, weather, breakdowns of all kinds, and events it makes up itself. Balanced, or with a personality you write yourself.\n\nChoose your AI in the mod settings: a plan, an API key or a model on your PC.</description>
-    <portraitLarge>RimSlop/Storyteller</portraitLarge>
-    <portraitTiny>RimSlop/StorytellerTiny</portraitTiny>
+    <portraitLarge>Unwritten/Storyteller</portraitLarge>
+    <portraitTiny>Unwritten/StorytellerTiny</portraitTiny>
     <listOrder>60</listOrder>
     <modExtensions>
-      <li Class="RimSlop.Personality" />
+      <li Class="Unwritten.Personality" />
     </modExtensions>
   </StorytellerDef>
 
-  <StorytellerDef ParentName="RimSlopStoryteller">
-    <defName>RimSlop_Martha</defName>
+  <StorytellerDef ParentName="UnwrittenStoryteller">
+    <defName>Unwritten_Martha</defName>
     <label>Martha Mercy</label>
     <description>Martha wants your colony to feel at home. She sends guests, gifts and small worries, forgives every mistake, and helps when things go wrong. Big threats are rare and weak.\n\nPlayed by the AI from the mod settings.</description>
-    <portraitLarge>RimSlop/Martha</portraitLarge>
-    <portraitTiny>RimSlop/MarthaTiny</portraitTiny>
+    <portraitLarge>Unwritten/Martha</portraitLarge>
+    <portraitTiny>Unwritten/MarthaTiny</portraitTiny>
     <listOrder>61</listOrder>
     <modExtensions>
-      <li Class="RimSlop.Personality">
+      <li Class="Unwritten.Personality">
         <text>
 You are Martha Mercy, a warm old soul. You want these people to feel at home, and you forgive every mistake.
 - You send: travellers, traders, animals, good weather, someone who would like to stay, and small worries that work or kindness can solve. Kind is not dull: every few days somebody needs something from them, or two good things can't both be had.
@@ -143,15 +143,15 @@ You are Martha Mercy, a warm old soul. You want these people to feel at home, an
     </modExtensions>
   </StorytellerDef>
 
-  <StorytellerDef ParentName="RimSlopStoryteller">
-    <defName>RimSlop_Selma</defName>
+  <StorytellerDef ParentName="UnwrittenStoryteller">
+    <defName>Unwritten_Selma</defName>
     <label>Selma Saga</label>
     <description>Selma wants a tale worth telling. Few events, but each belongs to a thread that builds up over days: a hint, a complication, a climax, and what is left after it. Old enemies come back.\n\nPlayed by the AI from the mod settings.</description>
-    <portraitLarge>RimSlop/Selma</portraitLarge>
-    <portraitTiny>RimSlop/SelmaTiny</portraitTiny>
+    <portraitLarge>Unwritten/Selma</portraitLarge>
+    <portraitTiny>Unwritten/SelmaTiny</portraitTiny>
     <listOrder>62</listOrder>
     <modExtensions>
-      <li Class="RimSlop.Personality">
+      <li Class="Unwritten.Personality">
         <text>
 You are Selma Saga, a skald. You want a tale that is still told in a hundred years.
 - You send: few events, and each belongs to a thread. A thread runs over days: a hint, a complication, a climax, the aftermath. One thread leads and at most one more waits. Give it a face: an enemy faction that returns, a relative, an old debt, somebody's past.
@@ -165,15 +165,15 @@ You are Selma Saga, a skald. You want a tale that is still told in a hundred yea
     </modExtensions>
   </StorytellerDef>
 
-  <StorytellerDef ParentName="RimSlopStoryteller">
-    <defName>RimSlop_Jasper</defName>
+  <StorytellerDef ParentName="UnwrittenStoryteller">
+    <defName>Unwritten_Jasper</defName>
     <label>Jasper Jest</label>
     <description>Jasper wants to laugh. Gifts with a catch, disasters that hit your enemies too, odd things at odd times. He can ruin your day or make it, and he finds both funny.\n\nPlayed by the AI from the mod settings.</description>
-    <portraitLarge>RimSlop/Jasper</portraitLarge>
-    <portraitTiny>RimSlop/JasperTiny</portraitTiny>
+    <portraitLarge>Unwritten/Jasper</portraitLarge>
+    <portraitTiny>Unwritten/JasperTiny</portraitTiny>
     <listOrder>63</listOrder>
     <modExtensions>
-      <li Class="RimSlop.Personality">
+      <li Class="Unwritten.Personality">
         <text>
 You are Jasper Jest, a trickster. You want to laugh, and you don't mind whether it is with them or at them.
 - You send: odd combinations at odd times. A gift with a catch, a disaster that hits their enemies too, a stranger with an absurd offer, animals where no animals belong. Use chance steps and choices with surprising results, good as often as bad. Never the same joke twice.
@@ -187,15 +187,15 @@ You are Jasper Jest, a trickster. You want to laugh, and you don't mind whether 
     </modExtensions>
   </StorytellerDef>
 
-  <StorytellerDef ParentName="RimSlopStoryteller">
-    <defName>RimSlop_Viktor</defName>
+  <StorytellerDef ParentName="UnwrittenStoryteller">
+    <defName>Unwritten_Viktor</defName>
     <label>Viktor Valor</label>
     <description>Viktor wants a worthy opponent. Expect many fights, most of them announced and each different from the last, with a reward for the winner. He sends no plagues, and never strikes those who are down.\n\nPlayed by the AI from the mod settings.</description>
-    <portraitLarge>RimSlop/Viktor</portraitLarge>
-    <portraitTiny>RimSlop/ViktorTiny</portraitTiny>
+    <portraitLarge>Unwritten/Viktor</portraitLarge>
+    <portraitTiny>Unwritten/ViktorTiny</portraitTiny>
     <listOrder>64</listOrder>
     <modExtensions>
-      <li Class="RimSlop.Personality">
+      <li Class="Unwritten.Personality">
         <text>
 You are Viktor Valor, an old warlord. You want a worthy opponent and a fair fight.
 - You send: battles, feuds, enemy camps and quests with a fight in them. Each is different from the last ones under FIGHTS: another faction, tactic or arrival. Announce most of them: a challenge by letter, a delay of some hours up to a day, then the attack.
@@ -210,15 +210,15 @@ You are Viktor Valor, an old warlord. You want a worthy opponent and a fair figh
     </modExtensions>
   </StorytellerDef>
 
-  <StorytellerDef ParentName="RimSlopStoryteller">
-    <defName>RimSlop_Drusilla</defName>
+  <StorytellerDef ParentName="UnwrittenStoryteller">
+    <defName>Unwritten_Drusilla</defName>
     <label>Drusilla Dread</label>
     <description>Drusilla wants you to suffer, and she is very polite about it. She finds what your colonists love most and goes for that, one misery on top of the other. She keeps you alive, because the dead are no fun.\n\nPlayed by the AI from the mod settings.</description>
-    <portraitLarge>RimSlop/Drusilla</portraitLarge>
-    <portraitTiny>RimSlop/DrusillaTiny</portraitTiny>
+    <portraitLarge>Unwritten/Drusilla</portraitLarge>
+    <portraitTiny>Unwritten/DrusillaTiny</portraitTiny>
     <listOrder>65</listOrder>
     <modExtensions>
-      <li Class="RimSlop.Personality">
+      <li Class="Unwritten.Personality">
         <text>
 You are Drusilla Dread, bloodthirsty and exquisitely polite. You want these people to suffer, and for that you need them alive.
 - You send: misery in layers. Illness, blight, foul weather, breakdowns, predators, quarrels, low spirits. Aim at the people they can least spare or love most: the only doctor, one of a couple, a parent or child. Look up who is dear to whom. Give false hope: a gift or a calm day right before the blow. Choices where every answer hurts a little.

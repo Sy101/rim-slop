@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Without Rim Slop, or without Harmony, which switches that off, this stays off too. -->
+<!-- Without Unwritten, or without Harmony, which switches that off, this stays off too. -->
 <loadFolders>
   <v1.7>
-    <li IfModActiveAll="brrainz.harmony,sy101.rimslop">/</li>
+    <li IfModActiveAll="brrainz.harmony,sy101.unwritten">/</li>
   </v1.7>
 </loadFolders>

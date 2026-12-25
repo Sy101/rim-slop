@@ -14,7 +14,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using RimSlop;
+using Unwritten;
 
 if (args is ["--setting-sources", "", "auth", "status"] or ["auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
 if (args is ["app-server", ..] || args.Contains("--verbose")) return FakeLimits(args[0] == "app-server", args);
@@ -23,21 +23,21 @@ if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(a
 return await Checks();
 
 // dotnet run --project tests -- ask claude haiku low report.txt    One real call, to try out the rules on a saved report. ask-custom also offers custom events, as with the add-on.
-// RIMSLOP_PERSONALITY=RimSlop_Martha asks as one of the storytellers in Storyteller.xml.
-// A web service takes its key from RIMSLOP_KEY, and "local" its address from RIMSLOP_ADDRESS.
+// UNWRITTEN_PERSONALITY=Unwritten_Martha asks as one of the storytellers in Storyteller.xml.
+// A web service takes its key from UNWRITTEN_KEY, and "local" its address from UNWRITTEN_ADDRESS.
 static async Task<int> AskReal(string id, string model, string effort, string report, bool custom)
 {
     var clock = Stopwatch.StartNew();
     var service = Service.Get(id);
-    string address = service.Local ? Environment.GetEnvironmentVariable("RIMSLOP_ADDRESS") ?? Service.LocalAddress : service.Url;
+    string address = service.Local ? Environment.GetEnvironmentVariable("UNWRITTEN_ADDRESS") ?? Service.LocalAddress : service.Url;
     string text = File.ReadAllText(report);
     bool written = text.Contains("\nThe player writes to you: «"), prayed = !written && text.Contains("\n=== SPOKEN TO YOU ===\n");
-    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("RIMSLOP_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : "") + (prayed || written ? Protocol.AnswerRulesFor(prayed, written) : ""); // A wrong name stops here.
+    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("UNWRITTEN_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : "") + (prayed || written ? Protocol.AnswerRulesFor(prayed, written) : ""); // A wrong name stops here.
     string schema = custom ? EventProtocol.WithCustom(Protocol.Schema) : Protocol.Schema;
     if (prayed || written) schema = Protocol.WithAnswer(schema);
     var reply = service.Program != null
         ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default)
-        : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("RIMSLOP_KEY") ?? "", model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default);
+        : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("UNWRITTEN_KEY") ?? "", model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default);
     Console.OutputEncoding = new UTF8Encoding(false);
     Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s\n{reply.Error}{reply.Answer}");
     return reply.Error == null ? 0 : 1;
@@ -51,10 +51,10 @@ static Dictionary<string, string> Personalities()
     return defs.SelectNodes("//StorytellerDef[modExtensions/li/text]").Cast<XmlNode>().ToDictionary(def => def["defName"].InnerText, def => def.SelectSingleNode("modExtensions/li/text").InnerText.Trim());
 }
 
-// Says how it is signed in: as in RIMSLOP_LOGIN, in Claude Code's words, or else with the plan. A key in the environment comes first, as with the real one.
+// Says how it is signed in: as in UNWRITTEN_LOGIN, in Claude Code's words, or else with the plan. A key in the environment comes first, as with the real one.
 static int FakeSignIn(string id)
 {
-    string login = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") ?? (id == "claude" && Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") != null ? "api_key" : "claude.ai");
+    string login = Environment.GetEnvironmentVariable("UNWRITTEN_LOGIN") ?? (id == "claude" && Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") != null ? "api_key" : "claude.ai");
     if (login == "crash") { Console.Error.WriteLine("Fake crash"); return 3; }
     if (id == "claude") Console.Write(new JsonObject { ["loggedIn"] = login != "none", ["authMethod"] = login }.ToJsonString());
     if (id == "codex") Console.Error.WriteLine(login switch { "none" => "Not logged in", "api_key" => "API key configured - sk-fake-***67890", _ => "Logged in using ChatGPT" });
@@ -65,7 +65,7 @@ static int FakeSignIn(string id)
 static int FakeLimits(bool codex, string[] args)
 {
     string asked = Console.ReadLine() + (codex ? Console.ReadLine() + Console.ReadLine() : "");
-    bool signedOut = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") == "none" || codex && !new[] { "model_provider=\"openai\"", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "features.plugins=false" }.All(args.Contains);
+    bool signedOut = Environment.GetEnvironmentVariable("UNWRITTEN_LOGIN") == "none" || codex && !new[] { "model_provider=\"openai\"", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "features.plugins=false" }.All(args.Contains);
     if (codex && asked.Contains("account/rateLimits/read")) Console.WriteLine("""{"id":1,"result":{}}""" + "\n" + (signedOut ? """{"error":{"code":-32600,"message":"authentication required"},"id":2}"""
         : """{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1798223397},"secondary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":null}}}}"""));
     if (!codex && asked.Contains("get_usage")) Console.WriteLine("""{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"rate_limits":""" + (signedOut ? "null" : """
@@ -75,10 +75,10 @@ static int FakeLimits(bool codex, string[] args)
     return 0;
 }
 
-// Plays Claude Code, Codex or Antigravity, going by the arguments. Takes the first answer file from the folder in RIMSLOP_FAKE. Its "mode" says how to behave.
+// Plays Claude Code, Codex or Antigravity, going by the arguments. Takes the first answer file from the folder in UNWRITTEN_FAKE. Its "mode" says how to behave.
 static int FakeProgram(string[] args)
 {
-    string folder = Environment.GetEnvironmentVariable("RIMSLOP_FAKE") ?? throw new Exception("RIMSLOP_FAKE is not set");
+    string folder = Environment.GetEnvironmentVariable("UNWRITTEN_FAKE") ?? throw new Exception("UNWRITTEN_FAKE is not set");
     Console.OutputEncoding = new UTF8Encoding(false);
     string prompt = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8).ReadToEnd();
     int number = Directory.GetFiles(folder, "prompt-*.txt").Length + 1;
@@ -179,7 +179,7 @@ static async Task<int> Checks()
     string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     Directory.CreateDirectory(folder);
-    Environment.SetEnvironmentVariable("RIMSLOP_FAKE", folder);
+    Environment.SetEnvironmentVariable("UNWRITTEN_FAKE", folder);
     int count = 0;
     int Running() => Process.GetProcessesByName("FakeClaude").Count(each => // Those of other tests don't count.
     {
@@ -257,27 +257,27 @@ static async Task<int> Checks()
     async Task<bool> Refused(string id, string login, string because = "is not signed in with a ")
     {
         int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", login);
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", login);
         var refusal = await AskAs(id, "x", "low");
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
         return refusal.Unsent && refusal.Error.Contains(because) && Directory.GetFiles(folder, "prompt-*.txt").Length == prompts;
     }
     foreach (string login in (string[])["none", "api_key", "api_key_helper", "third_party", "something_new"]) Check(await Refused("claude", login), $"Claude Code: with the login \"{login}\" nothing is asked and the player is told");
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "oauth_token");
     Check(await Programs.SignInProblem(Service.Get("claude"), me, default) == null, "Claude Code: a plan token is fine");
     Check(await Refused("claude-key", "claude.ai") && await Refused("claude-key", "oauth_token") && await Refused("claude-key", "none") && await Refused("claude-key", "", ""), "Claude Code with a key: on a plan, signed out or with an unreadable answer, nothing is asked");
     foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, null);
     Check(await Refused("claude", "oauth_token"), "Claude Code: a token from somewhere else is not");
     Check(await Refused("claude-key", "oauth_token"), "Claude Code with a key: a token from its settings files is no key either");
     Environment.SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", "x");
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "oauth_token");
     Check(await Programs.SignInProblem(Service.Get("claude-key"), me, default) == null && await Programs.SignInProblem(Service.Get("claude"), me, default) != null, "Claude Code with a key: the token of a gateway is fine, but never on the plan");
     Environment.SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", null);
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
     Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
     Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == Programs.NotSignedIn(each)), "signed out is told apart from every other problem, so the settings can show how to sign in");
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
     if (OperatingSystem.IsWindows())
     {
         // The command is pasted into PowerShell, so that has to understand it. This program answers "login --status" as Antigravity would.
@@ -296,10 +296,10 @@ static async Task<int> Checks()
     Check(limits is [{ Name: Programs.FiveHours, Percent: 42, Model: null, Resets: { } reset }, { Name: Programs.Weekly, Percent: 87 }, { Percent: 12, Model: "Fable", Resets: null }] && reset.ToUnixTimeSeconds() == 1798211400, "Claude Code: the limits of the plan are read");
     limits = await Programs.PlanLimits(Service.Get("codex"), me, default);
     Check(limits is [{ Name: Programs.FiveHours, Percent: 0, Resets: { } next }, { Name: Programs.Weekly, Percent: 100, Resets: null }] && next.ToUnixTimeSeconds() == 1798223397, "Codex: the limits of the plan are read");
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
     clock.Restart();
     Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
-    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+    Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
     Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Running() <= 1, "reading them asks nothing and leaves no process running");
 
     // The web services, played by a small server of our own.
@@ -426,7 +426,7 @@ static void CostsAddUp(Action<bool, string> check)
 // The compiler and its strict check, against the installed game's libraries.
 static void CustomEvents(Action<bool, string> check)
 {
-    string game = Environment.GetEnvironmentVariable("RIMWORLD_DIR") ?? @"C:\Program Files (x86)\Steam\steamapps\common\RimWorld", mod = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "custom-events", "mod", "Assemblies", "RimSlop.CustomEvents.dll"));
+    string game = Environment.GetEnvironmentVariable("RIMWORLD_DIR") ?? @"C:\Program Files (x86)\Steam\steamapps\common\RimWorld", mod = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "custom-events", "mod", "Assemblies", "Unwritten.CustomEvents.dll"));
     if (!File.Exists(mod) || !Directory.Exists(game)) { check(false, "custom events: build the add-on first, and set RIMWORLD_DIR if the game is somewhere else"); return; }
     string[] references = [.. new[] { "System.Private.CoreLib", "System.Runtime", "System.Linq", "System.Collections", "netstandard", "mscorlib", "Assembly-CSharp", "UnityStubs", "Waylith" }.Select(name => Path.Combine(game, name + ".dll")).Where(File.Exists), mod];
     (byte[] Image, string Problems) Build(string source)
@@ -529,14 +529,14 @@ static void CustomEvents(Action<bool, string> check)
     }
 }
 
-// Rim Slop itself can't compile or load code, starts no hidden game and tells the AI nothing of custom events. Only the add-on does.
+// Unwritten itself can't compile or load code, starts no hidden game and tells the AI nothing of custom events. Only the add-on does.
 static void NothingInTheBase(Action<bool, string> check)
 {
     string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")), mod = Path.Combine(root, "mod"), compiler = Path.Combine(root, "custom-events", "mod", "Compiler");
-    if (!File.Exists(Path.Combine(mod, "Assemblies", "RimSlop.dll"))) { check(false, "the base: build the mod first"); return; }
+    if (!File.Exists(Path.Combine(mod, "Assemblies", "Unwritten.dll"))) { check(false, "the base: build the mod first"); return; }
     var libraries = Directory.GetFiles(mod, "*.dll", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(mod, file)).ToList();
-    check(libraries is [var only] && only == Path.Combine("Assemblies", "RimSlop.dll"), "the base has one library, its own. A mod/Compiler from before the add-on can be deleted: " + string.Join(", ", libraries));
-    byte[] image = File.ReadAllBytes(Path.Combine(mod, "Assemblies", "RimSlop.dll"));
+    check(libraries is [var only] && only == Path.Combine("Assemblies", "Unwritten.dll"), "the base has one library, its own. A mod/Compiler from before the add-on can be deleted: " + string.Join(", ", libraries));
+    byte[] image = File.ReadAllBytes(Path.Combine(mod, "Assemblies", "Unwritten.dll"));
     using var library = new PEReader(new MemoryStream(image));
     var reader = library.GetMetadataReader();
     // What it uses from outside. Only reading types and code is fine: Harmony needs that.
@@ -554,7 +554,7 @@ static void NoPrivatePaths(Action<bool, string> check)
 {
     string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")).TrimEnd('\\', '/');
     string[] secrets = [.. new[] { root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) }.SelectMany(path => new[] { path, path.Replace('\\', '/'), path.Replace("\\", "\\\\") }).Distinct()]; // Also as in JSON.
-    foreach (string file in new[] { Path.Combine(root, "mod", "Assemblies", "RimSlop.dll"), Path.Combine(root, "custom-events", "mod", "Assemblies", "RimSlop.CustomEvents.dll"), Path.Combine(root, "custom-events", "mod", "Compiler", "RimSlop.Compiler.dll") })
+    foreach (string file in new[] { Path.Combine(root, "mod", "Assemblies", "Unwritten.dll"), Path.Combine(root, "custom-events", "mod", "Assemblies", "Unwritten.CustomEvents.dll"), Path.Combine(root, "custom-events", "mod", "Compiler", "Unwritten.Compiler.dll") })
     {
         if (!File.Exists(file)) { check(false, "no private paths: build the mod first: " + file); continue; }
         byte[] image = File.ReadAllBytes(file);

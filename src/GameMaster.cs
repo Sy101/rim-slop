@@ -8,7 +8,7 @@ using RimWorld.Planet;
 using Verse;
 using Verse.Sound;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // An event waiting for its moment, or the rest of one that already started.
 public class Planned : IExposable
@@ -179,8 +179,8 @@ public class GameMaster : GameComponent
         get => personality;
         set
         {
-            string clean = Text.Clean(value, RimSlop.Personality.MaxLength, lines: true);
-            personality = Settings.Current.personality = clean == Text.Clean(Protocol.Balanced, RimSlop.Personality.MaxLength, lines: true) ? "" : clean;
+            string clean = Text.Clean(value, Unwritten.Personality.MaxLength, lines: true);
+            personality = Settings.Current.personality = clean == Text.Clean(Protocol.Balanced, Unwritten.Personality.MaxLength, lines: true) ? "" : clean;
             Settings.Current.Write();
         }
     }
@@ -250,7 +250,7 @@ public class GameMaster : GameComponent
         if (asks != null)
         {
             told = asks;
-            SendLetter = (ChoiceLetter_Send)LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("RimSlop_Send"));
+            SendLetter = (ChoiceLetter_Send)LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("Unwritten_Send"));
             // What the game does when a letter comes.
             SendLetter.arrivalTime = UnityEngine.Time.time;
             SendLetter.def.arriveSound.PlayOneShotOnCamera();
@@ -311,7 +311,7 @@ public class GameMaster : GameComponent
     // Without this, nobody would hear of it, and with the AI seemingly at work no other storyteller would step in.
     private void ReportFailed(Exception e)
     {
-        Verse.Log.Warning("[Rim Slop] Could not make the report for the AI. " + e);
+        Verse.Log.Warning("[Unwritten] Could not make the report for the AI. " + e);
         scan = null;
         PlanningFailed("The report for the AI could not be made: " + Text.Clean(e.GetBaseException().Message, 120));
     }
@@ -418,7 +418,7 @@ public class GameMaster : GameComponent
         condensedUntil = Math.Max(condensedUntil, plan.CondensedUntil);
         // Still far too long, because the AI did not shorten it: the oldest lines go first.
         while (chronicle.Sum(line => line.text.Length) > 2 * FullChronicle) chronicle.RemoveAt(0);
-        if (Prefs.DevMode) Verse.Log.Message($"[Rim Slop] New plan with {plan.Events.Count} events.");
+        if (Prefs.DevMode) Verse.Log.Message($"[Unwritten] New plan with {plan.Events.Count} events.");
     }
 
     public Planned Schedule(string title, JsonArray steps, int tick, int giveUpTick = 0, string rollKey = "", int mapId = -1)
@@ -449,7 +449,7 @@ public class GameMaster : GameComponent
         item.mapId = map.uniqueID; // What comes later stays there too.
         Rolls.Releasing = true;
         try { Steps.RunList(Json.Array(item.steps), new Scene(this, map, item)); }
-        catch (Exception e) { Verse.Log.Warning($"[Rim Slop] \"{item.title}\" was stopped. {e}"); }
+        catch (Exception e) { Verse.Log.Warning($"[Unwritten] \"{item.title}\" was stopped. {e}"); }
         finally { Rolls.Releasing = false; }
         if (item.why != "") Decide($"{item.title}: {item.why}");
     }
@@ -616,7 +616,7 @@ public class GameMaster : GameComponent
         }
         fighting = now;
         try { fights.Look(this); }
-        catch (Exception e) { Verse.Log.WarningOnce("[Rim Slop] Could not follow a fight. " + e, 0x51A4); }
+        catch (Exception e) { Verse.Log.WarningOnce("[Unwritten] Could not follow a fight. " + e, 0x51A4); }
     }
 
     // ---- Threats ----
@@ -766,7 +766,7 @@ public sealed class StandIn
                 storyteller.storytellerComps = comps;
                 found.AddRange(storyteller.MakeIncidentsForInterval(comp, storyteller.AllIncidentTargets.ToList()));
             }
-            catch (Exception e) { Log.WarningOnce($"[Rim Slop] Part of the backup storyteller failed: {comp}. {e}", comp.GetType().GetHashCode()); }
+            catch (Exception e) { Log.WarningOnce($"[Unwritten] Part of the backup storyteller failed: {comp}. {e}", comp.GetType().GetHashCode()); }
             finally { storyteller.storytellerComps = ours; }
 
             foreach (var incident in found)
@@ -776,7 +776,7 @@ public sealed class StandIn
                 {
                     using (Recorder.Watch("the backup storyteller " + def.label)) Recorder.Fire(incident, out _);
                 }
-                catch (Exception e) { Log.Warning($"[Rim Slop] The event {incident.def.defName} failed and was skipped. {e}"); }
+                catch (Exception e) { Log.Warning($"[Unwritten] The event {incident.def.defName} failed and was skipped. {e}"); }
             }
         }
     }
@@ -803,7 +803,7 @@ public sealed class StandIn
 [HarmonyPatch(typeof(Storyteller), nameof(Storyteller.ExposeData))]
 public static class SavedStoryteller
 {
-    private const string Ours = "rimSlopStoryteller"; // The game ignores what it doesn't know.
+    private const string Ours = "unwrittenStoryteller"; // The game ignores what it doesn't know.
 
     private static void Prefix(Storyteller __instance, out StorytellerDef __state)
     {

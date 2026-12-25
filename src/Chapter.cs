@@ -8,7 +8,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Has one chapter about the colony written, only from what the player saw happen. One click is one request, and a failure is not tried again.
 public sealed class ChapterWriter

@@ -6,7 +6,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Finds people and places in the live game. Game thread only.
 public static class Colony

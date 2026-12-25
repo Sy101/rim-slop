@@ -8,7 +8,7 @@ using RimWorld.Planet;
 using RimWorld.QuestGen;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Writes down what happens in the colony, whoever caused it.
 public static class Recorder
@@ -52,7 +52,7 @@ public static class Recorder
         try { happened = Find.Storyteller.TryFire(incident); }
         catch (Exception e)
         {
-            Log.Warning($"[Rim Slop] The event {def.defName} broke. {e}");
+            Log.Warning($"[Unwritten] The event {def.defName} broke. {e}");
             error ??= FirstLine(e.GetBaseException().Message);
             threw = true;
             happened = !Broke();
@@ -166,7 +166,7 @@ public static class Recorder
         {
             if (__exception == null) return null;
             Failed = __instance;
-            Log.WarningOnce($"[Rim Slop] The quest {__instance.root?.defName} is broken, so it is not counted. {__exception.Message}", __instance.id ^ 0x51A3);
+            Log.WarningOnce($"[Unwritten] The quest {__instance.root?.defName} is broken, so it is not counted. {__exception.Message}", __instance.id ^ 0x51A3);
             return null; // The answer is then no.
         }
     }
@@ -196,7 +196,7 @@ public static class Recorder
         }
         catch (Exception e)
         {
-            Log.WarningOnce("[Rim Slop] Could not write down an event. " + e, 0x51A2);
+            Log.WarningOnce("[Unwritten] Could not write down an event. " + e, 0x51A2);
         }
     }
 
@@ -323,12 +323,12 @@ public static class Recorder
     });
 }
 
-public class StorytellerCompProperties_RimSlop : StorytellerCompProperties
+public class StorytellerCompProperties_Unwritten : StorytellerCompProperties
 {
-    public StorytellerCompProperties_RimSlop() => compClass = typeof(StorytellerComp_RimSlop);
+    public StorytellerCompProperties_Unwritten() => compClass = typeof(StorytellerComp_Unwritten);
 }
 
-public class StorytellerComp_RimSlop : StorytellerComp
+public class StorytellerComp_Unwritten : StorytellerComp
 {
     public override void Notify_PawnEvent(Pawn p, AdaptationEvent ev, DamageInfo? dinfo = null) => Recorder.PawnEvent(p, ev);
 }

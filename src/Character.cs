@@ -7,7 +7,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // What the AI hears about people: one line each in the report, and on request the whole file of one person. Only reads.
 // Modded people may lack anything (a past, skills, needs), so every fact stands alone: what is missing or broken is left out.

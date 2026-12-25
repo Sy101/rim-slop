@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Also builds Rim Slop itself, because the two only fit together when they come from the same state of the code. -->
+  <!-- Also builds Unwritten itself, because the two only fit together when they come from the same state of the code. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RimWorldDir>C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldDir>
@@ -14,7 +14,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\RimSlop.csproj" Private="false" />
+    <ProjectReference Include="..\..\src\Unwritten.csproj" Private="false" />
     <Reference Include="Assembly-CSharp;UnityStubs;Waylith" HintPath="$(RimWorldDir)\%(Identity).dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(HarmonyDir)\0Harmony.dll" Private="false" />
   </ItemGroup>

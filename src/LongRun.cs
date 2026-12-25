@@ -14,16 +14,16 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // test.ps1 -Long: a developed colony is played for many days without a person (Autopilot.cs), and everything that says how the story went is written down.
 // The folder it writes to is the game's own data folder of that run, so nothing overwrites it later.
 public partial class SelfTest
 {
-    private static readonly bool Long = Environment.GetCommandLineArgs().Contains("-rimsloplong");
-    private static readonly JsonObject LongOptions = JsonNode.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LONG") is { Length: > 0 } text ? text : "{}").AsObject();
+    private static readonly bool Long = Environment.GetCommandLineArgs().Contains("-unwrittenlong");
+    private static readonly JsonObject LongOptions = JsonNode.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LONG") is { Length: > 0 } text ? text : "{}").AsObject();
     private static readonly JsonSerializerOptions Whole = new() { IncludeFields = true, WriteIndented = true };
-    private const string LongSave = "rimslop-long";
+    private const string LongSave = "unwritten-long";
     private const int SaveEveryDays = 3;
 
     // Everything that has to survive -Continue. Written next to every save.
@@ -82,7 +82,7 @@ public partial class SelfTest
         Directory.CreateDirectory(Path.Combine(LongFolder, "plans"));
 
         Set.service = "claude";
-        if (fake) Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        if (fake) Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         Set.model = Json.Str(LongOptions, "model");
         Set.effort = Json.Str(LongOptions, "effort");
         Set.timeoutSeconds = Settings.Efforts.First(each => each.id == Set.effort).seconds;
@@ -221,7 +221,7 @@ public partial class SelfTest
         foreach (var message in Verse.Log.Messages.Where(message => message.type != LogMessageType.Message && Seen.Add(message)))
         {
             string whole = message.text + "\n" + message.StackTrace;
-            if (!whole.Split('\n').Any(line => !line.Contains("SelfTest") && (line.Contains("RimSlop") || line.Contains("Rim Slop")))) continue;
+            if (!whole.Split('\n').Any(line => !line.Contains("SelfTest") && line.Contains("Unwritten"))) continue;
             string first = $"{message.type}: {message.text.Split('\n')[0]}";
             if (!run.errors.Contains(first)) { run.errors.Add(first); Append("errors.txt", [$"{When} {whole}\n"]); }
         }
@@ -274,7 +274,7 @@ public partial class SelfTest
     private static class SameWorld
     {
         private static bool Prepare() => Long;
-        private static void Prefix(ref string seedString) => seedString = "rimslop-" + Option("seed", 1);
+        private static void Prefix(ref string seedString) => seedString = "unwritten-" + Option("seed", 1);
     }
 
     [HarmonyPatch(typeof(TileFinder), nameof(TileFinder.RandomStartingTile))]

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // What one request used, as the service counted it. Dollars is null when nobody knows the model's price.
 public sealed record Used(long Read, long Written, double? Dollars);

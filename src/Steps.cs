@@ -8,7 +8,7 @@ using RimWorld;
 using Verse;
 using Verse.AI;
 
-namespace RimSlop;
+namespace Unwritten;
 
 public enum Outcome { Done, Later, Failed }
 
@@ -143,7 +143,7 @@ public static partial class Steps
                     var before = (check.InChoice, check.InChance, check.Tick, check.Latest, check.Since, check.Rares, check.WhyNot);
                     string whyNot = Text.Clean(Json.Str(choice, "if_not"), 400, lines: true);
                     check.WhyNot = whyNot != "" ? whyNot : Costs(choice).Any() ? WhyNot : "";
-                    (check.InChoice, check.InChance, check.Since, check.Rares, check.GiftValue) = (true, false, (RimSlop.Check.LongAgo, RimSlop.Check.LongAgo), [], gifts);
+                    (check.InChoice, check.InChance, check.Since, check.Rares, check.GiftValue) = (true, false, (Unwritten.Check.LongAgo, Unwritten.Check.LongAgo), [], gifts);
                     if (choice["steps"] is JsonArray list) CheckList(list, check, depth + 1);
                     (check.InChoice, check.InChance, check.Tick, check.Latest, check.Since, check.Rares, check.WhyNot) = before;
                     mostGifts = Math.Max(mostGifts, check.GiftValue);
@@ -182,7 +182,7 @@ public static partial class Steps
             }
             catch (Exception e)
             {
-                Log.Warning($"[Rim Slop] The step \"{kind} {Json.Str(step, "name")}\" failed and was skipped. {e}");
+                Log.Warning($"[Unwritten] The step \"{kind} {Json.Str(step, "name")}\" failed and was skipped. {e}");
                 outcome = scene.Fail($"{kind} {Json.Str(step, "name")} broke and was skipped ({Text.Clean(e.GetBaseException().Message, 100)})");
             }
             if (outcome == Outcome.Later)
@@ -537,7 +537,7 @@ public static partial class Steps
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
         if (step["choices"] is JsonArray choices)
         {
-            var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(Colony.ForPlayer(title), Colony.ForPlayer(text), DefDatabase<LetterDef>.GetNamed("RimSlop_Choice"));
+            var letter = (ChoiceLetter_Story)LetterMaker.MakeLetter(Colony.ForPlayer(title), Colony.ForPlayer(text), DefDatabase<LetterDef>.GetNamed("Unwritten_Choice"));
             letter.title = Colony.ForPlayer(title);
             letter.about = title + "\n" + text;
             letter.choices = choices.ToJsonString();
@@ -720,7 +720,7 @@ public static partial class Steps
         scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}", told: pawns.Count > 0);
         foreach (var pawn in pawns)
         {
-            var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
+            var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("Unwritten_StoryMood"));
             thought.reason = Colony.ForPlayer(Json.Str(step, "text"));
             thought.offset = Json.Num(step, "amount") ?? 0;
             thought.durationTicksOverride = Hours(Json.Num(step, "hours") ?? 24);

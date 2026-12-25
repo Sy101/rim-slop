@@ -10,7 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Broken: the compiler itself did not work, which says nothing about the code.
 public sealed record Built(Type Type, List<string> Problems, List<(string Type, string Name)> Names, string Broken = null);
@@ -22,10 +22,10 @@ public static class EventBuilder
 
     private static readonly ConcurrentDictionary<string, Task<Built>> Known = [];
     private static readonly Lazy<Compiler> Load = new(() =>
-        Assembly.LoadFrom(Path.Combine(CustomEventsMod.Instance.Content.RootDir, "Compiler", "RimSlop.Compiler.dll")).GetType("RimSlop.EventCompiler").GetMethod("Build").CreateDelegate<Compiler>());
+        Assembly.LoadFrom(Path.Combine(CustomEventsMod.Instance.Content.RootDir, "Compiler", "Unwritten.Compiler.dll")).GetType("Unwritten.EventCompiler").GetMethod("Build").CreateDelegate<Compiler>());
 
     // Approved code is kept on this computer, never in the save: a save from someone else can't bring its own.
-    private static string Folder => Path.Combine(GenFilePaths.ConfigFolderPath, "RimSlop", "Events");
+    private static string Folder => Path.Combine(GenFilePaths.ConfigFolderPath, "Unwritten", "Events");
 
     private static readonly string GameFolder = Path.GetDirectoryName(Environment.ProcessPath);
     private static readonly string[] References =

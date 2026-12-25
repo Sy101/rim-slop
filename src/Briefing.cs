@@ -7,7 +7,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Turns the live colony into a report. Every part has its own size limit, so the report stays small however old the colony is.
 public static class Briefing
@@ -86,7 +86,7 @@ public static class Briefing
         try { return read(); }
         catch (Exception e)
         {
-            Log.WarningOnce($"[Rim Slop] Left out of what the AI reads, because it broke: {what}. {e}", what.GetHashCode());
+            Log.WarningOnce($"[Unwritten] Left out of what the AI reads, because it broke: {what}. {e}", what.GetHashCode());
             return default;
         }
     }
@@ -303,7 +303,7 @@ public static class Briefing
         }
         catch (Exception e)
         {
-            Log.WarningOnce("[Rim Slop] A lookup failed. " + e, 0x51A3);
+            Log.WarningOnce("[Unwritten] A lookup failed. " + e, 0x51A3);
             result = "this lookup failed";
         }
         return $"--- {Text.Clean(kind, 20)}: {query} ---\n{WholeLines(result, kind == "colonist" ? Character.MaxFile : 2500)}";

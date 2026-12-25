@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // An AI on the player's computer. Model: empty if the player has to choose one.
 public sealed record Found(Service Service, string Address, string Model);

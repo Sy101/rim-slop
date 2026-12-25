@@ -6,7 +6,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Choosing who comes with an event: raiders, allies, visitors and traders.
 // The game never asks whether a faction it is given can come at all. A friend sent to raid is silently replaced by somebody else, and nobody minds the heat.
@@ -38,7 +38,7 @@ public static partial class Steps
         try { return FindHindrance(worker, parms, step, mostPoints); }
         catch (Exception e)
         {
-            Log.WarningOnce($"[Rim Slop] {worker.def.defName} failed while checking who can come. {e}", worker.def.shortHash ^ 0x51A4);
+            Log.WarningOnce($"[Unwritten] {worker.def.defName} failed while checking who can come. {e}", worker.def.shortHash ^ 0x51A4);
             return $"{Text.Clean(parms.faction.Name, 40)} can't come here now";
         }
     }

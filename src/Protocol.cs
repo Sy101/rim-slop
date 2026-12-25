@@ -1,4 +1,4 @@
-namespace RimSlop;
+namespace Unwritten;
 
 // What the AI is told, and the shape its answers must have.
 public static class Protocol

@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Asks any service that speaks OpenAI's "chat completions", which nearly all do. Knows nothing about the game.
 public static class WebAi

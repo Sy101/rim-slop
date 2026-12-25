@@ -9,7 +9,7 @@ using RimWorld.Planet;
 using Verse;
 using Verse.AI.Group;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Fights in the real game, and what the AI reads about them. The texts are also written to fights.txt in the test's data folder.
 public partial class SelfTest
@@ -104,8 +104,8 @@ public partial class SelfTest
         Check(came && all.Count == 1 && fight.foes.Count == raiders && going.StartsWith("GOING ON NOW at home") && going.Contains($"{raiders} of {Text.Clean(enemy.Name, 40)}") && going.Contains("immediate attack, edge walk in") && fight.points > 0, $"a fight that is going on is in the report: {going}");
         Slay(Map.mapPawns.SpawnedPawnsInFaction(enemy)[0]);
         string before = fight.Line;
-        GameDataSaveLoader.SaveGame("rimslop");
-        GameDataSaveLoader.LoadGame("rimslop");
+        GameDataSaveLoader.SaveGame("unwritten");
+        GameDataSaveLoader.LoadGame("unwritten");
         yield return 0;
         while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
         foreach (int _ in Frames(5)) yield return 0;

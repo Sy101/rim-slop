@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // A custom event that is still only an idea.
 public class Draft : IExposable
@@ -77,7 +77,7 @@ public class Workshop : AddOn
         if (!offered || answer["custom"] is not JsonObject idea) return null;
         string what = Text.Clean(Json.Str(idea, "idea"), 1000, lines: true), missing = Text.Clean(Json.Str(idea, "missing"), 400), title = Text.Clean(Json.Str(idea, "title"), 60), why = Text.Clean(Json.Str(idea, "why"), 200);
         if (what == "" || missing == "") return null;
-        Log.Message("[Rim Slop] A custom event is needed: " + missing);
+        Log.Message("[Unwritten] A custom event is needed: " + missing);
         float days = Math.Clamp(Json.Num(idea, "in_days") ?? 5, MinDays, MaxDays);
         return () =>
         {
@@ -159,7 +159,7 @@ public class Workshop : AddOn
             try { writer = new EventWriter(draft, Colony.HomeOf(draft.mapId)); }
             catch (Exception e)
             {
-                Log.Warning("[Rim Slop] Could not start on a custom event. " + e);
+                Log.Warning("[Unwritten] Could not start on a custom event. " + e);
                 GiveUp(draft, "something went wrong while preparing it");
                 return;
             }
@@ -287,7 +287,7 @@ public class Workshop : AddOn
         string problem = Rehearsal.On ? Rehearsal.Watch(run, part) : run.Call(part);
         if (problem != null)
         {
-            Log.Warning($"[Rim Slop] The custom event \"{run.title}\" was stopped. {problem}");
+            Log.Warning($"[Unwritten] The custom event \"{run.title}\" was stopped. {problem}");
             Master.Note($"\"{run.title}\" was stopped, because something in it went wrong.");
         }
         if (run.ended) running.Remove(run);
@@ -306,7 +306,7 @@ public class Workshop : AddOn
         running.Clear();
     }
 
-    // In a node of its own, which is where Rim Slop itself kept this when custom events were still a part of it.
+    // In a node of its own, which is where Unwritten itself kept this when custom events were still a part of it.
     public override void ExposeData()
     {
         if (!Scribe.EnterNode("workshop")) return;

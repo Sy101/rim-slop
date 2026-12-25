@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Allies who come to help in a fight. The game's own component picks its moments in advance, all over the year, so they almost never meet a fight.
 // This one throws its dice while the fight is going on, and counts the days since they last came.

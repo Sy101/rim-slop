@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Unsent: it failed before anything was asked, so it cost no request.
 // Used: what it cost, also when the answer was no good. Null if the service didn't say.
@@ -104,7 +104,7 @@ public static class Programs
     private static async Task<(string output, string errors, int exitCode)> Run(Service service, string program, string[] arguments, string input, TimeSpan timeout, CancellationToken cancel, string until = null)
     {
         // An empty folder, so the program has no project to look at.
-        string folder = Path.Combine(Path.GetTempPath(), "RimSlop-empty");
+        string folder = Path.Combine(Path.GetTempPath(), "Unwritten-empty");
         Directory.CreateDirectory(folder);
         var start = new ProcessStartInfo(program)
         {
@@ -124,8 +124,8 @@ public static class Programs
         string[] notThePlan = service.Id switch { "claude" => ["ANTHROPIC_", "CLAUDE_CODE_USE_"], "codex" => ["CODEX_API_KEY", "OPENAI_"], _ => [] };
         foreach (string name in start.Environment.Keys.Where(name => notThePlan.Any(each => name.StartsWith(each, StringComparison.OrdinalIgnoreCase))).ToList()) start.Environment.Remove(name);
         // Says openly who is asking, as T3 Code does. Each program reads only its own.
-        start.Environment["CLAUDE_CODE_ENTRYPOINT"] = "rim-slop";
-        start.Environment["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] = "Rim Slop";
+        start.Environment["CLAUDE_CODE_ENTRYPOINT"] = "unwritten";
+        start.Environment["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] = "Unwritten";
 
         using var process = Process.Start(start);
         lock (Running) Running.Add(process);
@@ -223,7 +223,7 @@ public static class Programs
             if (service.Id == "codex")
             {
                 const string Questions = """
-                    {"id":1,"method":"initialize","params":{"clientInfo":{"name":"rimslop","version":"1.0"}}}
+                    {"id":1,"method":"initialize","params":{"clientInfo":{"name":"unwritten","version":"1.0"}}}
                     {"method":"initialized"}
                     {"id":2,"method":"account/rateLimits/read"}
 
@@ -262,7 +262,7 @@ public static class Programs
     {
         // The rules replace Codex's own, which are about programming. It only takes them from a file.
         // A file for each set of rules, because an add-on can ask for something of its own while a plan is made.
-        string file = Path.Combine(Path.GetTempPath(), $"RimSlop-rules-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rules)))[..12]}.md");
+        string file = Path.Combine(Path.GetTempPath(), $"Unwritten-rules-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rules)))[..12]}.md");
         File.WriteAllText(file, rules);
         // Codex stops at a switch it doesn't know, but keeps knowing old ones. All of these exist in 0.180.
         string[] off = ["shell_tool", "unified_exec", "code_mode_host", "apps", "plugins", "hooks", "view_image", "image_generation", "browser_use", "computer_use", "memories", "goals", "sleep_tool"];

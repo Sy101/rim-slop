@@ -1,4 +1,4 @@
-namespace RimSlop;
+namespace Unwritten;
 
 // What the AI is told about custom events, and what the one who writes them is told.
 public static class EventProtocol

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
   <MainButtonDef>
-    <defName>RimSlop_Story</defName>
+    <defName>Unwritten_Story</defName>
     <label>story</label>
     <description>See what the AI storyteller is doing and change its settings.</description>
-    <workerClass>RimSlop.MainButtonWorker_Story</workerClass>
-    <tabWindowClass>RimSlop.MainTabWindow_Story</tabWindowClass>
+    <workerClass>Unwritten.MainButtonWorker_Story</workerClass>
+    <tabWindowClass>Unwritten.MainTabWindow_Story</tabWindowClass>
     <order>68</order>
   </MainButtonDef>
 
-  <LetterDef Name="RimSlop_Choice">
-    <defName>RimSlop_Choice</defName>
-    <letterClass>RimSlop.ChoiceLetter_Story</letterClass>
+  <LetterDef Name="Unwritten_Choice">
+    <defName>Unwritten_Choice</defName>
+    <letterClass>Unwritten.ChoiceLetter_Story</letterClass>
     <color>(180, 175, 125)</color>
     <flashInterval>90</flashInterval>
     <flashColor>(180, 175, 125)</flashColor>
@@ -19,33 +19,33 @@
     <pauseMode>AnyLetter</pauseMode>
   </LetterDef>
 
-  <LetterDef ParentName="RimSlop_Choice">
-    <defName>RimSlop_Send</defName>
-    <letterClass>RimSlop.ChoiceLetter_Send</letterClass>
+  <LetterDef ParentName="Unwritten_Choice">
+    <defName>Unwritten_Send</defName>
+    <letterClass>Unwritten.ChoiceLetter_Send</letterClass>
   </LetterDef>
 
-  <LetterDef ParentName="RimSlop_Choice">
-    <defName>RimSlop_Answer</defName>
-    <letterClass>RimSlop.ChoiceLetter_Answer</letterClass>
+  <LetterDef ParentName="Unwritten_Choice">
+    <defName>Unwritten_Answer</defName>
+    <letterClass>Unwritten.ChoiceLetter_Answer</letterClass>
     <color>(214, 190, 255)</color>
   </LetterDef>
 
-  <LetterDef ParentName="RimSlop_Choice">
-    <defName>RimSlop_Listening</defName>
-    <letterClass>RimSlop.Letter_Listening</letterClass>
+  <LetterDef ParentName="Unwritten_Choice">
+    <defName>Unwritten_Listening</defName>
+    <letterClass>Unwritten.Letter_Listening</letterClass>
     <color>(214, 190, 255)</color>
   </LetterDef>
 
   <JobDef>
-    <defName>RimSlop_Pray</defName>
-    <driverClass>RimSlop.JobDriver_Pray</driverClass>
+    <defName>Unwritten_Pray</defName>
+    <driverClass>Unwritten.JobDriver_Pray</driverClass>
     <reportString>praying.</reportString>
     <casualInterruptible>false</casualInterruptible>
   </JobDef>
 
   <ThoughtDef>
-    <defName>RimSlop_StoryMood</defName>
-    <thoughtClass>RimSlop.Thought_Story</thoughtClass>
+    <defName>Unwritten_StoryMood</defName>
+    <thoughtClass>Unwritten.Thought_Story</thoughtClass>
     <durationDays>1</durationDays>
     <!-- The game counts the first limit over all reasons together, the second for each reason. -->
     <stackLimit>300</stackLimit>

@@ -13,7 +13,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="RimSlop.CustomEvents" />
+    <InternalsVisibleTo Include="Unwritten.CustomEvents" />
     <Reference Include="Assembly-CSharp;UnityStubs;Waylith;Waylith.Windowing" HintPath="$(RimWorldDir)\%(Identity).dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(HarmonyDir)\0Harmony.dll" Private="false" />
   </ItemGroup>
@@ -22,7 +22,7 @@
     <GetFileHash Files="@(Compile)"><Output TaskParameter="Items" ItemName="Hashed" /></GetFileHash>
     <PropertyGroup><AllHashes>@(Hashed->'%(FileHash)', '')</AllHashes></PropertyGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)BuildNumber.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
-        Lines="namespace RimSlop%3B internal static class BuildNumber { public const int Built = $([MSBuild]::StableStringHash($(AllHashes)))%3B public static readonly int Loaded = Built%3B }" />
+        Lines="namespace Unwritten%3B internal static class BuildNumber { public const int Built = $([MSBuild]::StableStringHash($(AllHashes)))%3B public static readonly int Loaded = Built%3B }" />
     <ItemGroup><Compile Include="$(IntermediateOutputPath)BuildNumber.cs" /></ItemGroup>
   </Target>
 </Project>

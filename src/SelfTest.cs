@@ -14,16 +14,16 @@ using Verse;
 using Verse.AI;
 using Verse.AI.Group;
 
-namespace RimSlop;
+namespace Unwritten;
 
-// Debug builds only. test.ps1 starts the game with -rimsloptest (fake Claude), -rimsloplive (the real one) or -rimsloplong (LongRun.cs) and reads selftest.txt.
+// Debug builds only. test.ps1 starts the game with -unwrittentest (fake Claude), -unwrittenlive (the real one) or -unwrittenlong (LongRun.cs) and reads selftest.txt.
 public partial class SelfTest(Game game) : GameComponent
 {
-    private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-rimsloptest");
-    private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-rimsloplive");
+    private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("-unwrittentest");
+    private static readonly bool Live = Environment.GetCommandLineArgs().Contains("-unwrittenlive");
     internal static Func<IEnumerable<int>> Other; // What an add-on tests instead.
     private static bool On => Enabled || Live || Bench || Long;
-    internal static readonly string Fake = Environment.GetEnvironmentVariable("RIMSLOP_FAKE");
+    internal static readonly string Fake = Environment.GetEnvironmentVariable("UNWRITTEN_FAKE");
     private static readonly List<string> Results = [];
     private static IEnumerator<int> script;
     private static int answers;
@@ -137,7 +137,7 @@ public partial class SelfTest(Game game) : GameComponent
         if (Letter("Nothing to choose") != null) Find.LetterStack.RemoveLetter(empty);
     }
 
-    internal static readonly string Saved = Environment.GetEnvironmentVariable("RIMSLOP_SAVED"); // A save that test.ps1 -Custom made with the add-on, or without it.
+    internal static readonly string Saved = Environment.GetEnvironmentVariable("UNWRITTEN_SAVED"); // A save that test.ps1 -Custom made with the add-on, or without it.
 
     internal static IEnumerable<int> Load(string name)
     {
@@ -151,7 +151,7 @@ public partial class SelfTest(Game game) : GameComponent
     // A colony with a draft, a planned and a running custom event and an open question goes on without the add-on.
     private static IEnumerable<int> WithoutAddOn()
     {
-        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         (Set.timeoutSeconds, Set.callLimit) = (5, 1000);
         foreach (int _ in Load(Saved)) yield return 0;
         Check(Master.AddOn.GetType() == typeof(AddOn) && Map.mapPawns.FreeColonistsCount > 0, "the colony loads without the add-on");
@@ -163,13 +163,13 @@ public partial class SelfTest(Game game) : GameComponent
         string told = File.ReadAllText(Directory.GetFiles(Fake, "args-*.txt").Order().Last()) + LastReport.Split("--- RECENT DAYS ---")[0].Replace("custom event \"The hunted stranger\"", "") + LastReport.Split("--- YOUR NOTES ---")[^1];
         Check(Master.Problem == "" && !told.Contains("custom", StringComparison.OrdinalIgnoreCase), $"the AI goes on planning and hears nothing of custom events: {Master.Problem} {string.Join(" | ", told.Split('\n').Where(line => line.Contains("custom", StringComparison.OrdinalIgnoreCase)))}");
         foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
-        GameDataSaveLoader.SaveGame("rimslop-without");
-        Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("rimslop-without")).Contains("ChoiceLetter_Custom"), "saved again, nothing of it is left");
+        GameDataSaveLoader.SaveGame("unwritten-without");
+        Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("unwritten-without")).Contains("ChoiceLetter_Custom"), "saved again, nothing of it is left");
     }
 
     private static IEnumerable<int> Script()
     {
-        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         (Set.model, Set.effort, Set.timeoutSeconds) = ("claude-opus-5-5", "high", 5);
         (Set.correctionModel, Set.correctionEffort) = ("claude-haiku-5-5", "max");
         Set.callLimit = 1000;
@@ -194,7 +194,7 @@ public partial class SelfTest(Game game) : GameComponent
                 {"label":"Pay him","steps":[{"do":"take_items","name":"steel","amount":30},{"do":"delay","hours":1},{"do":"items","name":"herbal medicine","amount":7},{"do":"mood","who":"all","amount":4,"hours":24,"text":"helped a stranger"},{"do":"chance","percent":99,"steps":[{"do":"letter","title":"He was grateful","text":"He waves.\nThen he leaves.","tone":"good"}],"otherwise":[{"do":"letter","title":"He was grateful","text":"He nods."}]}]},
                 {"label":"Pay with gold","steps":[{"do":"take_items","name":"gold","amount":4999}]},
                 {"label":"Send him away","steps":[]}]}]},
-             {"title":"Broken mod event","in_hours":1,"steps":[{"do":"event","name":"RimSlopTest_Throws"},{"do":"letter","title":"After the crash","text":"The story goes on."}]}]
+             {"title":"Broken mod event","in_hours":1,"steps":[{"do":"event","name":"UnwrittenTest_Throws"},{"do":"letter","title":"After the crash","text":"The story goes on."}]}]
             """, ""","weather":[{"name":"SKY","hours":5},{"name":"clear","hours":9},{"name":"SKY","hours":7}],"chronicle_add":"They landed." """.Replace("SKY", sky)));
         foreach (int _ in PlanRound()) yield return 0;
 
@@ -208,7 +208,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(reports[1].Contains("MedicineHerbal") && reports[1].Contains(two.LabelShort) && reports[1].Contains("unknown kind"), "lookups are answered from the game");
         Check(reports[2].Contains("RaidEnmy") && reports[2].Contains("gifts in this event are worth 40") && reports[2].Contains("only allowed inside a choice"), "mistakes are sent back with reasons");
         IncidentWorker_Broken.CheckBreaks = false;
-        Check(!reports[0].Contains("RimSlopTest_BadCheck") && reports[0].Contains("RimSlopTest_Throws"), "an event that breaks while checked is left out");
+        Check(!reports[0].Contains("UnwrittenTest_BadCheck") && reports[0].Contains("UnwrittenTest_Throws"), "an event that breaks while checked is left out");
         Check(Master.Plans.Count == 3 && Master.Sky.Count == 2, $"three events and two more weathers are planned: {Master.Plans.Count}, {Master.Sky.Count}");
         string Sky() => Map.weatherManager.curWeather.defName;
         Check(Sky() == sky, "the first weather starts with the plan: " + Sky());
@@ -264,8 +264,8 @@ public partial class SelfTest(Game game) : GameComponent
         string before = Snapshot();
         for (int round = 0; round < 2; round++) // Twice, because a line break in a saved text changes again the second time.
         {
-            GameDataSaveLoader.SaveGame("rimslop");
-            GameDataSaveLoader.LoadGame("rimslop");
+            GameDataSaveLoader.SaveGame("unwritten");
+            GameDataSaveLoader.LoadGame("unwritten");
             yield return 0;
             while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
             foreach (int _ in Frames(5)) yield return 0;
@@ -284,7 +284,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(steelLeft == steel - 30 && Letter("He was grateful") != null && feeling == "Helped a stranger 4", $"the consequences inside the choice happen after loading: steel {steel} to {steelLeft}, mood {feeling}");
 
         // A question that lost its choices, at the moment the game opens it by itself.
-        CloseEmpty((ChoiceLetter)LetterMaker.MakeLetter("Nothing to choose", "x", DefDatabase<LetterDef>.GetNamed("RimSlop_Choice")));
+        CloseEmpty((ChoiceLetter)LetterMaker.MakeLetter("Nothing to choose", "x", DefDatabase<LetterDef>.GetNamed("Unwritten_Choice")));
 
         // 3. The AI decides held rolls. First every kind of roll is caught.
         WakeAll();
@@ -433,7 +433,7 @@ public partial class SelfTest(Game game) : GameComponent
         reactor.Destroy();
         Check(calm == 0 && siege >= 8, $"in 15 days with the ship starting up there are {siege} raids, and {calm} without it");
         foreach (int _ in Frames(20)) yield return 0;
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("standin");
         foreach (int _ in Frames(20)) yield return 0;
@@ -539,13 +539,13 @@ public partial class SelfTest(Game game) : GameComponent
         Check(ProblemReport.Write().Contains("REQUEST: Writing a chapter, at "), "the problem report has the failed chapter");
         Say(JsonNode.Parse($$"""{"title":"The Tree","text":"{{hero}} dug a hole.\n\nBy evening there was a tree in it, no taller than a hand, and everybody had an opinion about where it should have gone."}"""));
         Set.service = "claude-key"; // Paid, to see that it is counted.
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "api_key");
         Master.WriteChapter();
         Master.WriteChapter();
         while (Master.WritesChapter) yield return 0;
         string request = LastReport;
         Check(Set.UsageDetails?.Contains(": 12,000 tokens sent and 800 written") == true, "a chapter is in the cost: " + Set.Usage);
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
         Set.service = "claude";
         ((Dictionary<string, Spent>)AccessTools.Field(typeof(Settings), "spent").GetValue(Set)).Clear(); // The test of the cost begins at zero.
         Check(Asked == sent + 2 && Master.Chapters.Count == chapters + 1 && !Master.Chapters[^1].text.Contains('#'), $"a chapter takes one request, also with a double click: {Asked - sent - 1}, {Master.Chapters[^1].text}");
@@ -574,7 +574,7 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         var welcome = Find.WindowStack.WindowOfType<Dialog_Welcome>();
         Check(patient && welcome != null && welcome.height > 100 && welcome.height <= welcome.Room, $"the welcome comes after the introduction, and its text fits: {welcome?.height:0} of {welcome?.Room:0}");
-        Check(!RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set).Contains("not tested yet"), "it says that the AI was found, and no more: " + Dialog_Welcome.Status(Set));
+        Check(!UnwrittenMod.Instance.Works && Dialog_Welcome.Status(Set).Contains("not tested yet"), "it says that the AI was found, and no more: " + Dialog_Welcome.Status(Set));
         ScreenshotTaker.TakeNonSteamShot("welcome");
         foreach (int _ in Frames(20)) yield return 0;
         var (service, model) = (Set.service, Set.model);
@@ -598,60 +598,60 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(20)) yield return 0;
         Set.program = real;
         Find.Storyteller.def = usual;
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
-        RimSlopMod.Instance.TestConnection(Set);
-        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
-        Check(RimSlopMod.Instance.Failed && Dialog_Welcome.Status(Set).Contains("found a problem"), "after a test that failed it doesn't say that nothing was tested: " + Dialog_Welcome.Status(Set));
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
+        UnwrittenMod.Instance.TestConnection(Set);
+        while (!UnwrittenMod.Instance.test.IsCompleted) yield return 0;
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
+        Check(UnwrittenMod.Instance.Failed && Dialog_Welcome.Status(Set).Contains("found a problem"), "after a test that failed it doesn't say that nothing was tested: " + Dialog_Welcome.Status(Set));
         // As the player does it: into the settings, test, and back.
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        RimSlopMod.Instance.TestConnection(Set);
-        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
+        UnwrittenMod.Instance.TestConnection(Set);
+        while (!UnwrittenMod.Instance.test.IsCompleted) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
         foreach (int _ in Frames(5)) yield return 0;
-        Check(RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set) == "Claude Code is signed in with your Claude plan.", "after the test the welcome shows what it found: " + Dialog_Welcome.Status(Set));
+        Check(UnwrittenMod.Instance.Works && Dialog_Welcome.Status(Set) == "Claude Code is signed in with your Claude plan.", "after the test the welcome shows what it found: " + Dialog_Welcome.Status(Set));
         ScreenshotTaker.TakeNonSteamShot("welcome-tested");
         foreach (int _ in Frames(20)) yield return 0;
         welcome?.Close(false);
-        Check(RimSlopMod.Instance.test == null, "and it is forgotten once the welcome is closed");
+        Check(UnwrittenMod.Instance.test == null, "and it is forgotten once the welcome is closed");
         foreach (int _ in Frames(5)) yield return 0;
-        Check(!Find.WindowStack.IsOpen<Dialog_Welcome>() && LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod)).welcomed, "once closed, the welcome never comes again");
+        Check(!Find.WindowStack.IsOpen<Dialog_Welcome>() && LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod)).welcomed, "once closed, the welcome never comes again");
 
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
-        foreach (var page in Enum.GetValues<RimSlopMod.Page>())
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
+        foreach (var page in Enum.GetValues<UnwrittenMod.Page>())
         {
-            RimSlopMod.Instance.page = page;
+            UnwrittenMod.Instance.page = page;
             foreach (int _ in Frames(40)) yield return 0;
-            if (page == RimSlopMod.Page.AI)
+            if (page == UnwrittenMod.Page.AI)
             {
                 asked = Asked;
-                while (!RimSlopMod.Instance.plan.IsCompleted) yield return 0;
+                while (!UnwrittenMod.Instance.plan.IsCompleted) yield return 0;
                 foreach (int _ in Frames(5)) yield return 0;
-                Check(RimSlopMod.Instance.plan.Result?.Count == 3 && Asked == asked, "the settings know how much of the plan is used, without a request");
+                Check(UnwrittenMod.Instance.plan.Result?.Count == 3 && Asked == asked, "the settings know how much of the plan is used, without a request");
             }
             ScreenshotTaker.TakeNonSteamShot("settings-" + page.ToString().ToLowerInvariant());
-            Check(RimSlopMod.Instance.height is > 100 and <= 528, $"the {page} settings fit without scrolling: {RimSlopMod.Instance.height:0}"); // The room a page has in the game's settings window.
+            Check(UnwrittenMod.Instance.height is > 100 and <= 528, $"the {page} settings fit without scrolling: {UnwrittenMod.Instance.height:0}"); // The room a page has in the game's settings window.
             foreach (int _ in Frames(20)) yield return 0;
-            if (page != RimSlopMod.Page.Advanced) continue;
-            (Set.correctionModel, Set.correctionEffort, RimSlopMod.Instance.typing) = ("--no", "xhigh", "Correct a plan");
+            if (page != UnwrittenMod.Page.Advanced) continue;
+            (Set.correctionModel, Set.correctionEffort, UnwrittenMod.Instance.typing) = ("--no", "xhigh", "Correct a plan");
             foreach (int _ in Frames(40)) yield return 0;
             ScreenshotTaker.TakeNonSteamShot("settings-typing");
-            Check(RimSlopMod.Instance.height <= 528 && Set.Correcting.model == Set.Planning.model, $"while a model name is typed they still fit, and what can't be one is not used: {RimSlopMod.Instance.height:0}");
+            Check(UnwrittenMod.Instance.height <= 528 && Set.Correcting.model == Set.Planning.model, $"while a model name is typed they still fit, and what can't be one is not used: {UnwrittenMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
-            (Set.correctionModel, Set.correctionEffort, RimSlopMod.Instance.typing) = ("", "", null);
+            (Set.correctionModel, Set.correctionEffort, UnwrittenMod.Instance.typing) = ("", "", null);
         }
-        RimSlopMod.Instance.page = RimSlopMod.Page.AI;
+        UnwrittenMod.Instance.page = UnwrittenMod.Page.AI;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
         // A program that is installed while the settings are open.
         string typed = Set.program;
-        Set.program = Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlop-late.exe");
+        Set.program = Path.Combine(GenFilePaths.SaveDataFolderPath, "Unwritten-late.exe");
         File.Delete(Set.program);
-        bool early = RimSlopMod.ShownPath(Set) != null;
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        bool early = UnwrittenMod.ShownPath(Set) != null;
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-not-installed");
-        Check(RimSlopMod.Instance.height <= 528, $"the settings fit when nothing is installed: {RimSlopMod.Instance.height:0}");
+        Check(UnwrittenMod.Instance.height <= 528, $"the settings fit when nothing is installed: {UnwrittenMod.Instance.height:0}");
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
@@ -672,17 +672,17 @@ public partial class SelfTest(Game game) : GameComponent
         File.WriteAllText(Set.program, "");
         bool planning = Set.Missing == null;
         for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 1.2;) yield return 0;
-        Check(!early && planning && RimSlopMod.ShownPath(Set) == Set.program, "planning finds a new program at once, the settings within a second");
+        Check(!early && planning && UnwrittenMod.ShownPath(Set) == Set.program, "planning finds a new program at once, the settings within a second");
         File.Delete(Set.program);
         Set.program = typed;
-        Check(RimSlopMod.ShownPath(Set) == typed, "and a typed location counts at once");
+        Check(UnwrittenMod.ShownPath(Set) == typed, "and a typed location counts at once");
 
         // Signed out, the connection test says so, and nothing is asked until the player has fixed it.
         var failures = AccessTools.Field(typeof(GameMaster), "failures");
-        var mod = RimSlopMod.Instance;
+        var mod = UnwrittenMod.Instance;
         asked = Asked;
         int used = Set.CallsUsed;
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
         Find.WindowStack.Add(new Dialog_ModSettings(mod));
         mod.TestConnection(Set);
         while (!mod.test.IsCompleted) yield return 0;
@@ -702,7 +702,7 @@ public partial class SelfTest(Game game) : GameComponent
         int wait = Master.NextPlanTick - Find.TickManager.TicksGame;
         Check(Master.Problem.Contains("not signed in") && Asked == asked && Set.CallsUsed == used && Master.Decisions.Count == lines && (int)failures.GetValue(Master) == 1 && wait <= 4 * GenDate.TicksPerHour,
             $"signed out, no request is used, it is written down once, and the wait stays short: {wait} ticks, {Set.CallsUsed - used} requests, {Master.Problem}");
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
         Find.WindowStack.Add(new Dialog_ModSettings(mod));
         mod.TestConnection(Set);
         while (!mod.test.IsCompleted) yield return 0;
@@ -738,7 +738,7 @@ public partial class SelfTest(Game game) : GameComponent
         Set.service = "claude";
         foreach (int _ in Frames(5)) yield return 0;
         Check(renamed && Ready() is [var back] && back.Text.Resolve().Contains("Claude plan"), "the letter always names the service that would get it");
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story-send");
         foreach (int _ in Frames(20)) yield return 0;
@@ -767,7 +767,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Find.LetterStack.LastTopY - top == 42, $"it is drawn like any other letter until it is dismissed: {top} and {Find.LetterStack.LastTopY}");
         letters.AddRange(others);
         Check(second && Ready().Length == 0 && Master.AwaitsClick && new Alert_Send().GetReport().active, "it gets a letter of its own, which doesn't come back once dismissed, but the alert stays");
-        Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", "x", DefDatabase<LetterDef>.GetNamed("RimSlop_Send")));
+        Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", "x", DefDatabase<LetterDef>.GetNamed("Unwritten_Send")));
         bool old = Kept();
         Master.LoadedGame();
         Check(old && !Kept(), "one that an older version left in the save is taken away");
@@ -869,12 +869,12 @@ public partial class SelfTest(Game game) : GameComponent
         (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == asked && Master.Problem.Contains("no API key for OpenAI"), "without a key nothing is asked: " + Master.Problem);
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story-no-key");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.EscapeCurrentTab(false);
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-no-key");
         foreach (int _ in Frames(20)) yield return 0;
@@ -884,22 +884,22 @@ public partial class SelfTest(Game game) : GameComponent
         (Set.correctionModel, Set.correctionEffort) = ("gpt-6-luna", "medium");
         Set.Write();
         // What the game does when it starts.
-        var loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        var loaded = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program && loaded.CallsUsed == Set.CallsUsed && Set.CallsUsed > 0, "service, model, key, a typed path and the requests used are still there after a restart");
         Check(loaded.Correcting == Set.Correcting && Set.Correcting.model == "gpt-6-luna", $"so is the model for corrections: {loaded.Correcting}");
         (Set.correctionModel, Set.correctionEffort) = ("", "");
 
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-openai");
         foreach (int _ in Frames(20)) yield return 0;
-        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         foreach (string id in (string[])["antigravity", "claude-key"])
         {
             (Set.service, Set.model) = (id, Service.Get(id).DefaultModel);
             foreach (int _ in Frames(40)) yield return 0;
             ScreenshotTaker.TakeNonSteamShot("settings-" + id);
-            Check(RimSlopMod.Instance.height <= 528, $"the settings of {id} fit without scrolling: {RimSlopMod.Instance.height:0}");
+            Check(UnwrittenMod.Instance.height <= 528, $"the settings of {id} fit without scrolling: {UnwrittenMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
         }
         int port; // A free one, because several tests can run at once.
@@ -909,7 +909,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Set.Address == $"http://localhost:{port}/v1", "an address without /v1 is completed");
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-local");
-        Check(RimSlopMod.Instance.height <= 528, $"the settings fit while no local model is chosen: {RimSlopMod.Instance.height:0}");
+        Check(UnwrittenMod.Instance.height <= 528, $"the settings fit while no local model is chosen: {UnwrittenMod.Instance.height:0}");
         foreach (int _ in Frames(20)) yield return 0;
         Set.model = "qwen3:8b";
         foreach (int _ in Frames(40)) yield return 0;
@@ -922,12 +922,12 @@ public partial class SelfTest(Game game) : GameComponent
         server.Prefixes.Add(Set.Address + "/");
         server.Start();
         int used = Set.CallsUsed;
-        RimSlopMod.Instance.TestConnection(Set);
+        UnwrittenMod.Instance.TestConnection(Set);
         var test = server.GetContextAsync();
         while (!test.IsCompleted) yield return 0;
         test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes(Ok), false);
-        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
-        Check(RimSlopMod.Instance.Works && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
+        while (!UnwrittenMod.Instance.test.IsCompleted) yield return 0;
+        Check(UnwrittenMod.Instance.Works && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + UnwrittenMod.Instance.test.Result);
         var body = Task.Run(async () =>
         {
             var context = await server.GetContextAsync();
@@ -942,57 +942,57 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Set.UsageDetails == null && Set.Usage.EndsWith("in the last hour."), "a local model has no cost: " + Set.Usage);
 
         // What a key costs: a connection test at OpenAI, played by the same server, with no window open to see it end.
-        var harmony = new Harmony("Sy101.RimSlop.Address");
+        var harmony = new Harmony("Sy101.Unwritten.Address");
         string local = Set.Address;
         harmony.Patch(AccessTools.PropertyGetter(typeof(Settings), nameof(Settings.Address)), postfix: new HarmonyMethod(typeof(SelfTest), nameof(OurServer)));
         ourServer = local;
         (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
         Check(Set.UsageDetails == null, "before the first request there is no cost");
-        RimSlopMod.Instance.TestConnection(Set);
+        UnwrittenMod.Instance.TestConnection(Set);
         test = server.GetContextAsync();
         while (!test.IsCompleted) yield return 0;
         test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes(Ok), false);
-        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        while (!UnwrittenMod.Instance.test.IsCompleted) yield return 0;
         Check(Set.Usage.EndsWith(" 12,000 tokens so far, about $0.04 (estimate)."), "a connection test at OpenAI costs what its tokens do: " + Set.Usage);
         harmony.UnpatchAll(harmony.Id);
 
         // Through Claude Code with a key: a lookup, a plan with a mistake and its correction.
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "api_key");
         (Set.service, Set.model) = ("claude-key", "sonnet");
         asked = Asked;
         Say(JsonNode.Parse("""{"lookups":[{"kind":"events","query":"trader"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
         Say(Answer("""[{"title":"Bad","in_hours":2,"steps":[{"do":"event","name":"RaidEnmy"}]}]"""));
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
         Check(Asked == asked + 3 && Set.Usage.EndsWith(" 38,400 tokens so far, about $0.10 (estimate).") && Set.UsageDetails.Contains(": 36,000 tokens sent and 2,400 written"), $"lookup, plan and correction all count: {Asked - asked} requests. {Set.Usage} {Set.UsageDetails}");
         // As a player sees it: the normal limit, and without the game asking for a name in front of it.
         Set.callLimit = new Settings().callLimit;
-        AccessTools.Field(typeof(RimSlopMod), "limitText").SetValue(RimSlopMod.Instance, null);
+        AccessTools.Field(typeof(UnwrittenMod), "limitText").SetValue(UnwrittenMod.Instance, null);
         times.RemoveRange(0, times.Count - 3);
         foreach (var window in Find.WindowStack.Windows.OfType<Dialog_GiveName>().ToList()) window.Close(false);
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story-cost");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.EscapeCurrentTab(false);
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-cost");
-        Check(RimSlopMod.Instance.height <= 528, $"with the cost, the settings still fit: {RimSlopMod.Instance.height:0}");
+        Check(UnwrittenMod.Instance.height <= 528, $"with the cost, the settings still fit: {UnwrittenMod.Instance.height:0}");
         foreach (int _ in Frames(20)) yield return 0;
         Set.Answered(Set.Service, new AiReply(null, "x", Used: new Used(1_234_567, 80_000, null)));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-cost-unknown");
-        Check(Set.Usage.EndsWith(" 1,352,967 tokens so far, about $0.10 (estimate). The price of 1,314,567 of them is not known.") && RimSlopMod.Instance.height <= 528, $"a model without a price adds only its tokens: {Set.Usage} {RimSlopMod.Instance.height:0}");
+        Check(Set.Usage.EndsWith(" 1,352,967 tokens so far, about $0.10 (estimate). The price of 1,314,567 of them is not known.") && UnwrittenMod.Instance.height <= 528, $"a model without a price adds only its tokens: {Set.Usage} {UnwrittenMod.Instance.height:0}");
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("story-cost-unknown");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.EscapeCurrentTab(false);
-        loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        loaded = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check(loaded.Usage == Set.Usage && loaded.UsageDetails == Set.UsageDetails, "the cost is still there after a restart: " + loaded.Usage);
         loaded.service = "openai";
         Check(loaded.Usage.EndsWith(" 12,000 tokens so far, about $0.04 (estimate)."), "and each service has its own: " + loaded.Usage);
@@ -1004,7 +1004,7 @@ public partial class SelfTest(Game game) : GameComponent
         (Set.service, Set.model) = ("local", "qwen3:8b");
         Set.Key = Secret;
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Log.Warning($"[Rim Slop] A test: {home} {Secret}");
+        Log.Warning($"[Unwritten] A test: {home} {Secret}");
         var refusing = Task.Run(async () => (await server.GetContextAsync()).Response.Close(System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["note"] = $"No plan for {Secret} in {home}\\models. The end." }.ToJsonString()), false));
         foreach (int _ in PlanRound()) yield return 0;
         string report = ProblemReport.Write();
@@ -1020,7 +1020,7 @@ public partial class SelfTest(Game game) : GameComponent
         early.Reply = late.Reply = Task.FromResult(new AiReply(null, "No."));
         early.Problem = "Too late.";
         Set.keys["mistral"] = "Zq8abcdefghijklmnop0pLm";
-        Log.Warning("[Rim Slop] " + new string('x', 481) + Set.keys["mistral"] + new string('x', 1000));
+        Log.Warning("[Unwritten] " + new string('x', 481) + Set.keys["mistral"] + new string('x', 1000));
         report = ProblemReport.Write();
         Set.keys.Remove("mistral");
         Check(report.Contains("THE PLAN") && report.Contains("THE EVENT") && report.Contains("Problem: Too late."), "a request that fails after a later one was sent is in the report too");
@@ -1050,7 +1050,7 @@ public partial class SelfTest(Game game) : GameComponent
     private static IEnumerable<int> BrokenReports()
     {
         void Put(string name, object value) => AccessTools.Field(typeof(GameMaster), name).SetValue(Master, value);
-        var harmony = new Harmony("Sy101.RimSlop.Broken");
+        var harmony = new Harmony("Sy101.Unwritten.Broken");
         var breaks = new HarmonyMethod(typeof(SelfTest), nameof(Break));
         harmony.Patch(AccessTools.Method(typeof(StandIn), nameof(StandIn.Run)), new HarmonyMethod(typeof(SelfTest), nameof(StandInstead))); // Only counted, so that no raid spoils the rest.
         foreach (var part in (MethodBase[])[AccessTools.Constructor(typeof(Scan)), AccessTools.Method(typeof(Scan), nameof(Scan.Tick)), AccessTools.Method(typeof(Briefing), nameof(Briefing.Write))])
@@ -1099,12 +1099,12 @@ public partial class SelfTest(Game game) : GameComponent
         yield return 0;
         int homeId = home.uniqueID, awayId = away.uniqueID;
 
-        var picky = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Picky");
+        var picky = DefDatabase<IncidentDef>.GetNamed("UnwrittenTest_Picky");
         IncidentWorker_Picky.Needs = 0;
         IncidentWorker_Picky.Fired.Clear();
         picky.requireColonistsPresent = true;
-        const string Visit = """[{"do":"event","name":"RimSlopTest_Picky","target":"home","title":"Odd strangers","text":"They wave.","if_not":"They found nobody."}]""";
-        int Logged() => Master.Log.Count(line => line.text.StartsWith("[RimSlopTest_Picky, "));
+        const string Visit = """[{"do":"event","name":"UnwrittenTest_Picky","target":"home","title":"Odd strangers","text":"They wave.","if_not":"They found nobody."}]""";
+        int Logged() => Master.Log.Count(line => line.text.StartsWith("[UnwrittenTest_Picky, "));
         int logged = Logged();
         void Come(int giveUpTick) => Steps.RunList(Json.Array(Visit), new Scene(Master, away, new Planned { title = "Far guests", mapId = awayId, giveUpTick = giveUpTick }));
         Come(Find.TickManager.TicksGame + 60_000);
@@ -1147,8 +1147,8 @@ public partial class SelfTest(Game game) : GameComponent
         Due("Deal");
         Due("Gift");
 
-        GameDataSaveLoader.SaveGame("rimslop-two");
-        GameDataSaveLoader.LoadGame("rimslop-two");
+        GameDataSaveLoader.SaveGame("unwritten-two");
+        GameDataSaveLoader.LoadGame("unwritten-two");
         yield return 0;
         while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
         foreach (int _ in Frames(5)) yield return 0;
@@ -1169,12 +1169,12 @@ public partial class SelfTest(Game game) : GameComponent
         IIncidentTarget Where(string target, Map map)
         {
             IncidentWorker_Picky.At = null;
-            Steps.RunList(Json.Array($$"""[{"do":"event","name":"RimSlopTest_Picky","target":"{{target}}"}]"""), new Scene(Master, map, new Planned { title = "Where", giveUpTick = Find.TickManager.TicksGame }));
+            Steps.RunList(Json.Array($$"""[{"do":"event","name":"UnwrittenTest_Picky","target":"{{target}}"}]"""), new Scene(Master, map, new Planned { title = "Where", giveUpTick = Find.TickManager.TicksGame }));
             return IncidentWorker_Picky.At;
         }
         Check(Where("home", home) == home && Where("home", away) == away && Where("map" + awayId, home) == away && Where("map" + homeId, away) == home, "events go to the colony the plan meant, whichever is the main one now");
         var check = new Check(scan, home) { At = "test", InChoice = true };
-        Steps.CheckList(Json.Array($$"""[{"do":"event","name":"RimSlopTest_Picky","target":"map{{awayId}}"},{"do":"event","name":"RimSlopTest_Picky","target":"home"}]"""), check);
+        Steps.CheckList(Json.Array($$"""[{"do":"event","name":"UnwrittenTest_Picky","target":"map{{awayId}}"},{"do":"event","name":"UnwrittenTest_Picky","target":"home"}]"""), check);
         Check(check.Errors.Count == 0, "and are checked with the names from the report: " + string.Join("; ", check.Errors));
 
         // A question to the second colony, which is then given up.
@@ -1243,7 +1243,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Listed(some) == 2 && some.Contains($"(and {everyone.Count - 2} more") && Listed(full100) == everyone.Count && !full100.Contains("(and "), $"the report lists as many people as the player wants, and counts the rest: {Listed(some)} and {Listed(full100)} of {everyone.Count}");
         (Set.peopleListed, Set.recentDays, Set.settlementsListed) = (9999, 12, 9999);
         Set.Write();
-        var saved = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        var saved = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check((saved.peopleListed, saved.recentDays, saved.settlementsListed) == (100, 12, 40), $"these settings are saved, and a number that is too high is lowered: {saved.peopleListed}, {saved.recentDays}, {saved.settlementsListed}");
         Set.settlementsListed = 10;
         // Fewer recent days make many lines old at once.
@@ -1263,11 +1263,11 @@ public partial class SelfTest(Game game) : GameComponent
         log.RemoveRange(0, news.Count + 1);
         Check(!crowded.Contains(secret.text) && oldSave, "what the player didn't see is not condensed for the history they read, except from before lines were marked");
         Check(until > covered + 1 && until <= covered + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - covered - 1} of {news.Count} shown");
-        var many = Enumerable.Range(1, 60).Select(i => new HediffDef { defName = "RimSlopTest_Illness" + i }).ToList();
+        var many = Enumerable.Range(1, 60).Select(i => new HediffDef { defName = "UnwrittenTest_Illness" + i }).ToList();
         foreach (var illness in many) Catalog.Illnesses.Add(illness, []);
         string sick = Briefing.Write(Master, scan, Map, out _).Split("\n--- ILLNESSES")[1];
         foreach (var illness in many) Catalog.Illnesses.Remove(illness);
-        Check(sick.Contains("Flu") && sick.Contains("RimSlopTest_Illness60"), "the illnesses of many mods fit in the report");
+        Check(sick.Contains("Flu") && sick.Contains("UnwrittenTest_Illness60"), "the illnesses of many mods fit in the report");
         (Set.peopleListed, Set.recentDays) = (peopleBefore, daysBefore);
         Set.Write();
 
@@ -1311,7 +1311,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check((Steps.Points(500, weak, 400), Steps.Points(500, weak), Steps.Points(300, weak, 400)) == (400, 250, 300), "a weak event still gets the least it needs, but never more than normal");
 
         // An event that works out for itself how many points it needs. More threat, so that weak and normal are far apart.
-        var picky = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Picky");
+        var picky = DefDatabase<IncidentDef>.GetNamed("UnwrittenTest_Picky");
         float scale = Find.Storyteller.difficulty.threatScale;
         Find.Storyteller.difficulty.threatScale = 5;
         float usual = StorytellerUtility.DefaultThreatPointsNow(Map);
@@ -1319,12 +1319,12 @@ public partial class SelfTest(Game game) : GameComponent
         void RunPicky(string steps) => Steps.RunList(Json.Array(steps), new Scene(Master, Map, new Planned { title = "Picky", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
         IncidentWorker_Picky.Needs = (low + full) / 2;
         IncidentWorker_Picky.Dice.Clear();
-        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home","strength":0.5}]""");
+        RunPicky("""[{"do":"event","name":"UnwrittenTest_Picky","target":"home","strength":0.5}]""");
         Check(low < full && IncidentWorker_Picky.Fired.SequenceEqual([full]), $"an event that is only too weak happens at normal strength: {low:0} to {full:0}, fired with {string.Join(", ", IncidentWorker_Picky.Fired)}");
         Check(IncidentWorker_Picky.Dice.Count == 2 && IncidentWorker_Picky.Dice.Distinct().Count() == 1, "weak and normal are compared with the same dice: " + string.Join(", ", IncidentWorker_Picky.Dice));
         // Now it happened too recently as well.
         picky.minRefireDays = 1;
-        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home","strength":0.5}]""");
+        RunPicky("""[{"do":"event","name":"UnwrittenTest_Picky","target":"home","strength":0.5}]""");
         string waiting = Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]";
         ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky");
         (picky.minRefireDays, IncidentWorker_Picky.Needs) = (0, 0);
@@ -1339,7 +1339,7 @@ public partial class SelfTest(Game game) : GameComponent
         var reactor = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), new IntVec3(10, 0, 10), Map, WipeMode.Vanish);
         reactor.SetFaction(Faction.OfPlayer);
         reactor.TryGetComp<CompHibernatable>().Startup();
-        RunPicky("""[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""");
+        RunPicky("""[{"do":"event","name":"UnwrittenTest_Picky","target":"home"}]""");
         int during = IncidentWorker_Picky.Fired.Count;
         string held = Master.Plans.FirstOrDefault(item => item.title == "Picky")?.steps ?? "[]";
         ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Picky"); // Or it would count as the next big threat itself.
@@ -1352,7 +1352,7 @@ public partial class SelfTest(Game game) : GameComponent
         picky.category = category;
 
         // The player paid for something that then can't happen: they hear why.
-        JsonObject Offer(string price, string more = "") => JsonNode.Parse($$"""{"do":"letter","title":"Offer","text":"Pay?","choices":[{"label":"Yes","steps":[{{price}}{"do":"event","name":"RimSlopTest_Picky"}]{{more}}},{"label":"No","steps":[]}]}""").AsObject();
+        JsonObject Offer(string price, string more = "") => JsonNode.Parse($$"""{"do":"letter","title":"Offer","text":"Pay?","choices":[{"label":"Yes","steps":[{{price}}{"do":"event","name":"UnwrittenTest_Picky"}]{{more}}},{"label":"No","steps":[]}]}""").AsObject();
         JsonArray Checked(JsonObject offer)
         {
             Steps.CheckList([offer], new Check(scan, Map) { At = "test" });
@@ -1370,10 +1370,10 @@ public partial class SelfTest(Game game) : GameComponent
         late = new Planned { title = "Patient", giveUpTick = Find.TickManager.TicksGame + 60_000 };
         Steps.RunList([promised[^1].DeepClone()], new Scene(Master, Map, late));
         Check(Letter("Patient") == null && ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Patient") == 1, "but not while it can still come");
-        Steps.RunList([JsonNode.Parse("""{"do":"event","name":"RimSlopTest_Throws","target":"home","if_not":"They turned back."}""")], new Scene(Master, Map, new Planned { title = "Broken deal" }));
+        Steps.RunList([JsonNode.Parse("""{"do":"event","name":"UnwrittenTest_Throws","target":"home","if_not":"They turned back."}""")], new Scene(Master, Map, new Planned { title = "Broken deal" }));
         Check(Letter("Broken deal") != null, "nor is it silent when the event breaks");
         int Told(string title) => Find.LetterStack.LettersListForReading.Count(letter => letter.Label.Resolve() == title);
-        const string Breaks = """{"do":"event","name":"RimSlopTest_Throws","target":"home","if_not":"They turned back."}""", Comes = """{"do":"event","name":"RimSlopTest_Picky","target":"home","if_not":"They turned back."}""";
+        const string Breaks = """{"do":"event","name":"UnwrittenTest_Throws","target":"home","if_not":"They turned back."}""", Comes = """{"do":"event","name":"UnwrittenTest_Picky","target":"home","if_not":"They turned back."}""";
         IncidentWorker_Picky.Needs = 0;
         Steps.RunList(Json.Array($$"""[{{Comes}},{"do":"chance","percent":99,"steps":[{{Breaks}}],"otherwise":[{{Breaks}}]}]"""), new Scene(Master, Map, new Planned { title = "Half a deal" }));
         Steps.RunList(Json.Array($"[{Breaks},{Breaks}]"), new Scene(Master, Map, new Planned { title = "No deal" }));
@@ -1629,7 +1629,7 @@ public partial class SelfTest(Game game) : GameComponent
         for (int i = 0; i < 6; i++) Feel("bad omen", -10);
         for (int i = 1; i <= 5; i++) Feel("reason " + i, i);
         Check(Rows().StartsWith("Helped a stranger x1 6, Bad omen x5 ") && Rows().EndsWith(", Reason 1 x1 1, Reason 2 x1 2, Reason 3 x1 3, Reason 4 x1 4, Reason 5 x1 5"), "no reason pushes out another: " + Rows());
-        feelings.memories.RemoveMemoriesOfDef(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
+        feelings.memories.RemoveMemoriesOfDef(DefDatabase<ThoughtDef>.GetNamed("Unwritten_StoryMood"));
 
         // A random breakdown finds the one unhappy person. A single hit could be luck, so it has to work every time.
         var moods = Colony.People().Where(pawn => pawn.needs?.mood != null).ToDictionary(pawn => pawn, pawn => pawn.needs.mood.CurLevel);
@@ -1953,11 +1953,11 @@ public partial class SelfTest(Game game) : GameComponent
 
     private static IEnumerable<int> LiveScript()
     {
-        Set.callLimit = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_CALLS") ?? "6");
-        Set.model = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_MODEL") ?? "sonnet";
-        Set.effort = Environment.GetEnvironmentVariable("RIMSLOP_LIVE_EFFORT") ?? "low";
+        Set.callLimit = int.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_CALLS") ?? "6");
+        Set.model = Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_MODEL") ?? "sonnet";
+        Set.effort = Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_EFFORT") ?? "low";
         Set.timeoutSeconds = Settings.Efforts.First(each => each.id == Set.effort).seconds;
-        int plans = int.Parse(Environment.GetEnvironmentVariable("RIMSLOP_LIVE_PLANS") ?? "3");
+        int plans = int.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_PLANS") ?? "3");
         var folder = Path.Combine(GenFilePaths.SaveDataFolderPath, "live");
         Directory.CreateDirectory(folder);
         int before = 0;
@@ -1991,7 +1991,7 @@ public partial class SelfTest(Game game) : GameComponent
         }
         File.WriteAllLines(Path.Combine(folder, "log.txt"), Master.Log.Select(line => $"{line.tick} {line.text}"));
         File.WriteAllLines(Path.Combine(folder, "decisions.txt"), Master.Decisions.Select(line => $"{line.tick} {line.text}"));
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("live-story");
         foreach (int _ in Frames(20)) yield return 0;
@@ -2003,16 +2003,16 @@ public static class TestEvents
 {
     static TestEvents()
     {
-        if (!GenCommandLine.CommandLineArgPassed("rimsloptest")) return;
-        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck", "RimSlopTest_Picky", "RimSlopTest_Odd", "RimSlopTest_OddRaid", "RimSlopTest_AnyQuest"])
+        if (!GenCommandLine.CommandLineArgPassed("unwrittentest")) return;
+        foreach (string name in (string[])["UnwrittenTest_Throws", "UnwrittenTest_BadCheck", "UnwrittenTest_Picky", "UnwrittenTest_Odd", "UnwrittenTest_OddRaid", "UnwrittenTest_AnyQuest"])
             DefDatabase<IncidentDef>.Add(new IncidentDef
             {
-                defName = name, label = name, category = name == "RimSlopTest_OddRaid" ? IncidentCategoryDefOf.ThreatSmall : IncidentCategoryDefOf.Misc, baseChance = 0.0001f,
+                defName = name, label = name, category = name == "UnwrittenTest_OddRaid" ? IncidentCategoryDefOf.ThreatSmall : IncidentCategoryDefOf.Misc, baseChance = 0.0001f,
                 targetTags = [IncidentTargetTagDefOf.Map_PlayerHome],
                 workerClass = name switch
                 {
-                    "RimSlopTest_Picky" => typeof(IncidentWorker_Picky), "RimSlopTest_Odd" => typeof(IncidentWorker_Odd), "RimSlopTest_OddRaid" => typeof(IncidentWorker_OddRaid),
-                    "RimSlopTest_AnyQuest" => typeof(IncidentWorker_GiveQuest), _ => typeof(IncidentWorker_Broken),
+                    "UnwrittenTest_Picky" => typeof(IncidentWorker_Picky), "UnwrittenTest_Odd" => typeof(IncidentWorker_Odd), "UnwrittenTest_OddRaid" => typeof(IncidentWorker_OddRaid),
+                    "UnwrittenTest_AnyQuest" => typeof(IncidentWorker_GiveQuest), _ => typeof(IncidentWorker_Broken),
                 },
             });
     }
@@ -2021,7 +2021,7 @@ public static class TestEvents
 public class IncidentWorker_Broken : IncidentWorker
 {
     public static bool CheckBreaks = true;
-    protected override bool CanFireNowSub(IncidentParms parms) => def.defName != "RimSlopTest_BadCheck" || !CheckBreaks ? true : throw new InvalidOperationException("broken check");
+    protected override bool CanFireNowSub(IncidentParms parms) => def.defName != "UnwrittenTest_BadCheck" || !CheckBreaks ? true : throw new InvalidOperationException("broken check");
     protected override bool TryExecuteWorker(IncidentParms parms) => throw new InvalidOperationException("broken event");
 }
 

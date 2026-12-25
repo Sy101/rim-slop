@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // What the player's requests to one paid service have used, over all colonies. Kept in the settings and not in a save, because loading an older save doesn't bring the money back.
 public sealed class Spent : IExposable

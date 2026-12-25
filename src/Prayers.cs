@@ -9,7 +9,7 @@ using UnityEngine;
 using Verse;
 using Verse.AI;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // How somebody turned to the storyteller. All but Direct happen inside the story.
 public enum Way { Prayer, Ritual, Direct }
@@ -87,7 +87,7 @@ public class Prayers : IExposable
     public void Send(Pawn pawn, Plea plea)
     {
         (coming, comingFrom) = (plea, pawn.thingIDNumber);
-        pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(DefDatabase<JobDef>.GetNamed("RimSlop_Pray"), pawn.Position));
+        pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(DefDatabase<JobDef>.GetNamed("Unwritten_Pray"), pawn.Position));
     }
 
     public void Finish(Pawn pawn)
@@ -140,7 +140,7 @@ public class Prayers : IExposable
     {
         string title = text == "" ? $"{Name} ignored {(who == "" ? "the colony" : Colony.ForPlayer(who))}" : $"{Name} answers";
         if (text == "") text = $"No answer came. {Name} paid no attention.";
-        var letter = (ChoiceLetter_Answer)LetterMaker.MakeLetter(title, Colony.ForPlayer(text), DefDatabase<LetterDef>.GetNamed("RimSlop_Answer"));
+        var letter = (ChoiceLetter_Answer)LetterMaker.MakeLetter(title, Colony.ForPlayer(text), DefDatabase<LetterDef>.GetNamed("Unwritten_Answer"));
         (letter.title, letter.about, letter.choices, letter.mapId, letter.teller) = (title, title + "\n" + text, choices, mapId, Find.Storyteller.def);
         if (choices != "[]") letter.StartTimeout(GenDate.TicksPerDay);
         Find.LetterStack.ReceiveLetter(letter);
@@ -193,14 +193,14 @@ public class Prayers : IExposable
             {
                 if (GameMaster.Current is not { Active: true } master || __result is not { Positive: true } || ritual?.Ritual == null || __instance is RitualOutcomeEffectWorker_ChildBirth) return;
                 if (ritual.Map?.IsPlayerHome != true || master.Prayers.WhyNot(ritual: true) != null) return;
-                var letter = (Letter_Listening)LetterMaker.MakeLetter(DefDatabase<LetterDef>.GetNamed("RimSlop_Listening"));
+                var letter = (Letter_Listening)LetterMaker.MakeLetter(DefDatabase<LetterDef>.GetNamed("Unwritten_Listening"));
                 letter.Label = $"{Name} listens";
                 letter.with = $"{Text.Clean(ritual.Ritual.LabelCap, 60)}, {Text.Clean(__result.label, 30)}, quality {quality:P0}, {ritual.lord.ownedPawns.Count} people";
                 letter.what = $"{Text.Clean(ritual.Ritual.LabelCap, 60)} was {Text.Clean(__result.label, 30).ToLowerInvariant()}. For a moment, {Name} is listening to all of you.";
                 letter.disappearAtTick = Find.TickManager.TicksGame + GenDate.TicksPerDay / 2;
                 Find.LetterStack.ReceiveLetter(letter, delayTicks: 60); // After the game's own letter on how it went.
             }
-            catch (Exception e) { Log.WarningOnce("[Rim Slop] A ritual was not heard. " + e, 0x51A9); }
+            catch (Exception e) { Log.WarningOnce("[Unwritten] A ritual was not heard. " + e, 0x51A9); }
         }
     }
 }
@@ -327,11 +327,11 @@ public class Dialog_Plea : Window
         y += 2 * 28 + 8;
 
         var box = new Rect(left, y, width, inRect.height - y - 82);
-        GUI.SetNextControlName("RimSlopPlea");
+        GUI.SetNextControlName("UnwrittenPlea");
         words = Widgets.TextArea(box, words);
         if (words.Length > Prayers.MaxWords) words = words[..Prayers.MaxWords];
         GUI.color = ColoredText.SubtleGrayColor;
-        if (words == "" && GUI.GetNameOfFocusedControl() != "RimSlopPlea") Widgets.Label(box.ContractedBy(6), "In your own words, if you like.");
+        if (words == "" && GUI.GetNameOfFocusedControl() != "UnwrittenPlea") Widgets.Label(box.ContractedBy(6), "In your own words, if you like.");
         Widgets.Label(new Rect(left, inRect.height - 72, width, 24), pawn == null ? "The answer comes within a few hours." : "The answer comes with the next plan.");
         GUI.color = Color.white;
 

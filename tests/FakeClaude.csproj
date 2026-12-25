@@ -7,6 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\src\Service.cs;..\src\Programs.cs;..\src\WebAi.cs;..\src\Costs.cs;..\src\Text.cs;..\src\Protocol.cs;..\custom-events\src\EventProtocol.cs;..\custom-events\src\Allowed.cs" />
-    <ProjectReference Include="..\custom-events\compiler\RimSlop.Compiler.csproj" />
+    <ProjectReference Include="..\custom-events\compiler\Unwritten.Compiler.csproj" />
   </ItemGroup>
 </Project>

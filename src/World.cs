@@ -6,7 +6,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // The building blocks for the world map: how factions stand with each other, their settlements and their camps.
 // Hours may pass between the check and the run, so both ask the same Find... method, which looks everything up again and says what is in the way.
