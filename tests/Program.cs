@@ -320,10 +320,11 @@ static async Task<int> Checks()
         if (models != null) (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
         return await looking;
     }
-    const string One = """{"data":[{"id":"nomic-embed-text"},{"id":"qwen3:8b"}]}""", Two = """{"data":[{"id":"qwen3:8b"},{"id":"mistral"}]}""", None = """{"data":[]}""";
+    const string One = """{"data":[{"id":"nomic-embed-text"},{"id":"gpt-oss:120b-cloud"},{"id":"glm-4.6:cloud"},{"id":"qwen3:8b"}]}""", Two = """{"data":[{"id":"qwen3:8b"},{"id":"mistral"}]}""", None = """{"data":[]}""";
     Check((await Look("agy codex claude")).Service.Id == "claude" && await Look("agy codex") is { Service.Id: "codex", Model: "gpt-6.2-sol" }, "the best tested program on this computer comes first");
     Check(await Look("agy", One) == new Found(Service.Get("local"), address, "qwen3:8b") && await Look("", Two, false, "http://127.0.0.1:47833/v1") == new Found(Service.Get("local"), address, ""), "a local model is found at the second address too, and only chosen if there is just one");
     Check((await Look("agy", None)).Service.Id == "antigravity" && await Look("", None) == null, "Antigravity comes last, and without anything there is nothing");
+    Check(await Look("", """{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
     Check(await Look("claude agy", None, onlyLocal: true) == null, "whoever chose a local model gets nothing else");
     server.Stop();
     Check((await WebAi.Models(address, "")).Count == 0, "no server, no models");

@@ -76,7 +76,8 @@ public sealed record Service(string Id, string Name, string Uses, string Program
             if (Has(id)) return new Found(Get(id), "", Get(id).DefaultModel);
         foreach (var (address, asked) in addresses.Select(address => (address, WebAi.Models(address, ""))).ToList())
         {
-            var models = (await asked).Where(name => !name.Contains("embed", StringComparison.OrdinalIgnoreCase)).ToList(); // Those can't write.
+            // Embedding models can't write, and Ollama also lists models that run on its own servers: those are only for whoever picks them.
+            var models = (await asked).Where(name => !name.Contains("embed", StringComparison.OrdinalIgnoreCase) && !name.EndsWith("cloud", StringComparison.OrdinalIgnoreCase)).ToList();
             if (models.Count > 0) return new Found(Get("local"), address, models.Count == 1 ? models[0] : "");
         }
         return Has("antigravity") ? new Found(Get("antigravity"), "", Get("antigravity").DefaultModel) : null;
