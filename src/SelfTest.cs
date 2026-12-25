@@ -493,6 +493,48 @@ public partial class SelfTest(Game game) : GameComponent
         Set.program = typed;
         Check(RimSlopMod.ShownPath(Set) == typed, "and a typed location counts at once");
 
+        // Signed out, the connection test says so, and nothing is asked until the player has fixed it.
+        var failures = AccessTools.Field(typeof(GameMaster), "failures");
+        var mod = RimSlopMod.Instance;
+        asked = Asked;
+        int used = Set.CallsUsed;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+        Find.WindowStack.Add(new Dialog_ModSettings(mod));
+        mod.TestConnection(Set);
+        while (!mod.test.IsCompleted) yield return 0;
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-signed-out");
+        foreach (int _ in Frames(20)) yield return 0;
+        Check(mod.test?.Result?.Contains("not signed in") == true && mod.height <= 528, $"the connection test says that Claude Code is signed out, and the settings still fit: {mod.height:0}");
+        string chosen = Set.model;
+        Set.model = "haiku";
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(mod.test == null, "its result is gone once something changes");
+        Set.model = chosen;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        foreach (int _ in PlanRound()) yield return 0;
+        lines = Master.Decisions.Count;
+        foreach (int _ in PlanRound()) yield return 0;
+        int wait = Master.NextPlanTick - Find.TickManager.TicksGame;
+        Check(Master.Problem.Contains("not signed in") && Asked == asked && Set.CallsUsed == used && Master.Decisions.Count == lines && (int)failures.GetValue(Master) == 1 && wait <= 4 * GenDate.TicksPerHour,
+            $"signed out, no request is used, it is written down once, and the wait stays short: {wait} ticks, {Set.CallsUsed - used} requests, {Master.Problem}");
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Find.WindowStack.Add(new Dialog_ModSettings(mod));
+        mod.TestConnection(Set);
+        while (!mod.test.IsCompleted) yield return 0;
+        Check(mod.test.Result == null && Set.CallsUsed == used, "signed in again, the test finds nothing wrong: " + mod.test.Result);
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-signed-in");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        Check(Master.NextPlanTick <= Find.TickManager.TicksGame, "closing the settings after a failure plans again at once");
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Problem == "" && Asked == asked + 1, "and the AI is back: " + Master.Problem);
+        int planned = Master.NextPlanTick;
+        mod.WriteSettings();
+        Check(Master.NextPlanTick == planned, "without a failure, closing the settings changes nothing");
+
         foreach (int _ in EveryBlock()) yield return 0;
 
         foreach (int _ in WebService()) yield return 0;
@@ -565,6 +607,13 @@ public partial class SelfTest(Game game) : GameComponent
         using var server = new System.Net.HttpListener();
         server.Prefixes.Add(Set.Address + "/");
         server.Start();
+        int used = Set.CallsUsed;
+        RimSlopMod.Instance.TestConnection(Set);
+        var test = server.GetContextAsync();
+        while (!test.IsCompleted) yield return 0;
+        test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}"""), false);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Check(RimSlopMod.Instance.test.Result == null && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
         var body = Task.Run(async () =>
         {
             var context = await server.GetContextAsync();

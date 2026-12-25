@@ -40,7 +40,9 @@ Open **Options > Mod options > Rim Slop** and pick an AI service:
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
 
-Using a plan starts that company's own program on your computer. Check that your plan's terms allow this.
+Then click **Test the connection** on the same page. For a plan it only checks that you are signed in, which costs nothing. For the others it sends one very short request.
+
+Using a plan starts that company's own program on your computer. Check that your plan's terms allow this. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
 
 ### Play
 
@@ -49,7 +51,7 @@ Using a plan starts that company's own program on your computer. Check that your
 3. Some letters let you choose. The price is on the choice, and the last choice is always free.
 4. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
 
-If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
+If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself, and tries at once when you close the mod's settings.
 
 ### Settings worth knowing
 
@@ -87,6 +89,7 @@ The AI service gets a report on your colony: names, health, moods, factions and 
 | You see | Do this |
 |---|---|
 | "... was not found" | Install the program and sign in, or enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
+| "... is not signed in with a ... plan" | Run the command from the message in a terminal and sign in with your plan. An API key does not count here: to pay with one, choose a service with an API key |
 | "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |

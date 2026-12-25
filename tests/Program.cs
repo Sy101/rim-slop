@@ -12,8 +12,8 @@ using System.Threading.Tasks;
 using System.Xml;
 using RimSlop;
 
-if (args is ["login", "--status"]) return Environment.GetEnvironmentVariable("RIMSLOP_SIGNED_OUT") == "1" ? 1 : 0;
-if (args.Length > 0 && args[0] is "-p" or "exec" or "--input-format") return FakeProgram(args);
+if (args is ["--setting-sources", "", "auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
+if (args.Length > 0 && args[0] is "--setting-sources" or "exec" or "--input-format") return FakeProgram(args);
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
 
@@ -32,6 +32,16 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     return reply.Error == null ? 0 : 1;
 }
 
+// Says how it is signed in: as in RIMSLOP_LOGIN, in Claude Code's words, or else with the plan. A key in the environment comes first, as with the real one.
+static int FakeSignIn(string id)
+{
+    string login = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") ?? (id == "claude" && Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") != null ? "api_key" : "claude.ai");
+    if (login == "crash") { Console.Error.WriteLine("Fake crash"); return 3; }
+    if (id == "claude") Console.Write(new JsonObject { ["loggedIn"] = login != "none", ["authMethod"] = login }.ToJsonString());
+    if (id == "codex") Console.Error.WriteLine(login switch { "none" => "Not logged in", "api_key" => "API key configured - sk-fake-***67890", _ => "Logged in using ChatGPT" });
+    return login == "none" ? 1 : 0;
+}
+
 // Plays Claude Code, Codex or Antigravity, going by the arguments. Takes the first answer file from the folder in RIMSLOP_FAKE. Its "mode" says how to behave.
 static int FakeProgram(string[] args)
 {
@@ -41,6 +51,7 @@ static int FakeProgram(string[] args)
     int number = Directory.GetFiles(folder, "prompt-*.txt").Length + 1;
     File.WriteAllText(Path.Combine(folder, $"prompt-{number:00}.txt"), prompt);
     File.WriteAllLines(Path.Combine(folder, $"args-{number:00}.txt"), args);
+    File.WriteAllLines(Path.Combine(folder, $"env-{number:00}.txt"), Environment.GetEnvironmentVariables().Keys.Cast<string>());
 
     string next = Directory.GetFiles(folder, "answer-*.json").Order().FirstOrDefault();
     var script = next == null ? [] : JsonNode.Parse(File.ReadAllText(next)).AsObject();
@@ -155,14 +166,37 @@ static async Task<int> Checks()
     reply = await AskAs("antigravity", "gemini-helium", "max");
     Check((string)reply.Answer?["reason"] == "é😀" && Sent("args").Contains("gemini-helium-high"), "Antigravity: the answer arrives, and the level goes into the model name " + reply.Error);
     Check(Sent("prompt").TrimEnd() is { } line && !line.Contains('\n') && (string)JsonNode.Parse(line)["message"]["content"] is { } told && told.StartsWith(Protocol.Rules) && told.EndsWith("Héllo \"wörld\" \ud83d\ude00\nline 2"), "Antigravity: rules and report are one line");
-    int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
-    Environment.SetEnvironmentVariable("RIMSLOP_SIGNED_OUT", "1");
-    Check((await AskAs("antigravity", "x", "low")).Error.Contains("not signed in") && Directory.GetFiles(folder, "prompt-*.txt").Length == prompts, "Antigravity: signed out, nothing is asked and the player is told");
-    Environment.SetEnvironmentVariable("RIMSLOP_SIGNED_OUT", null);
     Next("answer", """{"reason":"x"}""");
     Check((await AskAs("antigravity", "gemini-4-neon-low", "low")).Error == null && Sent("args").ReplaceLineEndings("\n").Contains("\ngemini-4-neon-low\n"), "Antigravity: an exact model name stays as it is");
     Next("failed");
     Check((await AskAs("antigravity", "x", "low")).Error == "Antigravity said: Quota used up", "Antigravity: its own error is passed on");
+
+    // Only ever on the player's plan.
+    string[] costly = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"], plan = ["CLAUDE_CODE_OAUTH_TOKEN", "CODEX_ACCESS_TOKEN"];
+    foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, "x");
+    foreach (var (id, starts) in new[] { ("claude", new[] { "ANTHROPIC_", "CLAUDE_CODE_USE_" }), ("codex", ["OPENAI_", "CODEX_API_KEY"]) })
+    {
+        Next("answer", """{"reason":"x"}""");
+        reply = await AskAs(id, "x", "low");
+        var passed = Sent("env").ReplaceLineEndings("\n").Split('\n');
+        Check(reply.Error == null && !passed.Any(name => starts.Any(name.StartsWith)) && plan.All(passed.Contains), $"{id}: keys, cloud services and other addresses are not passed on, plan logins are {reply.Error}");
+    }
+    async Task<bool> Refused(string id, string login, string because = "is not signed in with a ")
+    {
+        int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", login);
+        var refusal = await AskAs(id, "x", "low");
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        return refusal.Unsent && refusal.Error.Contains(because) && Directory.GetFiles(folder, "prompt-*.txt").Length == prompts;
+    }
+    foreach (string login in (string[])["none", "api_key", "api_key_helper", "third_party", "something_new"]) Check(await Refused("claude", login), $"Claude Code: with the login \"{login}\" nothing is asked and the player is told");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
+    Check(await Programs.SignInProblem(Service.Get("claude"), me, default) == null, "Claude Code: a plan token is fine");
+    foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, null);
+    Check(await Refused("claude", "oauth_token"), "Claude Code: a token from somewhere else is not");
+    Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
+    Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
+    Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
     // The web services, played by a small server of our own.
     const string Key = "sk-secret-0123456789";

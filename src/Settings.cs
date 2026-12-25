@@ -97,6 +97,13 @@ public class Settings : ModSettings
         return true;
     }
 
+    // For a call that was counted, but never sent.
+    public void ReturnCall()
+    {
+        if (callTimes.Count > 0) callTimes.RemoveAt(callTimes.Count - 1);
+        Write();
+    }
+
     public override void ExposeData()
     {
         Scribe_Values.Look(ref aiOn, "aiOn", true);
@@ -159,6 +166,8 @@ public class RimSlopMod : Mod
     private string limitText;
     private Task<List<string>> installed; // Being asked from the local server.
     private static (Service service, string typed, string path, float until) found;
+    internal Task<string> test; // Of the connection. Ends with what is wrong, or null.
+    private (Service, string, string, string, string) tested; // What it was about.
 
     public RimSlopMod(ModContentPack content) : base(content)
     {
@@ -172,6 +181,14 @@ public class RimSlopMod : Mod
     }
 
     public override string SettingsCategory() => "Rim Slop";
+
+    // The game calls this when the window closes.
+    public override void WriteSettings()
+    {
+        base.WriteSettings();
+        test = null; // Later it may no longer be true.
+        GameMaster.Current?.TryAgain();
+    }
 
     public override void DoSettingsWindowContents(Rect inRect)
     {
@@ -218,7 +235,6 @@ public class RimSlopMod : Mod
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
         var service = settings.Service;
         if (settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, service.Program == null ? missing : $"{missing} Install it and sign in, or enter where it is under Advanced.");
-        else if (service.Program != null) Hint(list, $"{service.Name} was found on this computer.", ShownPath(settings));
 
         if (service.Local)
         {
@@ -240,6 +256,7 @@ public class RimSlopMod : Mod
                 service.Id == "claude" ? "Haiku is fastest and uses the least of your plan, then Sonnet, then Opus. Fable is the most capable and uses the most. \"Newest\" moves on by itself when a new version comes out."
                 : "From small to large. Small models are faster and use less, large ones tell better stories. You can enter any other model under Advanced.");
         }
+        Connection(list, settings);
         list.GapLine();
 
         var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, the stand-in storyteller takes over until requests are free again.");
@@ -247,6 +264,35 @@ public class RimSlopMod : Mod
         if (Widgets.ButtonText(limit.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
         Hint(list, settings.Usage);
+    }
+
+    private void Connection(Listing_Standard list, Settings settings)
+    {
+        if (test != null && tested != Tested(settings)) test = null;
+        if (settings.MissingWith(ShownPath(settings)) != null) return;
+        var service = settings.Service;
+        if (list.ButtonTextLabeledPct("Connection", test is { IsCompleted: false } ? "Testing..." : "Test the connection", 0.6f, TextAnchor.MiddleLeft, null,
+            service.Program != null ? $"Checks that {service.Name} is signed in with your {service.Uses}. Uses no request." : "Sends one very short request. It counts towards your request limit.")) TestConnection(settings);
+        if (test is { IsCompleted: true })
+        {
+            if (test.Result is { } problem) Warn(list, problem);
+            else Hint(list, service.Program != null ? $"{service.Name} is signed in with your {service.Uses}." : $"It works: {service.Name} answered.");
+        }
+        else if (service.Program != null) Hint(list, $"{service.Name} was found, but it only works if you are signed in there.", ShownPath(settings));
+    }
+
+    private static (Service, string, string, string, string) Tested(Settings settings) => (settings.Service, ShownPath(settings), settings.Address, settings.Key, settings.Model);
+
+    internal void TestConnection(Settings settings)
+    {
+        if (test is { IsCompleted: false }) return;
+        tested = Tested(settings);
+        var (service, program, address, key, model) = tested;
+        var timeout = settings.Timeout;
+        // Only an answer proves that a web service works. A program tells whether it is signed in, which costs nothing.
+        test = service.Program != null ? Task.Run(() => Programs.SignInProblem(service, program, default))
+            : !settings.TryUseCall() ? Task.FromResult(GameMaster.LimitText)
+            : Task.Run(async () => (await WebAi.Ask(service.Name, address, key, model, "low", "This only tests the connection.", """{"type":"object","properties":{"ok":{"type":"boolean"}}}""", "Answer with {\"ok\":true}", timeout, default)).Error);
     }
 
     // How the story feels.

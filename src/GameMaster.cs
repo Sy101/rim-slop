@@ -118,7 +118,6 @@ public class GameMaster : GameComponent
     private Conversation talk;
     private StandIn standIn;
     private bool fighting;
-    private bool atLimit;
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
 
@@ -180,13 +179,13 @@ public class GameMaster : GameComponent
         var done = talk;
         talk = null;
         if (done.Result != null) Accept(done.Result);
-        else PlanningFailed(done.Problem, done.HitLimit);
+        else PlanningFailed(done.Problem, done.HitLimit, done.Unsent);
     }
 
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
-        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings."); return; }
+        if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
         scan = new Scan();
@@ -207,6 +206,12 @@ public class GameMaster : GameComponent
 
     public void PlanNow() => nextPlanTick = Now;
 
+    // The player may just have fixed what was wrong.
+    public void TryAgain()
+    {
+        if (problem != "") PlanNow();
+    }
+
     // After a big moment: soon, but never right after the last plan, so a bad day can't use up the player's calls.
     public void PlanSoon(int apart = MinTicksBetweenPlans)
     {
@@ -215,14 +220,15 @@ public class GameMaster : GameComponent
         nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
     }
 
-    private void PlanningFailed(string why, bool limit = false)
+    private void PlanningFailed(string why, bool limit = false, bool unsent = false)
     {
+        bool known = (limit || unsent) && why == problem;
         problem = why;
-        if (!limit) failures++;
-        nextPlanTick = Now + (limit ? GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
-        // At a daily or weekly limit this comes back every hour of the game, and would push everything else out of the list.
-        if (!limit || !atLimit) Decide(limit ? why : "No new plan. " + why, problem: true);
-        atLimit = limit;
+        if (unsent) failures = Math.Max(failures, 1); // Trying again costs nothing, so the wait doesn't grow.
+        else if (!limit) failures++;
+        nextPlanTick = Now + (limit ? GenDate.TicksPerHour : unsent ? 4 * GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
+        // Until the player does something, these come back every few hours of the game, and would push everything else out of the list.
+        if (!known) Decide(limit ? why : "No new plan. " + why, problem: true);
     }
 
     // ---- Plans ----
@@ -230,7 +236,6 @@ public class GameMaster : GameComponent
     private void Accept(Plan plan)
     {
         failures = 0;
-        atLimit = false;
         problem = "";
         lastPlanTick = Now;
         nextPlanTick = Now + (int)(Settings.Current.planDays * GenDate.TicksPerDay);
