@@ -255,7 +255,9 @@ public partial class SelfTest
     {
         Say("\n=== EVENTS ===");
         int good = 0, all = 0;
-        foreach (var def in OfMods<IncidentDef>().OrderBy(def => def.modContentPack.Name).ThenBy(def => def.defName))
+        var settled = AccessTools.Field(typeof(TickManager), "lastSettleTicksInt");
+        var first = FullScan(); // The others are often big attacks, so they come last.
+        foreach (var def in OfMods<IncidentDef>().OrderByDescending(first.Has).ThenBy(def => def.modContentPack.Name).ThenBy(def => def.defName))
         {
             string about = $"{From(def)} / {def.defName} ({def.label}) [{def.category?.defName}]{(Catalog.Events.Contains(def) && Catalog.TakesFaction(def) ? " [faction]" : "")}";
             if (!Catalog.Events.Contains(def)) { Say($"LEFT OUT  {about}: {WhyLeftOut(def)}"); continue; }
@@ -283,6 +285,17 @@ public partial class SelfTest
                     break;
                 }
             }
+            var (day, scale) = (Find.TickManager.SettleTick, Find.Storyteller.difficulty.threatScale);
+            var peaceful = new List<(Faction faction, int goodwill)>();
+            if (!scan.Has(def))
+            {
+                settled.SetValue(Find.TickManager, day - 200 * GenDate.TicksPerDay);
+                Find.Storyteller.difficulty.threatScale = 25;
+                peaceful = Find.FactionManager.AllFactions.Where(faction => faction.def.modContentPack == def.modContentPack && !faction.IsPlayer && !faction.HostileTo(Faction.OfPlayer)).Select(faction => (faction, faction.PlayerGoodwill)).ToList();
+                foreach (var (faction, _) in peaceful) Goodwill(faction, -100);
+                scan = FullScan();
+                if (scan.Has(def)) changed += " [as if in an old, rich colony at war with this mod's factions]";
+            }
             var pawns = Map.mapPawns.AllPawnsSpawned.ToHashSet();
             var letters = Find.LetterStack.LettersListForReading.ToHashSet();
             NewErrors();
@@ -296,12 +309,21 @@ public partial class SelfTest
             string errors = NewErrors();
             if (problem == null && errors == "") good++;
             Say($"{(problem == null ? "HAPPENED " : "NO       ")} {about}{changed}: {problem} came: {who} (power {came.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).Sum(pawn => pawn.kindDef.combatPower):0} of {points:0} points at half strength); letters: {sent}{(windows == "" ? "" : "; opened " + windows)}{(errors == "" ? "" : "; ERRORS: " + errors)}");
+            settled.SetValue(Find.TickManager, day);
+            Find.Storyteller.difficulty.threatScale = scale;
+            foreach (var (faction, goodwill) in peaceful) Goodwill(faction, goodwill);
             (tile.PrimaryBiome, tile.temperature) = (biome, temperature);
             Find.World.tileTemperatures.ClearCaches();
             tile.mutatorsNullable = mutators;
         }
         foreach (int _ in Quiet()) yield return 0;
         Results.Add($"     {good} of {all} usable mod events happened without an error");
+    }
+
+    private static void Goodwill(Faction faction, int goodwill)
+    {
+        if (faction.HasGoodwill) faction.TryAffectGoodwillWith(Faction.OfPlayer, goodwill - faction.PlayerGoodwill, canSendMessage: false, canSendHostilityLetter: false);
+        else faction.SetRelationDirect(Faction.OfPlayer, goodwill <= -75 ? FactionRelationKind.Hostile : FactionRelationKind.Neutral, canSendHostilityLetter: false);
     }
 
     // Some mods keep the kind of land an event needs in an extension of their own.
