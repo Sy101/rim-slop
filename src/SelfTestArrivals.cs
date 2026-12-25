@@ -33,6 +33,7 @@ public partial class SelfTest
         IncidentDef[] visits = [IncidentDefOf.RaidEnemy, IncidentDefOf.RaidFriendly, IncidentDefOf.TraderCaravanArrival, IncidentDefOf.VisitorGroup, IncidentDefOf.TravelerGroup];
         void Calm()
         {
+            NoThreats(); // Or each raid would wait for its distance to the one before.
             foreach (var def in visits) Map.StoryState.lastFireTicks.Remove(def);
             foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.Faction is { IsPlayer: false } && !pawn.IsPrisonerOfColony).ToList()) pawn.Destroy();
             foreach (var pod in Map.listerThings.AllThings.Where(thing => thing is Skyfaller or ActiveTransporter).ToList()) pod.Destroy();
