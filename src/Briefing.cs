@@ -240,7 +240,7 @@ public static class Briefing
         yield return $"Strength 1 means exactly these points. You may use {Steps.LeastStrength:0.#} to {rhythm.MaxStrength:0.#}.";
         yield return $"Usual rhythm, from the player's backup storyteller {Text.Clean(rhythm.Of.LabelCap, 40)}{(rhythm.Borrowed ? " (whose own is unknown, so this is Cassandra's)" : "")}:";
         if (allowed)
-            yield return $"- Big threats: {rhythm.Big(map)}, the first from day {rhythm.FirstDay:0.#} on, at least {rhythm.GapDays:0.#} {(rhythm.GapDays == 1 ? "day" : "days")} apart, at strength {(rhythm.Strength.TrueMin == rhythm.Strength.TrueMax ? "" : $"{rhythm.Strength.TrueMin:0.#} to ")}{rhythm.Strength.TrueMax:0.#}.";
+            yield return $"- Big threats: {rhythm.Big(map)}, the first from day {rhythm.FirstDay:0.#} on, at least {GameMaster.ThreatGapDays:0.#} {(GameMaster.ThreatGapDays == 1 ? "day" : "days")} apart at this difficulty, at strength {(rhythm.Strength.TrueMin == rhythm.Strength.TrueMax ? "" : $"{rhythm.Strength.TrueMin:0.#} to ")}{rhythm.Strength.TrueMax:0.#}.";
         yield return $"- Small threats: {rhythm.Small(map)}.";
         var ticks = master.ThreatTicks(map);
         yield return ticks.Count == 0 ? "No big threat so far." : $"Last big threat: {Days(now - ticks.Max())} days ago. In the last {rhythm.CycleDays:0.#} days: {ticks.Count(tick => now - tick < rhythm.CycleDays * GenDate.TicksPerDay)}. In all: {Math.Max(master.ThreatsInAll, ticks.Count)}.";

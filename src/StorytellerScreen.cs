@@ -15,7 +15,7 @@ namespace RimSlop;
 [HarmonyPatch(typeof(StorytellerUI), nameof(StorytellerUI.DrawStorytellerSelectionInterface))]
 public static class StorytellerScreen
 {
-    private const string Tooltip = "It sends events while the AI is off or can't be reached. While the AI tells the story, this storyteller's rhythm is its reference: how often big threats come, from which day on, and how strong they may be. The AI may deviate when the story calls for it. You can change this at any time.";
+    private const string Tooltip = "It sends events while the AI is off or can't be reached. While the AI tells the story, this storyteller's rhythm is its reference: how often big threats come, from which day on, and how strong they may be. The AI may deviate when the story calls for it, but on easier difficulties it has to leave more days between big threats. You can change this at any time.";
 
     public static IEnumerable<StorytellerDef> Options => DefDatabase<StorytellerDef>.AllDefs.Where(def => def.listVisible && def != Catalog.Ours).OrderBy(def => def.listOrder);
 
