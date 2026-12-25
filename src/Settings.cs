@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -31,7 +32,7 @@ public class Settings : ModSettings
     public string address = Service.LocalAddress; // Only for a local model.
     private Dictionary<string, string> keys = []; // One for each service, so a key is never sent to another one.
     public string effort = "low";
-    public int callLimit = 20;
+    public int callLimit = 40;
     public Period callPeriod = Period.Hour;
     public int timeoutSeconds = 90;
     public float planDays = 1;
@@ -39,6 +40,8 @@ public class Settings : ModSettings
     public string personality = "", portrait = ""; // The same for the personality the player wrote and the picture they chose.
     public string program = "";
     public bool customEvents;
+    public bool everyonePrays; // With Ideology: not only leaders and moral guides.
+    public bool talk; // The player may write to the AI directly.
     public string customModel = "", customEffort = "medium"; // Without a model: chosen by CustomModel.
     public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
     public string repairModel = "", repairEffort = ""; // Empty: the same as for writing custom events.
@@ -46,6 +49,8 @@ public class Settings : ModSettings
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
     private List<long> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
+    private Dictionary<string, Spent> spent = []; // One for each paid service.
+    private readonly ConcurrentQueue<(string service, Used used)> arrived = []; // Not in there yet, because the connection test ends in the background.
 
     public Service Service => Service.Get(service);
     public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
@@ -98,7 +103,16 @@ public class Settings : ModSettings
         : Model == "" ? "No local model is chosen yet." : null;
 
     public bool AtLimit => CallsUsed >= callLimit;
-    public string Usage => $"{CallsUsed} of {callLimit} requests used in the last {callPeriod.ToString().ToLowerInvariant()}.";
+    public string Usage => $"{CallsUsed} of {callLimit} requests used in the last {callPeriod.ToString().ToLowerInvariant()}." + (Spent is { } so ? " " + so.Text : "");
+    public string UsageDetails => Spent?.Details(Service);
+    private Spent Spent
+    {
+        get
+        {
+            AddUp();
+            return Service.Paid ? spent.GetValueOrDefault(Service.Id) : null;
+        }
+    }
 
     // Calls in the last hour, day or week, counted back from now.
     public int CallsUsed
@@ -121,11 +135,26 @@ public class Settings : ModSettings
         return true;
     }
 
-    // For a call that was counted, but never sent.
-    public void ReturnCall()
+    // Adds what a counted call cost, or takes it back if it was never sent.
+    public void Answered(Service service, AiReply reply)
     {
-        if (callTimes.Count > 0) callTimes.RemoveAt(callTimes.Count - 1);
-        Write();
+        if (reply.Unsent && callTimes.Count > 0) callTimes.RemoveAt(callTimes.Count - 1);
+        Arrived(service, reply.Used);
+        if (reply.Unsent || service.Paid) Write();
+    }
+
+    public void Arrived(Service service, Used used)
+    {
+        if (used != null && service.Paid) arrived.Enqueue((service.Id, used));
+    }
+
+    private void AddUp()
+    {
+        while (arrived.TryDequeue(out var next))
+        {
+            if (!spent.TryGetValue(next.service, out var so)) spent[next.service] = so = new Spent();
+            so.Add(next.used);
+        }
     }
 
     public override void ExposeData()
@@ -139,7 +168,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref address, "address", Service.LocalAddress);
         Scribe_Collections.Look(ref keys, "keys", LookMode.Value, LookMode.Value);
         Scribe_Values.Look(ref effort, "effort", "low");
-        Scribe_Values.Look(ref callLimit, "callLimit", 20);
+        Scribe_Values.Look(ref callLimit, "callLimit"); // Without a default, so that it is always written.
         Scribe_Values.Look(ref callPeriod, "callPeriod", Period.Hour);
         Scribe_Values.Look(ref timeoutSeconds, "timeoutSeconds", 90);
         Scribe_Values.Look(ref planDays, "planDays", 1);
@@ -148,6 +177,8 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Values.Look(ref program, "program", "");
         Scribe_Values.Look(ref customEvents, "customEvents");
+        Scribe_Values.Look(ref everyonePrays, "everyonePrays");
+        Scribe_Values.Look(ref talk, "talk");
         Scribe_Values.Look(ref customModel, "customModel", "");
         Scribe_Values.Look(ref customEffort, "customEffort", "medium");
         Scribe_Values.Look(ref correctionModel, "correctionModel", "");
@@ -162,15 +193,20 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref questsListed, "questsListed", 60);
         Scribe_Values.Look(ref settlementsListed, "settlementsListed", 10);
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
+        AddUp();
+        Scribe_Collections.Look(ref spent, "spent", LookMode.Value, LookMode.Deep);
         var times = callTimes.ConvertAll(ticks => ticks.ToString()); // As text: the game can take 8 ms to write this many numbers.
         Scribe_Collections.Look(ref times, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
         leftToGame ??= [];
         callTimes = (times ?? []).Where(time => long.TryParse(time, out _)).Select(long.Parse).ToList();
         keys ??= [];
+        spent ??= [];
         address ??= "";
         service = Service.Id;
         program = program.Replace("\n", "\\n"); // The game turns the \n in a path like C:\npm into a line break.
+        // Before the default was 40 it was 20, and not written down. Whoever chose a day or a week meant those 20.
+        if (callLimit == 0) callLimit = callPeriod == Period.Hour ? 40 : 20;
         // The file can be edited by hand, so don't trust the numbers.
         callLimit = Mathf.Clamp(callLimit, 1, MaxCallLimit);
         timeoutSeconds = Mathf.Clamp(timeoutSeconds, 5, 600);
@@ -346,7 +382,7 @@ public class RimSlopMod : Mod
         Widgets.TextFieldNumeric(number, ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
         if (Widgets.ButtonText(period, PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
-        Hint(list, settings.Usage);
+        Hint(list, settings.Usage, settings.UsageDetails);
     }
 
     private void PlanUsage(Listing_Standard list, Settings settings)
@@ -423,7 +459,12 @@ public class RimSlopMod : Mod
         // Only an answer proves that a web service works. A program tells whether it is signed in, which costs nothing.
         test = service.Program != null ? Task.Run(() => Programs.SignInProblem(service, program, default))
             : !settings.TryUseCall() ? Task.FromResult(GameMaster.LimitText)
-            : Task.Run(async () => (await WebAi.Ask(service.Name, address, key, model, "low", "This only tests the connection.", """{"type":"object","properties":{"ok":{"type":"boolean"}}}""", "Answer with {\"ok\":true}", timeout, default)).Error);
+            : Task.Run(async () =>
+            {
+                var reply = await WebAi.Ask(service.Name, address, key, model, "low", "This only tests the connection.", """{"type":"object","properties":{"ok":{"type":"boolean"}}}""", "Answer with {\"ok\":true}", timeout, default);
+                settings.Arrived(service, reply.Used);
+                return reply.Error;
+            });
     }
 
     // How the story feels.
@@ -449,6 +490,8 @@ public class RimSlopMod : Mod
         }
         list.GapLine();
 
+        if (ModsConfig.IdeologyActive) list.CheckboxLabeled("Everyone can pray to the storyteller", ref settings.everyonePrays, "Otherwise only the leader and the moral guides of your ideoligions can. Either way, one prayer a day is heard.");
+        list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your people can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
         list.CheckboxLabeled("Custom events (experimental)", ref settings.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. It is written as program code, may only use an approved part of the game, and is rehearsed in a hidden copy of your colony first. Only what passes ever happens.");
         if (!settings.customEvents) return;
         var service = settings.Service;

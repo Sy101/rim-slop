@@ -55,7 +55,8 @@ Using a plan starts that company's own program on your computer. The mod never r
 2. On the same screen, pick the **difficulty** and a **backup storyteller** ([below](#difficulty-and-backup-storyteller)). You can change both at any time.
 3. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
 4. Some letters let you choose. The price is on the choice, and the last choice is always free.
-5. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
+5. Your people can turn to the storyteller ([below](#prayers-and-rituals)).
+6. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
 
 If the AI can't be reached or you hit your request limit, your backup storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself, and tries at once when you close the mod's settings.
 
@@ -73,6 +74,15 @@ It is always the AI you chose in the settings, but with a different personality:
 | Drusilla Dread | You to suffer | One misery on top of the other, aimed at what your colonists love, and big threats as often as allowed |
 
 You can switch at any time. The new one plans within a few hours of the game, and decides then what stays of the old story. A personality changes how the AI plays, but not the limits below, so on the game's own difficulties even Drusilla can't send a raid every day.
+
+### Prayers and rituals
+
+To your colony, the storyteller is a higher being. They can beg, offer a deal, give thanks or defy it, in your own words if you like, and it answers in character. It owes you nothing: expect a price, a catch, a no, or to be ignored, except from the kind ones.
+
+- **Prayer:** select your leader or a moral guide and click **Pray**, once a day. The answer comes with the next plan and costs no extra request. Without Ideology, every colonist can pray. A leader needs a few believers, so if you start alone, switch on **Everyone can pray** in the settings.
+- **Ritual:** after a ritual that went well, such as a festival, a funeral or a speech, the storyteller listens for half a day. Open the letter to speak to it. The next plan then comes earlier, so this can cost an extra request.
+
+A prayer doesn't move the limits below.
 
 ### Difficulty and backup storyteller
 
@@ -103,13 +113,24 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 |---|---|---|
 | Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
 | Five-hour and weekly limit | | Bars that show how much of your plan is used, by everything you do with it. Only for Claude Code and Codex |
-| Request limit | 20 per real hour | A plan usually takes one or two |
+| Request limit | 40 per real hour | A plan usually takes one or two. With an API key, the tokens and the estimated cost so far are next to it ([below](#what-an-api-key-costs)) |
 | Days between plans | 1 | Shorter reacts faster and costs more |
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
+| Everyone can pray to the storyteller | off | Not only the leader and the moral guides. Only with Ideology |
+| Write to the storyteller directly | off | A **Talk** page in the Story tab, where you write to the AI as yourself. Every message is at least one request |
 | Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
 | Which model does what (advanced) | all as planning, custom events with Opus | A model and a reasoning level for each job: planning, correcting a plan, writing custom events and fixing them. You can type any other model name |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
 | Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. If you don't, your backup storyteller takes over once the last plan has run out |
+
+### What an API key costs
+
+If you pay with a key, the settings and the **Story** tab show the tokens used so far and what they cost, for example "310,000 tokens so far, about $1.23 (estimate)". Point at it for the details and the day the count began.
+
+- It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
+- It is worked out from the tokens in each answer. Claude Code and OpenRouter report the amount themselves. For OpenAI, Google Gemini, Qwen, Mistral and DeepSeek the mod uses the prices on their websites on 25 December 2026.
+- For a model without a known price you see the tokens, but no amount.
+- Requests that ended without an answer are missing, and discounts, free quotas, fees and taxes are not counted. Only your bill is exact.
 
 ### Custom events (experimental)
 
@@ -196,9 +217,11 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Steps.cs`, `World.cs`, `Arrivals.cs` | The building blocks: a check and a run for each. `Arrivals.cs` is about who comes with an event |
 | `Catalog.cs` | Finds every event and quest, and which can happen now |
 | `OtherMods.cs` | Lets the code of other mods work with our storyteller: the rules of a backup storyteller, and the strength of events that measure the colony themselves |
+| `Prayers.cs` | Prayers, rituals and writing to the storyteller, and its answers |
 | `Rolls.cs` | Hooks into the game's dice |
 | `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |
 | `Service.cs`, `Programs.cs`, `WebAi.cs` | The AI services and how to ask them |
+| `Costs.cs`, `Spent.cs` | What a request cost, with the price list, and the total so far |
 | `Settings.cs`, `StoryTab.cs`, `StorytellerScreen.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
 | `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
@@ -265,7 +288,7 @@ If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test
 
 **A dice roll:** add it to `Kinds` in `Rolls.cs`, with a Harmony patch that calls `Hold`. It needs a building block with the same name, which runs when the AI lets it happen.
 
-**An AI service:** if it speaks OpenAI's chat completions, add one entry in `Service.cs`. A program on the player's computer also needs its arguments and an answer reader in `Programs.cs`.
+**An AI service:** if it speaks OpenAI's chat completions, add one entry in `Service.cs` and the prices of its models in `Costs.cs`. A program on the player's computer also needs its arguments and an answer reader in `Programs.cs`.
 
 **Something the AI should know:** add a `Part` in `Briefing.Write`. For details it can ask for, add a kind to `Briefing.Lookup` and to both halves of `Protocol.cs`.
 
