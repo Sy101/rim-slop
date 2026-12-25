@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using UnityEngine;
 using Verse;
@@ -47,6 +48,19 @@ public class CustomEventsMod : Mod
     public CustomEventsMod(ModContentPack content) : base(content)
     {
         Instance = this;
+        if (Fits) Begin();
+        else Log.Error($"[Rim Slop: Custom Events] {Mismatch}");
+    }
+
+    // Steam can update one of the two mods before the other. Then what this one calls in Rim Slop may be gone, which would stop the whole storyteller.
+    // Built is a constant, so it is the number of the Rim Slop this was built with. Loaded is that of the one in the game.
+    private static readonly bool Fits = BuildNumber.Built == BuildNumber.Loaded;
+    private const string Mismatch = "Custom events are off, because this mod and Rim Slop are not from the same version. Update both and restart the game. "
+        + "If your colony has custom events, don't save it before that: they would be lost.";
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // So that nothing in it is looked up when the two don't fit.
+    private void Begin()
+    {
         CustomEventsSettings.Current = GetSettings<CustomEventsSettings>();
         AddOn.Make = () => new Workshop();
         Steps.Blocks["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => Workshop.Current.Begin(step, scene), "a custom event"); // Only the workshop makes these.
@@ -64,11 +78,24 @@ public class CustomEventsMod : Mod
     // The game calls this when the window closes.
     public override void WriteSettings()
     {
+        if (Fits) Save();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Save()
+    {
         base.WriteSettings();
         RimSlopMod.Instance.typing = null;
     }
 
     public override void DoSettingsWindowContents(Rect inRect)
+    {
+        if (Fits) Show(inRect);
+        else Widgets.Label(inRect, Mismatch);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Show(Rect inRect)
     {
         var (own, main, settings) = (CustomEventsSettings.Current, RimSlopMod.Instance, Settings.Current);
         main.ShowInstalled();

@@ -139,7 +139,8 @@ try {
 }
 finally {
     Remove-TestLinks
-    Build $(if ($addOn) { 'custom-events\src' } else { 'src' }) Release
+    Build custom-events\compiler Release # Always all of it: the game loads both mods from here from now on.
+    Build custom-events\src Release
 }
 }
 finally { $turn.ReleaseMutex() }

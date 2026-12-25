@@ -124,6 +124,8 @@ dotnet build custom-events/src -c Release
 
 Then switch it on under **Options > Mod options > Rim Slop: Custom Events**. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
 
+Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Rim Slop, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
+
 You can add or remove it in a running colony. Without it, custom events that were planned or going on are dropped, and a question that is still open becomes an ordinary letter.
 
 ### Privacy

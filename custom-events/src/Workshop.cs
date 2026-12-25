@@ -56,7 +56,7 @@ public class Workshop : AddOn
     public override void Click() => writer?.Click();
 
     private static GameMaster Master => GameMaster.Current;
-    private static bool On => CustomEventsSettings.Current.customEvents;
+    private static bool On => Rehearsal.On || CustomEventsSettings.Current.customEvents; // The hidden copy is only started when it is on, but may not find that on the disk yet.
     private static int Now => Find.TickManager.TicksGame;
 
     public bool WantsIdea => On && drafts.Count == 0 && Now >= nextIdeaTick && Master.Plans.Count(IsCustom) < MaxUpcoming;
