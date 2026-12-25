@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection.Emit;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -13,6 +14,7 @@ public static class Catalog
 {
     private static List<IncidentDef> events;
     private static List<QuestScriptDef> quests;
+    private static readonly Dictionary<Type, bool> takesFaction = [];
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
 
@@ -73,6 +75,31 @@ public static class Catalog
         storyteller.comps.SelectMany(comp => comp.GetType().GetFields().Where(field => field.FieldType == typeof(IncidentDef))
             .Select(field => (IncidentDef)field.GetValue(comp))).Where(incident => incident != null);
 
+    // Whether the one who starts an event can say which faction comes. The game's raids and groups of visitors keep a faction they are given,
+    // and so do other mods' events built on them, unless their own code puts another one in its place, as the tribute collector does.
+    public static bool TakesFaction(IncidentDef def)
+    {
+        if (def.Worker is not IncidentWorker_PawnsArrive) return false;
+        var worker = def.Worker.GetType();
+        if (takesFaction.TryGetValue(worker, out bool takes)) return takes;
+        try { takes = KeepsFaction(worker); }
+        catch (Exception e) { Log.Warning($"[Rim Slop] Could not read who comes with {def.defName}, so the AI can't choose: {e.Message}"); }
+        return takesFaction[worker] = takes;
+    }
+
+    private static bool KeepsFaction(Type worker)
+    {
+        var field = AccessTools.Field(typeof(IncidentParms), nameof(IncidentParms.faction));
+        for (var type = worker; type != null; type = type.BaseType)
+        {
+            if (type == typeof(IncidentWorker_RaidEnemy) || type == typeof(IncidentWorker_RaidFriendly) || type == typeof(IncidentWorker_NeutralGroup)) return true;
+            // FactionCanBeGroupSource only tries factions out and puts the old one back.
+            if (AccessTools.GetDeclaredMethods(type).Any(method => method.Name != nameof(IncidentWorker_PawnsArrive.FactionCanBeGroupSource) && method.GetMethodBody() != null
+                && PatchProcessor.ReadMethodBody(method).Any(code => code.Key != OpCodes.Ldfld && field.Equals(code.Value)))) return false;
+        }
+        return false;
+    }
+
     public static bool IsBigThreat(IncidentDef def) => def.category == IncidentCategoryDefOf.ThreatBig;
 
     // While the ship starts up, the game sends raids of its own, and no storyteller adds other big threats to them.
@@ -94,6 +121,7 @@ public static class Catalog
             line += incident.category == IncidentCategoryDefOf.ThreatBig ? " [big threat]"
                 : incident.category == IncidentCategoryDefOf.ThreatSmall ? " [small threat]"
                 : incident.diseaseIncident != null ? " [disease]" : "";
+            if (TakesFaction(incident)) line += " [faction]";
             if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)}) {Text.Clean(incident.letterText, 90)}";
         }
         else if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)})";

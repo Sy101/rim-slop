@@ -32,6 +32,7 @@ public sealed class Check(Scan scan, Map map)
     public (int threat, int settlement) Since = (LongAgo, LongAgo); // The least time since the last one of each kind in this event.
     public const int LongAgo = int.MaxValue / 2; // Half, so that delays can be added.
     public bool WorldMoves; // An earlier or a waiting step changes the world map, so who owns what and who is at war may differ by then.
+    public HashSet<string> Swayed = []; // Factions whose goodwill an earlier or a waiting step changes, so they may have changed sides by then.
 
     // Later steps and consequences of a choice meet a changed colony, so only what comes soon has to be possible now.
     public bool Soon => !InChoice && Tick < StartTick + GenDate.TicksPerDay;
@@ -45,6 +46,7 @@ public sealed class Scene(GameMaster master, Map map, Planned item)
     public readonly GameMaster Master = master;
     public readonly Map Map = map;
     public readonly Planned Item = item;
+    public string WaitsFor = ""; // Why the current step has to wait, if it knows.
 
     public Outcome Fail(string why)
     {
@@ -165,6 +167,7 @@ public static partial class Steps
                 continue;
             }
             Outcome outcome;
+            scene.WaitsFor = "";
             try
             {
                 outcome = Blocks.TryGetValue(kind, out var block) ? block.Run(step, scene) : Outcome.Failed;
@@ -183,7 +186,7 @@ public static partial class Steps
                     return;
                 }
                 string what = kind == "custom" ? "it" : $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim(); // The name of a custom event is only a fingerprint.
-                outcome = scene.Fail($"the right moment for {what} never came, so it was skipped");
+                outcome = scene.Fail($"the right moment for {what} never came, so it was skipped{(scene.WaitsFor == "" ? "" : ": " + scene.WaitsFor)}");
                 scene.Item.giveUpTick = Find.TickManager.TicksGame + GenDate.TicksPerDay / 2; // The steps after it may wait for their own moment.
                 if (left.Count == 0) scene.Item.why = ""; // It never happened.
             }
@@ -352,6 +355,7 @@ public static partial class Steps
         string wanted = Json.Str(step, "target");
         if (wanted != "" && !places.Contains(wanted)) check.Fail($"{found.defName} can't happen at \"{Text.Clean(wanted, 30)}\". Possible: {string.Join(", ", places)}");
         step["target"] = wanted != "" ? wanted : places[0];
+        CheckWho(step, found, check);
     }
 
     private static void CheckBigThreat(Check check)
@@ -389,6 +393,14 @@ public static partial class Steps
         using (new RandBlock(Find.TickManager.TicksGame)) return worker.CanFireNow(parms);
     }
 
+    private static IncidentParms ParmsFor(IncidentDef incident, IIncidentTarget target, JsonObject step, out float normal)
+    {
+        var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
+        normal = parms.points;
+        if (normal > 0) parms.points = Points(normal, step, incident.minThreatPoints);
+        return parms;
+    }
+
     private static Outcome RunEvent(JsonObject step, Scene scene)
     {
         var incident = Def<IncidentDef>(step);
@@ -396,9 +408,16 @@ public static partial class Steps
         if (target == null) return scene.Fail($"{incident.LabelCap} no longer has a place to happen");
         if (Catalog.IsBigThreat(incident) && Catalog.NoBigThreatNow(target)) return Outcome.Later;
 
-        var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
-        float normal = parms.points;
-        if (normal > 0) parms.points = Points(normal, step, incident.minThreatPoints);
+        var parms = ParmsFor(incident, target, step, out float normal);
+        // The AI's letter names them, so if they can't come, nobody comes in their place.
+        if (Json.Str(step, "faction") is { Length: > 0 } who && Catalog.TakesFaction(incident))
+        {
+            parms.faction = Colony.Faction(who, out string gone);
+            if (parms.faction == null) return scene.Fail(gone);
+            if (WrongFaction(incident.Worker, parms.faction) is { } wrong) return scene.Fail(wrong);
+            scene.WaitsFor = Hindrance(incident.Worker, parms, step, MostPoints(normal)) ?? "";
+            if (scene.WaitsFor != "") return Outcome.Later;
+        }
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
         if (!CanFire(incident.Worker, parms))
         {
@@ -602,7 +621,11 @@ public static partial class Steps
         var faction = Colony.Faction(Json.Str(step, "name"), out string problem);
         if (faction == null) check.Fail(problem);
         else if (!faction.CanEverGiveGoodwillRewards) check.Fail($"{Text.Clean(faction.Name, 40)} never changes its mind about anyone");
-        else step["name"] = faction.Name;
+        else
+        {
+            step["name"] = faction.Name;
+            check.Swayed.Add(faction.Name);
+        }
         Range(step, check, "amount", -25, 25, 5);
     }
 
