@@ -22,6 +22,7 @@ public class Settings : ModSettings
     public const int MaxCallLimit = 1000;
     public static readonly Regex ModelName = new(@"^[A-Za-z0-9~][\w.:/@\[\]-]{0,99}$"); // Never starts with a dash, so it can't be read as an option.
 
+    public bool welcomed; // Has seen Dialog_Welcome.
     public bool aiOn = true;
     public bool askFirst; // Every request waits for the player's click.
     public string service = "claude";
@@ -116,6 +117,7 @@ public class Settings : ModSettings
 
     public override void ExposeData()
     {
+        Scribe_Values.Look(ref welcomed, "welcomed");
         Scribe_Values.Look(ref aiOn, "aiOn", true);
         Scribe_Values.Look(ref askFirst, "askFirst");
         Scribe_Values.Look(ref service, "service", "claude");

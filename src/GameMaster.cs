@@ -228,6 +228,8 @@ public class GameMaster : GameComponent
     public override void GameComponentUpdate()
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
+        // After the scenario's own introduction, which pauses the game too. With any storyteller, because the player may still have to pick one of ours.
+        if (!Settings.Current.welcomed && !Find.WindowStack.WindowsForcePause) Find.WindowStack.Add(new Dialog_Welcome());
         Work();
         object asks = AwaitsClick ? Settings.Current.Service : null;
         if (told == asks) return;

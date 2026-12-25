@@ -28,7 +28,7 @@ There is no ready-made download yet, so you build it once:
 
 ### Choose an AI
 
-Open **Options > Mod options > Rim Slop** and pick an AI service:
+A short guide comes up in the first colony you play with the mod. Its button opens the settings, or open **Options > Mod options > Rim Slop** yourself. Then pick an AI service:
 
 | Service | What you need |
 |---|---|

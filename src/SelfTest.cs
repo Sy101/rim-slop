@@ -37,6 +37,7 @@ public partial class SelfTest(Game game) : GameComponent
     public override void StartedNewGame()
     {
         if (!On) return;
+        Set.welcomed = true; // Its window would cover the screenshots.
         game.storyteller.def = Catalog.Ours;
         game.storyteller.Notify_DefChanged();
         Prefs.PauseOnLoad = false;
@@ -475,6 +476,22 @@ public partial class SelfTest(Game game) : GameComponent
         }
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
         Find.MainTabsRoot.EscapeCurrentTab(false);
+
+        // The welcome waits for another window that pauses the game, and comes only once.
+        Set.welcomed = false;
+        Find.WindowStack.Add(new Dialog_MessageBox("The scenario's introduction"));
+        foreach (int _ in Frames(5)) yield return 0;
+        bool patient = !Find.WindowStack.IsOpen<Dialog_Welcome>();
+        Find.WindowStack.TryRemove(typeof(Dialog_MessageBox), false);
+        foreach (int _ in Frames(40)) yield return 0;
+        var welcome = Find.WindowStack.WindowOfType<Dialog_Welcome>();
+        Check(patient && welcome != null && welcome.height > 100 && welcome.height <= welcome.Room, $"the welcome comes after the introduction, and its text fits: {welcome?.height:0} of {welcome?.Room:0}");
+        ScreenshotTaker.TakeNonSteamShot("welcome");
+        foreach (int _ in Frames(20)) yield return 0;
+        welcome?.Close(false);
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(!Find.WindowStack.IsOpen<Dialog_Welcome>() && LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod)).welcomed, "once closed, the welcome never comes again");
+
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         foreach (var page in Enum.GetValues<RimSlopMod.Page>())
         {
