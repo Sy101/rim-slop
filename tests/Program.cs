@@ -16,9 +16,9 @@ using System.Threading.Tasks;
 using System.Xml;
 using RimSlop;
 
-if (args is ["--setting-sources", "", "auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
+if (args is ["--setting-sources", "", "auth", "status"] or ["auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
 if (args is ["app-server", ..] || args.Contains("--verbose")) return FakeLimits(args[0] == "app-server", args);
-if (args.Length > 0 && args[0] is "--setting-sources" or "exec" or "--input-format") return FakeProgram(args);
+if (args.Length > 0 && args[0] is "--setting-sources" or "-p" or "exec" or "--input-format") return FakeProgram(args);
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
 
@@ -203,7 +203,7 @@ static async Task<int> Checks()
     Next("failed");
     Check((await AskAs("antigravity", "x", "low")).Error == "Antigravity said: Quota used up", "Antigravity: its own error is passed on");
 
-    // Only ever on the player's plan.
+    // Only ever on the player's plan, unless they chose to pay with a key.
     string[] costly = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"], plan = ["CLAUDE_CODE_OAUTH_TOKEN", "CODEX_ACCESS_TOKEN"];
     foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, "x");
     foreach (var (id, starts) in new[] { ("claude", new[] { "ANTHROPIC_", "CLAUDE_CODE_USE_" }), ("codex", ["OPENAI_", "CODEX_API_KEY"]) })
@@ -212,7 +212,11 @@ static async Task<int> Checks()
         reply = await AskAs(id, "x", "low");
         var passed = Sent("env").ReplaceLineEndings("\n").Split('\n');
         Check(reply.Error == null && !passed.Any(name => starts.Any(name.StartsWith)) && plan.All(passed.Contains), $"{id}: keys, cloud services and other addresses are not passed on, plan logins are {reply.Error}");
+        Check(passed.Contains("CLAUDE_CODE_ENTRYPOINT") && passed.Contains("CODEX_INTERNAL_ORIGINATOR_OVERRIDE"), $"{id}: is told who asks");
     }
+    Next("answer", """{"reason":"x"}""");
+    reply = await AskAs("claude-key", "x", "low");
+    Check(reply.Error == null && costly.All(Sent("env").ReplaceLineEndings("\n").Split('\n').Contains) && !Sent("args").Contains("--setting-sources"), "Claude Code with a key: keys, cloud services and its settings files count " + reply.Error);
     async Task<bool> Refused(string id, string login, string because = "is not signed in with a ")
     {
         int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
@@ -224,14 +228,21 @@ static async Task<int> Checks()
     foreach (string login in (string[])["none", "api_key", "api_key_helper", "third_party", "something_new"]) Check(await Refused("claude", login), $"Claude Code: with the login \"{login}\" nothing is asked and the player is told");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
     Check(await Programs.SignInProblem(Service.Get("claude"), me, default) == null, "Claude Code: a plan token is fine");
+    Check(await Refused("claude-key", "claude.ai") && await Refused("claude-key", "oauth_token") && await Refused("claude-key", "none") && await Refused("claude-key", "", ""), "Claude Code with a key: on a plan, signed out or with an unreadable answer, nothing is asked");
     foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, null);
     Check(await Refused("claude", "oauth_token"), "Claude Code: a token from somewhere else is not");
+    Check(await Refused("claude-key", "oauth_token"), "Claude Code with a key: a token from its settings files is no key either");
+    Environment.SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", "x");
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "oauth_token");
+    Check(await Programs.SignInProblem(Service.Get("claude-key"), me, default) == null && await Programs.SignInProblem(Service.Get("claude"), me, default) != null, "Claude Code with a key: the token of a gateway is fine, but never on the plan");
+    Environment.SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", null);
+    Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
     Check((await Programs.SignInProblem(Service.Get("codex"), me, default)).Contains("is not used") && !(await Programs.SignInProblem(Service.Get("antigravity"), me, default)).Contains("is not used"), "only where keys are taken out does the message say that they are not used");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
-    Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
+    Check(Service.All.Where(each => each.Program != null && each.Id != "claude-key").All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
     // How much of the plan is used.
     int before = Directory.GetFiles(folder, "prompt-*.txt").Length;
