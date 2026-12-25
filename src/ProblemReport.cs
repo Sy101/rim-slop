@@ -18,7 +18,16 @@ public sealed class Exchange(string about, string program, string request)
 {
     public readonly string About = about, Program = program, Request = request;
     public Task<AiReply> Reply;
-    public string Problem; // Why nothing came of it, or null.
+    // Why nothing came of it, or null.
+    public string Problem
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value != null) ProblemReport.failed = this;
+        }
+    }
     private volatile string heard; // Word for word. Comes from another thread.
 
     public string Heard => heard;
@@ -32,22 +41,20 @@ public static class ProblemReport
     public const string Warning = "It contains your colony and what the AI has planned for it, so there are spoilers in it. API keys and the user name of your computer are left out. Read it before you post it in public.";
 
     private static readonly JsonSerializerOptions Readable = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    private static Exchange last, failed; // The next try begins by itself, and must not push out the one that went wrong.
+    private static Exchange last;
+    internal static Exchange failed; // The next try begins by itself, and must not push out the one that went wrong.
 
-    public static Exchange Sent(string what, Service service, string program, string model, string effort, string request)
-    {
-        if (last?.Problem != null) failed = last;
-        return last = new Exchange($"{what}, at {DateTime.Now:HH:mm}, with {service.Label}, model {model}, reasoning level {effort}", program, request);
-    }
+    public static Exchange Sent(string what, Service service, string program, string model, string effort, string request) =>
+        last = new Exchange($"{what}, at {DateTime.Now:HH:mm}, with {service.Label}, model {model}, reasoning level {effort}", program, request);
 
     public static string Write()
     {
         // A lookup or a correction repeats all that was said before, so one request holds the whole talk.
-        var exchanges = new[] { last, last?.Problem == null ? failed : null }.Where(each => each != null).ToList();
+        var exchanges = new[] { last, failed }.Where(each => each != null).Distinct().ToList();
         var text = new StringBuilder("Rim Slop problem report\n``````\n"); // As code, or GitHub would turn every #12 into a link.
         Part("STATE", State, 4000);
         Part("AI DECISIONS, newest first", () => string.Join("\n", GameMaster.Current.Decisions.Reverse().Take(10).Select(line => $"- {(Find.TickManager.TicksGame - line.tick) / GenDate.TicksPerHour} hours ago: {line.text}")), 5000);
-        Part("LOG OF THE MOD, newest last", () => string.Join("\n", Log.Messages.Where(line => line.text.Contains("Rim Slop") || line.text.Contains("RimSlop")).TakeLast(20).Select(line => $"- {line.type}: {Middle(line.text, 1000)}")), 8000);
+        Part("LOG OF THE MOD, newest last", () => string.Join("\n", Log.Messages.Where(line => line.text.Contains("Rim Slop") || line.text.Contains("RimSlop")).TakeLast(20).Select(line => $"- {line.type}: {Middle(WithoutPrivate(line.text), 1000)}")), 8000);
         foreach (var each in exchanges) Part("ANSWER TO: " + each.About, () => Answer(each), 12_000 / exchanges.Count);
         // The shorter one first, so the other gets the room it leaves. 300 are for the title and the line about what is left out.
         int left = exchanges.Count;
@@ -91,7 +98,7 @@ public static class ProblemReport
     {
         // Claude Code can also get its key from the environment.
         var environment = Environment.GetEnvironmentVariables();
-        var keys = environment.Keys.Cast<string>().Where(name => Regex.IsMatch(name, "(KEY|TOKEN|SECRET|PASSWORD)$", RegexOptions.IgnoreCase)).Select(name => (string)environment[name]);
+        var keys = environment.Keys.Cast<string>().Where(name => Regex.IsMatch(name, "(KEY|TOKEN|SECRET|PASSWORD)(_|$)", RegexOptions.IgnoreCase)).Select(name => (string)environment[name]);
         // The folder can have another name than the user.
         return Text.WithoutPrivate(text, [.. Settings.Current.keys.Values, .. keys], [Environment.UserName, System.IO.Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))]);
     }

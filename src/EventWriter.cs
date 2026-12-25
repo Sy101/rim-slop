@@ -35,7 +35,15 @@ public sealed class EventWriter
 
     public string Source { get; private set; } = "";
     public bool Threat { get; private set; }
-    public string Problem { get; private set; }
+    public string Problem
+    {
+        get;
+        private set
+        {
+            field = value;
+            if (asked != null) asked.Problem = value;
+        }
+    }
     public bool AwaitsClick { get; private set; } // As in Conversation.
     public bool Outdated => AwaitsClick && service != Settings.Current.Service; // The player's click is not meant for that one.
     public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";

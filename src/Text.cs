@@ -44,15 +44,16 @@ public static class Text
     // For what may be posted in public: without keys, login tokens, mail addresses and the user name, which is in most paths. Better too much than too little.
     public static string WithoutPrivate(string text, IEnumerable<string> keys, IEnumerable<string> names)
     {
-        // Where a word starts (Chinese has no spaces, so only by Latin letters), also after an escaped character of JSON or an address on the web, as in "\nBob".
-        const string Start = @"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}))";
+        const string Letter = @"[^\W_-[\p{IsThai}\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}\p{IsHangulSyllables}]]"; // As below, but a name can stand next to an underscore.
+        // Where a word starts, also after an escaped character of JSON or an address on the web, as in "\nBob".
+        const string Start = $@"(?:(?<!{Letter})|(?<=\\[nrt]|\\u[0-9A-Fa-f]{{4}}|%[0-9A-Fa-f]{{2}}))";
         foreach (string key in keys.Where(key => key?.Trim().Length >= 6).OrderByDescending(key => key.Length)) text = Regex.Replace(text, Escaped(key.Trim()), "(key)", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, Start + @"(?:sk-|AIza|AQ\.|ya29\.|eyJ)[\w*.+/=-]{6,}|(?<=Bearer\s+)(?=\S*\d)[\w*.+/=~-]{6,}|(?<=://)[^/\s@""]+(?=@)", "(key)");
-        text = Regex.Replace(text, @"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "(mail)");
+        text = Regex.Replace(text, Start + @"(?:sk-|gsk_|xai-|hf_|AIza|AQ\.|ya29\.|eyJ)[\w*.+/=-]{6,}|\borg-\w{16,}|(?<=[Bb]earer\s{1,3})(?=\S*\d)[\w*.+/=~-]{6,}|(?<=://)[^/\s@""]+(?=@)", "(key)");
+        text = Regex.Replace(text, @"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}", "(mail)");
         // One of one or two Latin letters would be found all over the text. Paths are safe without it.
-        foreach (string name in names.Where(name => name?.Length >= 3 || name?.Length == 2 && !name.All(char.IsAscii)).Distinct()) text = Regex.Replace(text, Start + Escaped(name) + @"(?![A-Za-z0-9])", "(user)", RegexOptions.IgnoreCase);
-        // Whoever it is: Windows also shortens long names, to FELIXH~1.
-        return Regex.Replace(text, @"([\\/](?:Users|home|Documents and Settings)[\\/]+)(?!\(user\))[^\\/""<>|:*?\r\n]+", "$1(user)", RegexOptions.IgnoreCase);
+        foreach (string name in names.Where(name => name?.Length >= 3 || name?.Length == 2 && !name.All(char.IsAscii)).Distinct().OrderByDescending(name => name.Length)) text = Regex.Replace(text, Start + Escaped(name) + $"(?!{Letter})", "(user)", RegexOptions.IgnoreCase);
+        // Whoever it is: Windows also shortens long names, to FELIXH~1. After a name found above, only what still belongs to the folder.
+        return Regex.Replace(text, @"([\\/](?:Users|home|Documents and Settings)[\\/]+)(?!\(user\)(?![^\\/""<>|:*?\r\n]*[\\/]))[^\\/""<>|:*?\r\n]+", "$1(user)", RegexOptions.IgnoreCase);
 
         // This text, also the way JSON or an address on the web writes it, or a folder name made from it.
         static string Escaped(string plain) => string.Concat(plain.Select(c => char.IsAsciiLetterOrDigit(c) ? c.ToString()

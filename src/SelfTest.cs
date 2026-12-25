@@ -756,9 +756,9 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in RhythmAndBackup()) yield return 0;
     }
 
-    // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
     private static bool NothingPrivate(string report) => !new[] { Environment.UserName, Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "sk-test" }.Any(each => report.Contains(each, StringComparison.OrdinalIgnoreCase));
 
+    // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
     private static IEnumerable<int> WebService()
     {
         const string Secret = "sk-test-0123456789wxyz";
@@ -850,6 +850,16 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         report = ProblemReport.Write();
         Check(Master.Problem == "" && report.Contains("(200) {\"note\"") && report.Contains("\"reason\": \"test\"") && report.Split("CAN HAPPEN NOW").Length == 3 && NothingPrivate(report), $"the next try doesn't push the failed one out: {report.Length} characters");
+        // A plan that fails while a custom event is being written, and a key right where a long line of the log is cut.
+        var (early, late) = (ProblemReport.Sent("A plan", Set.Service, null, "x", "low", "THE PLAN"), ProblemReport.Sent("An event", Set.Service, null, "x", "low", "THE EVENT"));
+        early.Reply = late.Reply = Task.FromResult(new AiReply(null, "No."));
+        early.Problem = "Too late.";
+        Set.keys["mistral"] = "Zq8abcdefghijklmnop0pLm";
+        Log.Warning("[Rim Slop] " + new string('x', 481) + Set.keys["mistral"] + new string('x', 1000));
+        report = ProblemReport.Write();
+        Set.keys.Remove("mistral");
+        Check(report.Contains("THE PLAN") && report.Contains("THE EVENT") && report.Contains("Problem: Too late."), "a request that fails after a later one was sent is in the report too");
+        Check(!report.Contains("Zq8") && report.Contains("characters left out"), "a key is taken out of a long line before that is cut");
         ProblemReport.Sent("A long one", Set.Service, null, "x", "low", "THE START" + new string('x', 200_000) + "THE END").Reply = Task.FromResult(new AiReply(null, "No."));
         report = ProblemReport.Write();
         Check(report.Length is > 55_000 and <= 60_100 && report.Contains("THE START") && report.Contains("THE END") && report.Contains("characters left out"), $"a long report is cut in the middle, so it fits into an issue on GitHub: {report.Length} characters");
