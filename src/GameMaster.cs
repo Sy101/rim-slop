@@ -126,7 +126,7 @@ public class GameMaster : GameComponent
 
     private Scan scan;
     private Conversation talk;
-    private StandIn standIn;
+    public readonly StandIn StandIn = new();
     private Rhythm rhythm;
     private StorytellerDef teller; // Who told the story last.
     private bool fighting;
@@ -221,13 +221,14 @@ public class GameMaster : GameComponent
         if (now % 250 == 11) TendHeldRolls();
         if (now % 250 == 13) WatchFight();
         if (now % 250 == 17) StartPlanning();
-        if (now % Storyteller.CheckInterval == 23 && !AiInCharge) (standIn ??= new StandIn()).Run(this);
+        if (now % Storyteller.CheckInterval == 23 && !AiInCharge) StandIn.Run(this);
     }
 
     // Every frame, also while the game is paused, so an answer never waits.
     public override void GameComponentUpdate()
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
+        Recorder.Update();
         // After the scenario's own introduction, which pauses the game too. With any storyteller, because the player may still have to pick one of ours.
         if (!Settings.Current.welcomed && !Find.WindowStack.WindowsForcePause) Find.WindowStack.Add(new Dialog_Welcome());
         Work();
@@ -700,9 +701,15 @@ public sealed class StandIn
     private StorytellerDef def;
     private List<StorytellerComp> comps;
 
+    public List<StorytellerComp> CompsOf(StorytellerDef backup)
+    {
+        if (def != backup) Load(backup);
+        return comps;
+    }
+
     public void Run(GameMaster master)
     {
-        if (def != master.Backup) Load(master.Backup);
+        var comps = CompsOf(master.Backup);
         var storyteller = Find.Storyteller;
         var ours = storyteller.storytellerComps;
         foreach (var comp in comps)

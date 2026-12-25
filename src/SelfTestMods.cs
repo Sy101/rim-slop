@@ -108,6 +108,97 @@ public partial class SelfTest
         }
     }
 
+    // ---- Without any mod: events that behave as those of some mods do ----
+
+    private static IEnumerable<int> OddEvents()
+    {
+        var odd = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Odd");
+        int tick = Find.TickManager.TicksGame;
+        bool Known(float chance)
+        {
+            IncidentWorker_Odd.Chance = chance;
+            Find.TickManager.DebugSetTicksGame(++tick);
+            return Catalog.Events.Contains(odd);
+        }
+        bool[] known = [Known(0), Known(1), Known(0), Known(1)];
+        Check(known is [false, true, false, true], "an event is there for the AI as long as its mod gives it a chance: " + string.Join(", ", known));
+        Check(!Catalog.Events.Any(def => def.defName == "RimSlopTest_AnyQuest"), "an event that brings just any quest is not for the AI, which picks quests by name");
+
+        void Run(string name, float strength = 1) => Steps.RunList([new JsonObject { ["do"] = "event", ["name"] = name, ["target"] = "home", ["strength"] = strength, ["title"] = "Odd title", ["text"] = "Odd text." }],
+            new Scene(Master, Map, new Planned { title = "Odd", promised = true, giveUpTick = Find.TickManager.TicksGame }));
+        int Told() => Find.LetterStack.LettersListForReading.Count(letter => letter.Label.Resolve() == "Odd title");
+        void Forget() { foreach (var letter in Find.LetterStack.LettersListForReading.Where(letter => letter.Label.Resolve() == "Odd title").ToList()) Find.LetterStack.RemoveLetter(letter); }
+
+        // Says it happened, and did nothing.
+        IncidentWorker_Odd.Does = null;
+        Run(odd.defName);
+        Check(Told() == 0 && Master.Decisions[^1].text.Contains("nothing came of it") && !Master.Log.TakeLast(3).Any(line => line.text.Contains("[RimSlopTest_Odd")), "an event that did nothing is not told as if it had happened: " + Master.Decisions[^1].text);
+        IncidentWorker_Odd.Does = _ => GenSpawn.Spawn(ThingDefOf.Steel, Map.Center, Map);
+        Run(odd.defName);
+        Check(Told() == 1, "one that does something without a letter still is");
+        Forget();
+
+        // Asks the player first.
+        foreach (string answer in (string[])["letter", "silent", "no"])
+        {
+            Action yes = answer switch
+            {
+                "letter" => () => Find.LetterStack.ReceiveLetter("Mod letter", "Mod facts.", LetterDefOf.NeutralEvent),
+                "silent" => () => GenSpawn.Spawn(ThingDefOf.Steel, Map.Center, Map),
+                _ => () => { },
+            };
+            IncidentWorker_Odd.Does = _ => Find.WindowStack.Add(new Dialog_NodeTree(new DiaNode("May they come?") { options = { new DiaOption("Answer") { action = yes, resolveTree = true } } }));
+            Run(odd.defName);
+            foreach (int _ in Frames(5)) yield return 0;
+            var window = Find.WindowStack.Windows.OfType<Dialog_NodeTree>().FirstOrDefault();
+            int early = Told();
+            if (window != null) AccessTools.Method(typeof(DiaOption), "Activate").Invoke(((DiaNode)AccessTools.Field(typeof(Dialog_NodeTree), "curNode").GetValue(window)).options[0], null);
+            foreach (int _ in Frames(5)) yield return 0;
+            string text = (Letter("Odd title") as ChoiceLetter)?.Text.Resolve() ?? "";
+            Check(window != null && early == 0 && Told() == (answer == "no" ? 0 : 1) && text.Contains("Mod facts") == (answer == "letter"), $"when a mod asks the player first, the AI's words wait for the answer ({answer}): {early} before, {Told()} after. {text.Replace('\n', ' ')}");
+            Forget();
+        }
+
+        // Works out its strength for itself. More threat, so that the least points don't get in the way.
+        float scale = Find.Storyteller.difficulty.threatScale, came = 0;
+        Find.Storyteller.difficulty.threatScale = 5;
+        float usual = StorytellerUtility.DefaultThreatPointsNow(Map);
+        IncidentWorker_Odd.Does = _ => { came = StorytellerUtility.DefaultThreatPointsNow(Map); Find.UniqueIDsManager.GetNextSignalTagID(); };
+        Run(odd.defName, 0.5f);
+        Check(Math.Abs(came / usual - 0.5f) < 0.05f && StorytellerUtility.DefaultThreatPointsNow(Map) > usual * 0.9f, $"an event that measures the colony itself still comes at the AI's strength: {came:0} of {usual:0}");
+        Run("RimSlopTest_OddRaid", 0.5f);
+        Check(Math.Abs(IncidentWorker_OddRaid.Came / usual - 0.5f) < 0.05f, $"so does a raid that sets its own points: {IncidentWorker_OddRaid.Came:0} of {usual:0}");
+        DefDatabase<IncidentDef>.GetNamed("RimSlopTest_OddRaid").Worker.TryExecute(new IncidentParms { target = Map, points = 100 });
+        Check(IncidentWorker_OddRaid.Came > usual * 2.7f, $"but not when the AI didn't send it: {IncidentWorker_OddRaid.Came:0}");
+        Find.Storyteller.difficulty.threatScale = scale;
+        Forget();
+
+        // Kinds of passion from a mod.
+        var one = Map.mapPawns.FreeColonistsSpawned.First();
+        var skill = one.skills.skills.First(skill => !skill.TotallyDisabled);
+        var before = skill.passion;
+        var harmony = new Harmony("Sy101.RimSlop.OddTest");
+        harmony.Patch(AccessTools.Method(typeof(SkillUI), nameof(SkillUI.GetLabel)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(OddLabel)));
+        harmony.Patch(AccessTools.Method(typeof(SkillUI), nameof(SkillUI.GetLearningFactor)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(OddFactor)));
+        skill.passion = (Passion)7;
+        string skills = Character.File("#" + one.thingIDNumber).Split('\n').First(line => line.StartsWith("Skills"));
+        (skill.passion, IncidentWorker_Odd.Does) = (before, null);
+        harmony.UnpatchAll(harmony.Id);
+        Check(skills.Contains("(dread, learns at 20% speed)"), "a passion of a mod is described as the mod does: " + skills);
+
+        // The rules of a storyteller of a mod.
+        var (backup, own) = (Master.Backup, new StorytellerDef { defName = "RimSlopTest_Teller", label = "test", listVisible = false, comps = [], modContentPack = RimSlopMod.Instance.Content });
+        DefDatabase<StorytellerDef>.Add(own);
+        Check(OtherMods.DefOf(Find.Storyteller) == Find.Storyteller.def, "with a backup of the game, mods see our storyteller");
+        Master.Backup = own;
+        Check(OtherMods.DefOf(Find.Storyteller) == own && OtherMods.CompsOf(Find.Storyteller).Count == 0 && Catalog.IsOurs(Find.Storyteller.def), "with one of a mod, the code of that mod sees it");
+        Master.Backup = backup;
+        AccessTools.Method(typeof(DefDatabase<StorytellerDef>), "Remove").Invoke(null, [own]);
+    }
+
+    private static bool OddLabel(Passion passion, ref string __result) { if (passion <= Passion.Major) return true; __result = "dread"; return false; }
+    private static bool OddFactor(Passion passion, ref float __result) { if (passion <= Passion.Major) return true; __result = 0.2f; return false; }
+
     // ---- What the AI reads ----
 
     private static IEnumerable<int> ModReport()
@@ -415,6 +506,15 @@ public partial class SelfTest
             Say($"{def.label} ({(OfMod(def) ? From(def) : "game")}): in 60 days {string.Join(", ", Sent.Select(each => $"{each.Value} {each.Key}"))}. Rhythm{(rhythm.Borrowed ? " BORROWED FROM CASSANDRA" : "")}: from day {rhythm.FirstDay:0.#}, {rhythm.GapDays:0.#} days apart, strength up to {rhythm.MaxStrength:0.#}, big: {rhythm.Big(Map)}; small: {rhythm.Small(Map)}. Parts of its own: {(own == "" ? "none" : own)}. {errors}");
         }
         harmony.UnpatchAll(harmony.Id);
+
+        // Their rules: what the code of mods that asks for the storyteller says, with each of them.
+        var readers = Harmony.GetAllPatchedMethods().Where(method => Harmony.GetPatchInfo(method).Transpilers.Any(patch => patch.owner == "Sy101.RimSlop.OtherMods")).ToList();
+        Say($"Code that sees the backup storyteller: {string.Join(", ", readers.Select(method => method.DeclaringType.Name + "." + method.Name))}");
+        foreach (var method in readers.OfType<System.Reflection.MethodInfo>().Where(method => method.IsStatic && method.GetParameters().Length == 0 && method.ReturnType != typeof(void)))
+            Say($"{method.DeclaringType.Name}.{method.Name}: {string.Join(", ", options.Select(def => { Master.Backup = def; return $"{def.label} = {method.Invoke(null, null) ?? "nothing"}"; }))}");
+        foreach (var project in DefDatabase<ResearchProjectDef>.AllDefs.Where(project => !project.IsFinished).Take(1))
+            Say($"Cost of {project.defName}: {string.Join(", ", options.Select(def => { Master.Backup = def; return $"{def.label} = {project.CostApparent:0}"; }))}");
+        Check(tellers.Count(options.Contains) == 0 || readers.Count > 0, $"the code of mods sees the backup storyteller, in {readers.Count} places");
 
         // A choice from a mod is still there after loading.
         if (tellers.FirstOrDefault(options.Contains) is { } chosen)

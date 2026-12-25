@@ -656,6 +656,7 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in WhatTheAiKnows()) yield return 0;
 
         foreach (int _ in WhoComes()) yield return 0;
+        foreach (int _ in OddEvents()) yield return 0;
 
         foreach (int _ in TwoColonies()) yield return 0;
         three = Map.mapPawns.FreeColonistsSpawned.First(pawn => pawn.thingIDNumber == three.thingIDNumber); // The game was loaded again.
@@ -1919,11 +1920,16 @@ public static class TestEvents
     static TestEvents()
     {
         if (!GenCommandLine.CommandLineArgPassed("rimsloptest")) return;
-        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck", "RimSlopTest_Picky"])
+        foreach (string name in (string[])["RimSlopTest_Throws", "RimSlopTest_BadCheck", "RimSlopTest_Picky", "RimSlopTest_Odd", "RimSlopTest_OddRaid", "RimSlopTest_AnyQuest"])
             DefDatabase<IncidentDef>.Add(new IncidentDef
             {
-                defName = name, label = name, category = IncidentCategoryDefOf.Misc, workerClass = name == "RimSlopTest_Picky" ? typeof(IncidentWorker_Picky) : typeof(IncidentWorker_Broken), baseChance = 0.0001f,
+                defName = name, label = name, category = name == "RimSlopTest_OddRaid" ? IncidentCategoryDefOf.ThreatSmall : IncidentCategoryDefOf.Misc, baseChance = 0.0001f,
                 targetTags = [IncidentTargetTagDefOf.Map_PlayerHome],
+                workerClass = name switch
+                {
+                    "RimSlopTest_Picky" => typeof(IncidentWorker_Picky), "RimSlopTest_Odd" => typeof(IncidentWorker_Odd), "RimSlopTest_OddRaid" => typeof(IncidentWorker_OddRaid),
+                    "RimSlopTest_AnyQuest" => typeof(IncidentWorker_GiveQuest), _ => typeof(IncidentWorker_Broken),
+                },
             });
     }
 }
@@ -1952,7 +1958,36 @@ public class IncidentWorker_Picky : IncidentWorker
     {
         Fired.Add(parms.points);
         At = parms.target;
+        Find.UniqueIDsManager.GetNextSignalTagID(); // Something new, as with every event that does something.
         Then?.Invoke();
+        return true;
+    }
+}
+
+// Does what the events of some mods do.
+public class IncidentWorker_Odd : IncidentWorker
+{
+    public static float Chance = 1;
+    public static Action<IncidentParms> Does;
+    public override float BaseChanceThisGame => Chance;
+    protected override bool CanFireNowSub(IncidentParms parms) => true;
+    protected override bool TryExecuteWorker(IncidentParms parms)
+    {
+        Does?.Invoke(parms);
+        return true;
+    }
+}
+
+public class IncidentWorker_OddRaid : IncidentWorker_RaidEnemy
+{
+    public static float Came;
+    protected override bool CanFireNowSub(IncidentParms parms) => true;
+    protected override void ResolveRaidPoints(IncidentParms parms) => parms.points = StorytellerUtility.DefaultThreatPointsNow(parms.target) * 3;
+    protected override bool TryExecuteWorker(IncidentParms parms)
+    {
+        ResolveRaidPoints(parms);
+        Came = parms.points;
+        Find.UniqueIDsManager.GetNextSignalTagID();
         return true;
     }
 }

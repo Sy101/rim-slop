@@ -37,6 +37,33 @@ public static class Recorder
         public void Dispose() => (source, title, text) = (null, null, null);
     }
 
+    // Some events of other mods first ask the player in a window. The words then wait for the answer.
+    private static (Window window, GameMaster master, string title, string text, string traces)? question;
+
+    public static void AwaitAnswer(Window window, GameMaster master)
+    {
+        if (WordsLeft) question = (window, master, title, text, Traces());
+        master.Record("[The player is asked about it first]");
+    }
+
+    // The answer brings its letter in the moment the window closes, and that has taken the words by now.
+    public static void Update()
+    {
+        if (question is not { } asked || (asked.master == GameMaster.Current && Find.WindowStack.IsOpen(asked.window))) return;
+        question = null;
+        if (asked.master != GameMaster.Current) return;
+        if (Traces() == asked.traces) asked.master.Record($"The player was asked, and nothing came of \"{asked.title}\" so far");
+        else if (asked.title != "" && asked.text != "") Find.LetterStack.ReceiveLetter(Colony.ForPlayer(asked.title), Colony.ForPlayer(asked.text), LetterDefOf.NeutralEvent);
+    }
+
+    // True if the last event said it happened, but did nothing at all. Some of other mods do, for example if the player switched them off, or because they come later.
+    public static bool NothingCame { get; private set; }
+
+    private static readonly List<FieldInfo> Counters = typeof(UniqueIDsManager).GetFields(AccessTools.allDeclared).Where(field => field.FieldType == typeof(int) && field.Name != "nextTaleID").ToList();
+
+    // The game numbers everything new: things, people, letters, messages, conditions, quests. So if these stay the same, there is nothing new. A tale is written for every event.
+    private static string Traces() => string.Join(",", Counters.Select(field => field.GetValue(Find.UniqueIDsManager)).Concat(Find.Maps.Select(map => map.weatherManager.curWeather?.defName)));
+
     private static void Safely(Action<GameMaster> record)
     {
         try
@@ -53,11 +80,14 @@ public static class Recorder
     private static class EventHook
     {
         // Asked before it runs, because the event itself may take the last one away.
-        private static void Prefix(IncidentWorker __instance, IncidentParms parms, out bool __state) => __state = Catalog.NobodyThere(__instance.def, parms.target);
+        private static void Prefix(IncidentWorker __instance, IncidentParms parms, out (bool nobody, string traces, int windows) __state) =>
+            __state = (Catalog.NobodyThere(__instance.def, parms.target), Traces(), Find.WindowStack?.Count ?? 0);
 
-        private static void Postfix(IncidentWorker __instance, IncidentParms parms, bool __result, bool __state)
+        private static void Postfix(IncidentWorker __instance, IncidentParms parms, bool __result, (bool nobody, string traces, int windows) __state)
         {
-            if (!__result || __state || Current.ProgramState != ProgramState.Playing) return;
+            if (!__result || __state.nobody || Current.ProgramState != ProgramState.Playing) return;
+            NothingCame = __state.windows == Find.WindowStack.Count && __state.traces == Traces();
+            if (NothingCame) return;
             Safely(master =>
             {
                 string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };
@@ -80,7 +110,9 @@ public static class Recorder
         // because many events ignore that or show its {BASETEXT} mark to the player.
         private static void Prefix(Letter let)
         {
-            if (!WordsLeft || let is not ChoiceLetter letter) return;
+            if (let is not ChoiceLetter letter || let is ChoiceLetter_Send) return;
+            if (!WordsLeft && question is { } asked) (title, text, question) = (asked.title, asked.text, null);
+            if (!WordsLeft) return;
             if (title != "") letter.Label = Colony.ForPlayer(title);
             if (text != "") letter.Text = Colony.ForPlayer(text) + "\n\n" + letter.Text;
             title = null;

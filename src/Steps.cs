@@ -468,9 +468,18 @@ public static partial class Steps
             if (!CanFire(incident.Worker, parms)) return Outcome.Later;
         }
 
+        float share = normal > 0 ? parms.points / normal : Math.Min(Json.Num(step, "strength") ?? 1, GameMaster.Current.Rhythm.MaxStrength);
+        var windows = Find.WindowStack.Windows.ToHashSet();
         using (Recorder.Watch("AI", title, text))
+        using (OtherMods.Strength(parms, share))
         {
             if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms))) return scene.Fail($"{incident.LabelCap} could not happen");
+            if (Recorder.NothingCame) return scene.Fail($"{incident.LabelCap} was started, but nothing came of it so far");
+            if (Find.WindowStack.Windows.FirstOrDefault(window => window.forcePause && !windows.Contains(window)) is { } question)
+            {
+                Recorder.AwaitAnswer(question, scene.Master);
+                return Outcome.Done;
+            }
             // An event without a letter still gets its story told.
             if (title != "" && text != "" && Recorder.TakeWords()) SendLetter(title, text, LetterDefOf.NeutralEvent);
         }
