@@ -30,7 +30,7 @@ public class Settings : ModSettings
     public bool serviceChosen; // By the player, so it is never changed for them.
     public string model = "sonnet";
     public string address = Service.LocalAddress; // Only for a local model.
-    private Dictionary<string, string> keys = []; // One for each service, so a key is never sent to another one.
+    internal Dictionary<string, string> keys = []; // One for each service, so a key is never sent to another one.
     public string effort = "low";
     public int callLimit = 40;
     public Period callPeriod = Period.Hour;

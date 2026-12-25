@@ -437,6 +437,9 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("standin");
         foreach (int _ in Frames(20)) yield return 0;
+        // The last failure was one without any answer.
+        string copied = ProblemReport.Write();
+        Check(copied.Contains("Problem: " + Master.Problem) && copied.Contains("nothing came back") && copied.Contains("CAN HAPPEN NOW") && copied.Contains("- 0 hours ago: No new plan.") && NothingPrivate(copied), $"a problem report has the problem, the request and no user name: {copied.Length} characters");
 
         // 6. The call limit, and coming back.
         int asked = Asked;
@@ -533,6 +536,7 @@ public partial class SelfTest(Game game) : GameComponent
         while (Master.WritesChapter) yield return 0;
         foreach (int _ in Frames(20)) yield return 0;
         Check(Asked == sent + 1 && Master.Chapters.Count == chapters && ChapterWriter.WhyNot(Master) == null, "a chapter that fails is not tried again by itself, and the player may");
+        Check(ProblemReport.Write().Contains("REQUEST: Writing a chapter, at "), "the problem report has the failed chapter");
         Say(JsonNode.Parse($$"""{"title":"The Tree","text":"{{hero}} dug a hole.\n\nBy evening there was a tree in it, no taller than a hand, and everybody had an opinion about where it should have gone."}"""));
         Set.service = "claude-key"; // Paid, to see that it is counted.
         Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
@@ -854,6 +858,8 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in RhythmAndBackup()) yield return 0;
     }
 
+    private static bool NothingPrivate(string report) => !new[] { Environment.UserName, Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "sk-test" }.Any(each => report.Contains(each, StringComparison.OrdinalIgnoreCase));
+
     // 7. One plan from a web service, played by a small server of our own, and the settings that go with it.
     private static IEnumerable<int> WebService()
     {
@@ -993,6 +999,43 @@ public partial class SelfTest(Game game) : GameComponent
         loaded.service = "claude";
         Check(loaded.UsageDetails == null, "but a plan has none");
         Set.callLimit = 1000;
+
+        // A service that repeats the key and names a folder of the player, in an answer that is no plan.
+        (Set.service, Set.model) = ("local", "qwen3:8b");
+        Set.Key = Secret;
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Log.Warning($"[Rim Slop] A test: {home} {Secret}");
+        var refusing = Task.Run(async () => (await server.GetContextAsync()).Response.Close(System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["note"] = $"No plan for {Secret} in {home}\\models. The end." }.ToJsonString()), false));
+        foreach (int _ in PlanRound()) yield return 0;
+        string report = ProblemReport.Write();
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "problem-report.txt"), report);
+        Check(report.Contains("(200) {\"note\":\"No plan for (key) in ") && report.Contains("models. The end.") && report.Contains("A test: ") && report.Contains("CAN HAPPEN NOW") && NothingPrivate(report), $"an answer that can't be read is in the problem report word for word, without the key and the user name: {report.Length} characters");
+        (Set.service, Set.model) = ("claude", "sonnet");
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        report = ProblemReport.Write();
+        Check(Master.Problem == "" && report.Contains("(200) {\"note\"") && report.Contains("\"reason\": \"test\"") && report.Split("CAN HAPPEN NOW").Length == 3 && NothingPrivate(report), $"the next try doesn't push the failed one out: {report.Length} characters");
+        // A plan that fails while a custom event is being written, and a key right where a long line of the log is cut.
+        var (early, late) = (ProblemReport.Sent("A plan", Set.Service, null, "x", "low", "THE PLAN"), ProblemReport.Sent("An event", Set.Service, null, "x", "low", "THE EVENT"));
+        early.Reply = late.Reply = Task.FromResult(new AiReply(null, "No."));
+        early.Problem = "Too late.";
+        Set.keys["mistral"] = "Zq8abcdefghijklmnop0pLm";
+        Log.Warning("[Rim Slop] " + new string('x', 481) + Set.keys["mistral"] + new string('x', 1000));
+        report = ProblemReport.Write();
+        Set.keys.Remove("mistral");
+        Check(report.Contains("THE PLAN") && report.Contains("THE EVENT") && report.Contains("Problem: Too late."), "a request that fails after a later one was sent is in the report too");
+        Check(!report.Contains("Zq8") && report.Contains("characters left out"), "a key is taken out of a long line before that is cut");
+        ProblemReport.Sent("A long one", Set.Service, null, "x", "low", "THE START" + new string('x', 200_000) + "THE END").Reply = Task.FromResult(new AiReply(null, "No."));
+        report = ProblemReport.Write();
+        Check(report.Length is > 55_000 and <= 60_100 && report.Contains("THE START") && report.Contains("THE END") && report.Contains("characters left out"), $"a long report is cut in the middle, so it fits into an issue on GitHub: {report.Length} characters");
+        // The real clipboard, only if what is on it can be put back.
+        if (UnityEngine.GUIUtility.systemCopyBuffer is { Length: > 0 } before)
+        {
+            UnityEngine.GUIUtility.systemCopyBuffer = report;
+            bool same = UnityEngine.GUIUtility.systemCopyBuffer.ReplaceLineEndings() == report.ReplaceLineEndings();
+            UnityEngine.GUIUtility.systemCopyBuffer = before;
+            Check(same, "a report of full length fits on the clipboard");
+        }
         (Set.service, Set.model) = ("claude", "sonnet");
     }
 

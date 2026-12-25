@@ -47,6 +47,7 @@ public sealed class Conversation
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly int condensedUntil;
     private Task<AiReply> waiting;
+    private Exchange asked;
     private int lookupRounds;
     private bool corrected;
     private bool clicked;
@@ -104,6 +105,7 @@ public sealed class Conversation
             Log.Warning("[Rim Slop] Could not use the AI's answer. " + e);
             Problem = "The AI's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
+        if (Problem != null && asked != null) asked.Problem = Problem;
         if (Problem != null && firstAnswer != null && Read(firstAnswer, [], replaceBroken: true) is { Empty: false } rest)
         {
             Log.Message("[Rim Slop] No correction, so only the good parts of the plan are used: " + Problem);
@@ -128,9 +130,10 @@ public sealed class Conversation
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
         var (model, effort, timeout) = corrected ? correcting : planning;
-        waiting = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, rules, schema, text, timeout, cancel.Token)
-            : WebAi.Ask(service.Name, address, key, model, effort, rules, schema, text, timeout, cancel.Token));
+        var asking = asked = ProblemReport.Sent(corrected ? "Correcting a plan" : lookupRounds > 0 ? "Planning, after a lookup" : "Planning", service, program, model, effort, text);
+        waiting = asking.Reply = Task.Run(() => service.Program != null
+            ? Programs.Ask(service, program, model, effort, rules, schema, text, timeout, cancel.Token, asking.Hear)
+            : WebAi.Ask(service.Name, address, key, model, effort, rules, schema, text, timeout, cancel.Token, asking.Hear));
     }
 
     private void Handle(JsonObject answer)

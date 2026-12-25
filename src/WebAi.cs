@@ -18,8 +18,8 @@ public static class WebAi
 {
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan }; // Each call has its own time limit.
 
-    // Never throws: every problem comes back as AiReply.Error, without the key, because errors end up in the save file.
-    public static async Task<AiReply> Ask(string name, string address, string key, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel)
+    // Never throws: every problem comes back as AiReply.Error, without the key, because errors end up in the save file. "heard" gets what came back, word for word.
+    public static async Task<AiReply> Ask(string name, string address, string key, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
     {
         string Problem(string text) => Text.Clean(key == "" ? text : text.Replace(key, "(key)"), 250);
         // Ollama lets a model read only 4,000 tokens on most computers, and what comes back then is often nonsense or an error.
@@ -47,6 +47,7 @@ public static class WebAi
                 if (key != "") request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
                 using var response = await Http.SendAsync(request, limit.Token);
                 string text = await response.Content.ReadAsStringAsync(limit.Token);
+                heard?.Invoke($"({(int)response.StatusCode}) {(key == "" ? text : text.Replace(key, "(key)"))}");
                 if (response.IsSuccessStatusCode)
                 {
                     var used = UsedIn(text, model);

@@ -60,8 +60,8 @@ public static class Programs
     private static bool IsScript(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1" or ".js";
 
-    // Never throws: every problem comes back as AiReply.Error.
-    public static async Task<AiReply> Ask(Service service, string program, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel)
+    // Never throws: every problem comes back as AiReply.Error. "heard" gets what came back, word for word.
+    public static async Task<AiReply> Ask(Service service, string program, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
     {
         try
         {
@@ -82,6 +82,7 @@ public static class Programs
                 message = new JsonObject { ["event"] = "user", ["message"] = new JsonObject { ["content"] = $"{Protocol.InText(rules, schema)}\n\n=== THE REPORT ===\n{message}" } }.ToJsonString() + "\n";
 
             var (output, errors, exitCode) = await Run(service, program, arguments, message, timeout, cancel);
+            heard?.Invoke($"(code {exitCode}) {output}\n{errors}");
             return service.Id switch
             {
                 "codex" => ReadCodex(service.Name, output, errors, exitCode),
