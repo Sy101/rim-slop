@@ -19,6 +19,7 @@ public sealed record CustomIdea(string Title, float InDays, string Idea, string 
 
 public sealed class Plan
 {
+    public int MapId = -1; // The colony it was made and checked for.
     public CustomIdea Custom;
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
@@ -58,6 +59,7 @@ public sealed class Conversation
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
     public bool HitLimit { get; private set; }
+    public bool Unsent { get; private set; } // The try that failed cost no request.
 
     public Conversation(GameMaster master, Scan scan, Map map)
     {
@@ -76,7 +78,8 @@ public sealed class Conversation
         try
         {
             var reply = waiting.Result; // Ask never throws, and it is finished, so this does not wait.
-            if (reply.Answer == null) Problem = reply.Error;
+            if (reply.Unsent) Settings.Current.ReturnCall();
+            if (reply.Answer == null) (Problem, Unsent) = (reply.Error, reply.Unsent);
             else Handle(reply.Answer);
         }
         catch (Exception e)
@@ -95,7 +98,7 @@ public sealed class Conversation
     private void Send()
     {
         if (clock.Elapsed > 2.5 * timeout) { Problem = "Planning took too long."; return; }
-        if (missing != null) { Problem = missing + " See the settings."; return; }
+        if (missing != null) { (Problem, Unsent) = (missing + " See the settings.", true); return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
         waiting = Task.Run(() => service.Program != null
@@ -138,8 +141,9 @@ public sealed class Conversation
     {
         var plan = new Plan
         {
+            MapId = map.uniqueID,
             Reason = Text.Clean(Json.Str(answer, "reason"), 400),
-            Notes = Text.Clean(Json.Str(answer, "notes"), 1000, lines: true),
+            Notes = Text.Clean(Json.Str(answer, "notes"), GameMaster.MaxNotes, lines: true),
             ChronicleAdd = Text.Clean(Json.Str(answer, "chronicle_add"), 400),
             ChronicleRewrite = Text.Clean(Json.Str(answer, "chronicle_rewrite"), 2000, lines: true),
             CondensedUntil = condensedUntil,
@@ -151,6 +155,7 @@ public sealed class Conversation
         var rares = master.RareTicks(map, plan.Cancel);
         int waiting = master.Plans.Count(item => item.rollKey == "" && !plan.Cancel.Contains(item.id));
         bool worldMoves = master.Plans.Any(item => !plan.Cancel.Contains(item.id) && Steps.MovesWorld(item.steps));
+        var swayed = Steps.Swayed(master.Plans.Where(item => !plan.Cancel.Contains(item.id)).SelectMany(item => Json.Array(item.steps).OfType<JsonObject>())).ToHashSet();
         int number = 0;
         foreach (var item in Json.List(answer, "events").Take(4))
         {
@@ -159,7 +164,7 @@ public sealed class Conversation
             var check = new Check(scan, map) { At = $"event {++number} \"{title}\"" };
             float hours = Json.Num(item, "in_hours") ?? 0;
             int tick = check.StartTick + Steps.Hours(hours), latest = tick;
-            (check.Tick, check.Latest, check.Rares, check.WorldMoves) = (tick, latest, rares, worldMoves);
+            (check.Tick, check.Latest, check.Rares, check.WorldMoves, check.Swayed) = (tick, latest, rares, worldMoves, swayed);
             if (waiting + plan.Events.Count >= MaxWaiting) check.Fail($"too many events are already waiting, at most {MaxWaiting}. Cancel some or leave this out");
             if (hours < 0 || hours > horizon) check.Fail($"in_hours must be from 0 to {horizon:0}");
             var steps = (item["steps"] as JsonArray)?.DeepClone() as JsonArray;

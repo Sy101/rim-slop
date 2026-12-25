@@ -90,7 +90,7 @@ public class MainTabWindow_Story : MainTabWindow
 
     private static string Details(GameMaster master)
     {
-        string standIn = $"{Settings.Current.StandIn.LabelCap} runs the story";
+        string standIn = $"{master.Backup.LabelCap}, your backup storyteller, runs the story";
         if (!Settings.Current.aiOn) return $"{standIn}. Turn the AI on in the settings.";
         int left = master.NextPlanTick - Find.TickManager.TicksGame;
         string next = master.Thinking ? "Waiting for its answer." : left <= 0 ? "It plans as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
@@ -159,7 +159,7 @@ public class Alert_StandIn : Alert
     }
 
     public override TaggedString GetExplanation() =>
-        $"{Settings.Current.StandIn.LabelCap} is standing in, so events are chosen the normal way.\n\n{GameMaster.Current?.Problem}\n\nThe AI tries again by itself. Click to see more.";
+        $"{GameMaster.Current?.Backup.LabelCap}, your backup storyteller, is standing in, so events are chosen the normal way.\n\n{GameMaster.Current?.Problem}\n\nThe AI tries again by itself. Click to see more.";
 
     public override AlertReport GetReport() => GameMaster.Current is { Active: true, AiInCharge: false, Problem: not "" } && Settings.Current.aiOn;
 

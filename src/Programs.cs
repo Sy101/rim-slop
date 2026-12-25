@@ -14,10 +14,11 @@ using System.Threading.Tasks;
 
 namespace RimSlop;
 
-public sealed record AiReply(JsonObject Answer, string Error);
+// Unsent: it failed before anything was asked, so it cost no request.
+public sealed record AiReply(JsonObject Answer, string Error, bool Unsent = false);
 
 // Starts the player's own AI program (Claude Code, Codex or Antigravity) as "text in, JSON out" with its tools off, so it runs on their plan.
-// Knows nothing about the game or about logins.
+// Knows nothing about the game, and never reads a login itself.
 public static class Programs
 {
     private static readonly HashSet<Process> Running = [];
@@ -60,75 +61,127 @@ public static class Programs
     {
         try
         {
-            // Signed out, Antigravity would open the browser at every try.
-            if (service.Id == "antigravity" && !await SignedIn(program, cancel)) return new AiReply(null, $"{service.Name} is not signed in. Run \"agy\" once in a terminal and sign in there.");
-            // An empty folder, so the program has no project to look at.
-            string folder = Path.Combine(Path.GetTempPath(), "RimSlop-empty");
-            Directory.CreateDirectory(folder);
-            var start = new ProcessStartInfo(program)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = folder,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardInputEncoding = new UTF8Encoding(false),
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
+            if (await SignInProblem(service, program, cancel) is { } problem) return new AiReply(null, problem, Unsent: true);
             string[] arguments = service.Id switch
             {
                 "codex" => CodexArguments(model, effort, Protocol.InText(rules, schema)),
                 "antigravity" => AntigravityArguments(service, model, effort),
                 _ =>
                 [
-                    "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
+                    .. NoSettings, "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
                     "--disable-slash-commands", "--no-session-persistence", "--system-prompt", rules,
                     "--output-format", "json", "--json-schema", schema,
                 ],
             };
-            foreach (string argument in arguments) start.ArgumentList.Add(argument);
             // Antigravity has no place for rules, and reads one JSON message per line.
             if (service.Id == "antigravity")
                 message = new JsonObject { ["event"] = "user", ["message"] = new JsonObject { ["content"] = $"{Protocol.InText(rules, schema)}\n\n=== THE REPORT ===\n{message}" } }.ToJsonString() + "\n";
 
-            using var process = Process.Start(start);
-            lock (Running) Running.Add(process);
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            limit.CancelAfter(timeout);
-            try
+            var (output, errors, exitCode) = await Run(service, program, arguments, message, timeout, cancel);
+            return service.Id switch
             {
-                var output = process.StandardOutput.ReadToEndAsync(limit.Token);
-                var errors = process.StandardError.ReadToEndAsync(limit.Token);
-                try
-                {
-                    // The colony text goes through stdin: it is too long, and too untrusted, for a command line.
-                    await process.StandardInput.WriteAsync(message.AsMemory(), limit.Token);
-                    process.StandardInput.Close();
-                }
-                catch (IOException) { } // It stopped before reading everything. Its output says why.
-                await process.WaitForExitAsync(limit.Token);
-                return service.Id switch
-                {
-                    "codex" => ReadCodex(service.Name, await output, await errors, process.ExitCode),
-                    "antigravity" => ReadAntigravity(service.Name, await output, await errors, process.ExitCode),
-                    _ => ReadClaude(service.Name, await output, await errors, process.ExitCode),
-                };
-            }
-            catch (OperationCanceledException)
-            {
-                return new AiReply(null, cancel.IsCancellationRequested ? "Cancelled." : $"{service.Name} did not answer within {timeout.TotalSeconds:0} seconds.");
-            }
-            finally
-            {
-                Kill(process);
-                lock (Running) Running.Remove(process);
-            }
+                "codex" => ReadCodex(service.Name, output, errors, exitCode),
+                "antigravity" => ReadAntigravity(service.Name, output, errors, exitCode),
+                _ => ReadClaude(service.Name, output, errors, exitCode),
+            };
         }
         catch (Exception e)
         {
-            return new AiReply(null, $"Could not run {service.Name}: {e.Message}");
+            return new AiReply(null, Broke(service, e, timeout, cancel));
+        }
+    }
+
+    private static string Broke(Service service, Exception e, TimeSpan timeout, CancellationToken cancel) =>
+        e is not OperationCanceledException ? $"Could not run {service.Name}: {e.Message}"
+        : cancel.IsCancellationRequested ? "Cancelled." : $"{service.Name} did not answer within {timeout.TotalSeconds:0} seconds.";
+
+    // Runs the program to its end. Throws when it can't start, takes too long or is cancelled.
+    private static async Task<(string output, string errors, int exitCode)> Run(Service service, string program, string[] arguments, string input, TimeSpan timeout, CancellationToken cancel)
+    {
+        // An empty folder, so the program has no project to look at.
+        string folder = Path.Combine(Path.GetTempPath(), "RimSlop-empty");
+        Directory.CreateDirectory(folder);
+        var start = new ProcessStartInfo(program)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = folder,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        // These come before the plan's login: a key or cloud service would cost extra, and another address would get the login.
+        // CLAUDE_CODE_OAUTH_TOKEN and CODEX_ACCESS_TOKEN stay, because they are plan logins.
+        string[] notThePlan = service.Id switch { "claude" => ["ANTHROPIC_", "CLAUDE_CODE_USE_"], "codex" => ["CODEX_API_KEY", "OPENAI_"], _ => [] };
+        foreach (string name in start.Environment.Keys.Where(name => notThePlan.Any(each => name.StartsWith(each, StringComparison.OrdinalIgnoreCase))).ToList()) start.Environment.Remove(name);
+
+        using var process = Process.Start(start);
+        lock (Running) Running.Add(process);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(timeout);
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+            var errors = process.StandardError.ReadToEndAsync(limit.Token);
+            try
+            {
+                // The colony text goes through stdin: it is too long, and too untrusted, for a command line.
+                await process.StandardInput.WriteAsync(input.AsMemory(), limit.Token);
+                process.StandardInput.Close();
+            }
+            catch (IOException) { } // It stopped before reading everything. Its output says why.
+            await process.WaitForExitAsync(limit.Token);
+            return (await output, await errors, process.ExitCode);
+        }
+        finally
+        {
+            Kill(process);
+            lock (Running) Running.Remove(process);
+        }
+    }
+
+    // The player's settings files can also hold a key or another address, and "auth status" doesn't show the address.
+    private static readonly string[] NoSettings = ["--setting-sources", ""];
+
+    // Why the program can't run on the player's plan, or null. Costs no request and never throws.
+    public static async Task<string> SignInProblem(Service service, string program, CancellationToken cancel)
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        try
+        {
+            var (command, arguments) = service.Id switch
+            {
+                "codex" => ("codex login", new[] { "login", "status" }),
+                "antigravity" => ("agy", ["login", "--status"]), // Signed out, it would open the browser at every try.
+                _ => ("claude auth login", [.. NoSettings, "auth", "status"]),
+            };
+            var (output, errors, exitCode) = await Run(service, program, arguments, "", timeout, cancel);
+            bool known = exitCode is 0 or 1, plan = exitCode == 0;
+            if (service.Id == "codex")
+            {
+                // The access tokens belong to a ChatGPT workspace.
+                plan &= Regex.IsMatch(output + errors, "Logged in using (ChatGPT|(personal )?access token)");
+                known = exitCode == 0 || (output + errors).Contains("Not logged in");
+            }
+            else if (service.Id == "claude")
+            {
+                string method = "";
+                try { method = Json.Str(JsonNode.Parse(output) as JsonObject ?? [], "authMethod"); }
+                catch (JsonException) { }
+                // A token that is not from here comes from an administrator's settings, and may be for another service.
+                plan &= method == "claude.ai" || (method == "oauth_token" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")));
+                known = method != "";
+            }
+            return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error
+                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id == "antigravity" ? "" : " An API key or cloud service set up on this computer is not used, because it would cost extra.")} To pay with a key instead, choose a service with an API key in the settings.";
+        }
+        catch (Exception e)
+        {
+            return Broke(service, e, timeout, cancel);
         }
     }
 
@@ -150,20 +203,6 @@ public static class Programs
         if (service.Models.Any(each => each.id == model)) model += "-" + (effort is "xhigh" or "max" ? "high" : effort);
         const string NoTools = """{"toolPermission":"strict","permissions":{"allow":[],"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}""";
         return ["--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--no-server", "--model", model, "--settings", NoTools];
-    }
-
-    private static async Task<bool> SignedIn(string program, CancellationToken cancel)
-    {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
-        using var process = Process.Start(new ProcessStartInfo(program, "login --status") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true });
-        try
-        {
-            process.StandardInput.Close();
-            await process.WaitForExitAsync(limit.Token);
-            return process.ExitCode == 0;
-        }
-        finally { Kill(process); }
     }
 
     public static AiReply ReadClaude(string name, string output, string errors, int exitCode)

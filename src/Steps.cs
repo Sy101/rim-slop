@@ -32,6 +32,7 @@ public sealed class Check(Scan scan, Map map)
     public (int threat, int settlement) Since = (LongAgo, LongAgo); // The least time since the last one of each kind in this event.
     public const int LongAgo = int.MaxValue / 2; // Half, so that delays can be added.
     public bool WorldMoves; // An earlier or a waiting step changes the world map, so who owns what and who is at war may differ by then.
+    public HashSet<string> Swayed = []; // Factions whose goodwill an earlier or a waiting step changes, so they may have changed sides by then.
 
     // Later steps and consequences of a choice meet a changed colony, so only what comes soon has to be possible now.
     public bool Soon => !InChoice && Tick < StartTick + GenDate.TicksPerDay;
@@ -45,6 +46,15 @@ public sealed class Scene(GameMaster master, Map map, Planned item)
     public readonly GameMaster Master = master;
     public readonly Map Map = map;
     public readonly Planned Item = item;
+    public string WaitsFor = ""; // Why the current step has to wait, if it knows.
+
+    // Asked again when it is due, because another storyteller, a quest or a mod may have sent one since. What the player chose themselves may come close to others.
+    public bool NoBigThreatNow(IIncidentTarget target)
+    {
+        if (!Catalog.NoBigThreatNow(target) && (Item.promised || !Master.TooSoon(Map))) return false;
+        WaitsFor = "it was too close to another big threat, or there was still danger";
+        return true;
+    }
 
     public Outcome Fail(string why)
     {
@@ -165,6 +175,7 @@ public static partial class Steps
                 continue;
             }
             Outcome outcome;
+            scene.WaitsFor = "";
             try
             {
                 outcome = Blocks.TryGetValue(kind, out var block) ? block.Run(step, scene) : Outcome.Failed;
@@ -183,7 +194,7 @@ public static partial class Steps
                     return;
                 }
                 string what = kind == "custom" ? "it" : $"{kind.Replace('_', ' ')} {Json.Str(step, "name")}".Trim(); // The name of a custom event is only a fingerprint.
-                outcome = scene.Fail($"the right moment for {what} never came, so it was skipped");
+                outcome = scene.Fail($"the right moment for {what} never came, so it was skipped{(scene.WaitsFor == "" ? "" : ": " + scene.WaitsFor)}");
                 scene.Item.giveUpTick = Find.TickManager.TicksGame + GenDate.TicksPerDay / 2; // The steps after it may wait for their own moment.
                 if (left.Count == 0) scene.Item.why = ""; // It never happened.
             }
@@ -279,6 +290,33 @@ public static partial class Steps
         return changed;
     }
 
+    // What is still to come, for the report. The deepest branches are left out if it gets too long.
+    public static string Summary(JsonArray steps)
+    {
+        for (int depth = 4; ; depth--)
+            if (Summary(steps.OfType<JsonObject>(), depth) is var text && (text.Length <= 450 || depth == 0)) return Text.Clean(text, 450);
+    }
+
+    private static string Summary(IEnumerable<JsonObject> steps, int depth) => string.Join(", ", steps.Select(step =>
+    {
+        string In(JsonObject from, string key) => depth == 0 ? "[...]" : $"[{(Json.List(from, key).Any() ? Summary(Json.List(from, key), depth - 1) : "nothing")}]";
+        string title = Json.Str(step, "title"), kind = Json.Str(step, "do"), about = kind + (title == "" ? "" : $" \"{title}\"");
+        switch (kind)
+        {
+            case "delay": return $"{Json.Num(step, "hours"):0.#}h later";
+            case "chance": return $"{Json.Num(step, "percent"):0}% chance {In(step, "steps")}{(Json.List(step, "otherwise").Any() ? " otherwise " + In(step, "otherwise") : "")}";
+            case "custom": return "a custom event";
+            case "letter": return about + (Json.List(step, "choices").Any() ? " with choices: " + string.Join("; ", Json.List(step, "choices").Select(choice => $"\"{Text.Clean(Json.Str(choice, "label"), 60)}\" {In(choice, "steps")}")) : "");
+        }
+        foreach (string key in (string[])["action", "kind", "name", "faction", "who", "with", "to"])
+            if (Json.Str(step, key) is { Length: > 0 } value) about += " " + value;
+        if (kind is "goodwill" or "mood") about += $" {Json.Num(step, "amount"):+0;-0;0}";
+        else if (Json.Num(step, "amount") is { } amount) about += $" x{amount:0}";
+        if (kind is "weather") about += $" for {Json.Num(step, "hours"):0}h";
+        if (Json.Num(step, "strength") is { } strength && strength != 1) about += $" strength {strength:0.#}";
+        return about + (Json.Str(step, "target") is { Length: > 0 } target && target != "home" ? " at " + target : "");
+    }));
+
     // Only a price, waiting, or chances of nothing.
     public static bool DoNothing(IEnumerable<JsonObject> steps) =>
         steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step)))));
@@ -320,7 +358,8 @@ public static partial class Steps
             return null;
         }
         var person = Colony.Person(who);
-        if (person == null) check.Fail($"nobody is called \"{Text.Clean(who, 40)}\", or several are. Use #number");
+        if (person == null && Colony.Anyone(who) is [var other] && !Colony.People().Contains(other)) check.Fail($"{Colony.Tag(other)} is not one of the player's people, so a step can't be about them, only a letter");
+        else if (person == null) check.Fail($"nobody is called \"{Text.Clean(who, 40)}\", or several are. Use #number");
         else if (!fits(person)) check.Fail($"{Colony.Tag(person)} is not {what}");
         else step[key] = "#" + person.thingIDNumber;
         return person;
@@ -347,11 +386,12 @@ public static partial class Steps
         if (found == null) return;
         if (Catalog.IsBigThreat(found)) CheckBigThreat(check);
         var places = soon ? check.Scan.Events.Where(option => option.def == found).Select(option => option.place).ToList()
-            : Colony.Places().Where(place => found.TargetAllowed(place.target)).Select(place => place.key).ToList();
+            : Colony.Places(check.Map).Where(place => found.TargetAllowed(place.target)).Select(place => place.key).ToList();
         if (places.Count == 0) { check.Fail($"{found.defName} has no place to happen"); return; }
         string wanted = Json.Str(step, "target");
         if (wanted != "" && !places.Contains(wanted)) check.Fail($"{found.defName} can't happen at \"{Text.Clean(wanted, 30)}\". Possible: {string.Join(", ", places)}");
         step["target"] = wanted != "" ? wanted : places[0];
+        CheckWho(step, found, check);
     }
 
     private static void CheckBigThreat(Check check)
@@ -374,10 +414,12 @@ public static partial class Steps
     // Never below what the game itself uses at the least: with fewer points a raid can't pay for a single raider and silently fails.
     // The same goes for the least an event itself needs, if the colony is big enough for it.
     public static float Points(float normal, JsonObject step, float least = 0) =>
-        Math.Max(Math.Min(normal, least), Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, Settings.Current.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax));
+        Math.Max(Math.Min(normal, least), Math.Clamp(normal * Math.Min(Json.Num(step, "strength") ?? 1, GameMaster.Current.Rhythm.MaxStrength), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax));
+
+    public const float LeastStrength = 0.3f;
 
     private static void Strength(JsonObject step) =>
-        step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, 0.3f, Settings.Current.MaxStrength);
+        step["strength"] = Math.Clamp(Json.Num(step, "strength") ?? 1, LeastStrength, GameMaster.Current.Rhythm.MaxStrength);
 
     private static readonly FieldInfo LastCheck = AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick");
 
@@ -389,16 +431,33 @@ public static partial class Steps
         using (new RandBlock(Find.TickManager.TicksGame)) return worker.CanFireNow(parms);
     }
 
+    private static IncidentParms ParmsFor(IncidentDef incident, IIncidentTarget target, JsonObject step, out float normal)
+    {
+        var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
+        normal = parms.points;
+        if (normal > 0) parms.points = Points(normal, step, incident.minThreatPoints);
+        return parms;
+    }
+
     private static Outcome RunEvent(JsonObject step, Scene scene)
     {
         var incident = Def<IncidentDef>(step);
-        var target = Colony.Place(Json.Str(step, "target"));
+        var target = Colony.Place(Json.Str(step, "target"), scene.Map);
         if (target == null) return scene.Fail($"{incident.LabelCap} no longer has a place to happen");
-        if (Catalog.IsBigThreat(incident) && Catalog.NoBigThreatNow(target)) return Outcome.Later;
+        if (Catalog.NobodyThere(incident, target) || (Catalog.IsBigThreat(incident) && scene.NoBigThreatNow(target))) return Outcome.Later;
 
-        var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
-        float normal = parms.points;
-        if (normal > 0) parms.points = Points(normal, step, incident.minThreatPoints);
+        var parms = ParmsFor(incident, target, step, out float normal);
+        // The AI's letter names them, so if they can't come, nobody comes in their place.
+        if (Json.Str(step, "faction") is { Length: > 0 } who && Catalog.TakesFaction(incident))
+        {
+            parms.faction = Comer(incident, who, out string gone);
+            if (parms.faction == null) return scene.Fail(gone);
+            if (WrongFaction(incident.Worker, parms.faction) is { } wrong) return scene.Fail(wrong);
+            scene.WaitsFor = Hindrance(incident.Worker, parms, step, MostPoints(normal)) ?? "";
+            // Planned long before, so nobody could say then whether they can attack in this way. Coming in another way is better than not at all.
+            if (scene.WaitsFor != "") scene.WaitsFor = Hindrance(incident.Worker, parms, new JsonObject(), MostPoints(normal)) ?? "";
+            if (scene.WaitsFor != "") return Outcome.Later;
+        }
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");
         if (!CanFire(incident.Worker, parms))
         {
@@ -462,6 +521,7 @@ public static partial class Steps
             letter.title = Colony.ForPlayer(title);
             letter.about = title + "\n" + text;
             letter.choices = choices.ToJsonString();
+            letter.mapId = scene.Map.uniqueID;
             letter.StartTimeout(Hours(Json.Num(step, "hours") ?? 24));
             Find.LetterStack.ReceiveLetter(letter);
         }
@@ -517,6 +577,7 @@ public static partial class Steps
         }
         var spot = DropCellFinder.TradeDropSpot(scene.Map);
         DropPodUtility.DropThingsNear(spot, scene.Map, things, forbid: false);
+        scene.Master.Record($"{things.Sum(thing => thing.stackCount)} {def.label} fell from the sky for the colony");
         Messages.Message($"{def.LabelCap} x{Json.Num(step, "amount"):0} arrived in drop pods.", new TargetInfo(spot, scene.Map), MessageTypeDefOf.PositiveEvent);
         return Outcome.Done;
     }
@@ -540,6 +601,7 @@ public static partial class Steps
             left -= take;
             thing.SplitOff(take).Destroy();
         }
+        scene.Master.Record($"The colony paid {(int)(Json.Num(step, "amount") ?? 1) - Math.Max(0, left)} {def.label}");
         return Outcome.Done;
     }
 
@@ -602,13 +664,22 @@ public static partial class Steps
         var faction = Colony.Faction(Json.Str(step, "name"), out string problem);
         if (faction == null) check.Fail(problem);
         else if (!faction.CanEverGiveGoodwillRewards) check.Fail($"{Text.Clean(faction.Name, 40)} never changes its mind about anyone");
-        else step["name"] = faction.Name;
+        else
+        {
+            step["name"] = faction.Name;
+            check.Swayed.Add(faction.Name);
+        }
         Range(step, check, "amount", -25, 25, 5);
     }
 
-    private static Outcome RunGoodwill(JsonObject step, Scene scene) =>
-        Colony.Faction(Json.Str(step, "name")) is { } faction && faction.TryAffectGoodwillWith(Faction.OfPlayer, (int)(Json.Num(step, "amount") ?? 0))
-            ? Outcome.Done : scene.Fail("the goodwill change was not possible");
+    private static Outcome RunGoodwill(JsonObject step, Scene scene)
+    {
+        var faction = Colony.Faction(Json.Str(step, "name"));
+        int before = faction?.PlayerGoodwill ?? 0;
+        if (faction?.TryAffectGoodwillWith(Faction.OfPlayer, (int)(Json.Num(step, "amount") ?? 0)) != true) return scene.Fail("the goodwill change was not possible");
+        scene.Master.Record($"Goodwill of {Text.Clean(faction.Name, 40)} went from {before} to {faction.PlayerGoodwill}");
+        return Outcome.Done;
+    }
 
     private static void CheckMood(JsonObject step, Check check)
     {
@@ -624,7 +695,10 @@ public static partial class Steps
     {
         var pawns = Json.Str(step, "who") == "all"
             ? PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_FreeColonists.ToList() : [Someone(step, pawn => pawn.IsColonist)];
-        foreach (var pawn in pawns.Where(pawn => pawn?.needs?.mood != null))
+        pawns.RemoveAll(pawn => pawn?.needs?.mood == null);
+        string whose = Json.Str(step, "who") == "all" ? $"all {pawns.Count} colonists" : pawns.Count > 0 ? Colony.Tag(pawns[0]) : "nobody, because they are gone";
+        scene.Master.Record($"Mood {Json.Num(step, "amount") ?? 0:+0.#;-0.#} for {Json.Num(step, "hours") ?? 24:0} hours for {whose}: {Json.Str(step, "text")}");
+        foreach (var pawn in pawns)
         {
             var thought = (Thought_Story)ThoughtMaker.MakeThought(DefDatabase<ThoughtDef>.GetNamed("RimSlop_StoryMood"));
             thought.reason = Colony.ForPlayer(Json.Str(step, "text"));
@@ -737,6 +811,7 @@ public static partial class Steps
         if (!first.Awake() || !second.Awake() || first.InMentalState || second.InMentalState) return Outcome.Later;
         if (!first.interactions.SocialFightPossible(second)) return scene.Fail("the two could not fight");
         first.interactions.StartSocialFight(second);
+        scene.Master.Record($"{Colony.Tag(first)} and {Colony.Tag(second)} came to blows");
         return Outcome.Done;
     }
 
@@ -748,6 +823,7 @@ public static partial class Steps
             .Where(comp => comp is { BrokenDown: false } && (wanted == "" || comp.parent.ThingID == wanted)).RandomElementWithFallback();
         if (machine == null) return scene.Fail("no machine was able to break down");
         machine.DoBreakdown();
+        scene.Master.Record($"The {Text.Clean(machine.parent.def.label, 40)} broke down");
         return Outcome.Done;
     }
 }
@@ -756,6 +832,7 @@ public class ChoiceLetter_Story : ChoiceLetter
 {
     public string choices = "[]"; // Kept as text, so a save never depends on our classes for the steps.
     public string about = ""; // Title and text as the AI wrote them, with the #numbers of the people they are about.
+    public int mapId = -1; // The colony that is asked: it pays, and gets what comes of it.
     private bool answered;
 
     public override bool CanDismissWithRightClick => false;
@@ -769,7 +846,7 @@ public class ChoiceLetter_Story : ChoiceLetter
             foreach (var choice in Json.Array(choices).OfType<JsonObject>())
             {
                 string label = Json.Str(choice, "label");
-                var (cost, canPay) = Steps.Price(choice, Colony.Home);
+                var (cost, canPay) = Steps.Price(choice, Colony.HomeOf(mapId));
                 string shown = Colony.ForPlayer(label);
                 var option = new DiaOption(cost == "" ? shown : $"{shown} (costs {cost})") { resolveTree = true, action = () => Pick(label, choice) };
                 if (!canPay) option.Disable("not enough");
@@ -785,10 +862,11 @@ public class ChoiceLetter_Story : ChoiceLetter
     public void Pick(string label, JsonObject choice)
     {
         // The prices were checked when the window opened. If that no longer holds, the player chooses again from what is still possible.
-        if (!Steps.Pay(choice, new Scene(GameMaster.Current, Colony.Home, new Planned { title = title }))) { OpenLetter(); return; }
+        var map = Colony.HomeOf(mapId);
+        if (!Steps.Pay(choice, new Scene(GameMaster.Current, map, new Planned { title = title }))) { OpenLetter(); return; }
         answered = true;
         Find.LetterStack.RemoveLetter(this);
-        GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray);
+        GameMaster.Current?.Answered(title, label, choice["steps"] as JsonArray, map?.uniqueID ?? mapId);
     }
 
     // True if the letter was about this person and is now gone.
@@ -820,6 +898,7 @@ public class ChoiceLetter_Story : ChoiceLetter
         base.ExposeData();
         Scribe_Values.Look(ref choices, "choices", "[]");
         Scribe_Values.Look(ref about, "about", "");
+        Scribe_Values.Look(ref mapId, "mapId", -1);
         Scribe_Values.Look(ref answered, "answered");
     }
 }

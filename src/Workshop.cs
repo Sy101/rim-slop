@@ -16,6 +16,7 @@ public class Draft : IExposable
     public string why = "";
     public int due;
     public int tries;
+    public int mapId = -1; // The colony it was thought of for.
 
     public void ExposeData()
     {
@@ -25,6 +26,7 @@ public class Draft : IExposable
         Scribe_Values.Look(ref why, "why", "");
         Scribe_Values.Look(ref due, "due");
         Scribe_Values.Look(ref tries, "tries");
+        Scribe_Values.Look(ref mapId, "mapId", -1);
     }
 }
 
@@ -41,10 +43,8 @@ public class Workshop : IExposable
     private EventWriter writer;
     private Action afterTick;
     private int nextIdeaTick;
-    private int lastThreatTick = -1; // The game itself only counts the threats it sends.
 
     public IReadOnlyList<Draft> Drafts => drafts;
-    public int LastThreatTick => lastThreatTick;
     public IReadOnlyList<RunningEvent> Running => running;
     public string Status => writer?.Status ?? "waiting";
 
@@ -101,7 +101,14 @@ public class Workshop : IExposable
         {
             if (Colony.Home == null) return;
             if (draft.tries >= MaxTries) { GiveUp(draft, "it was interrupted too often"); return; }
-            writer = new EventWriter(draft, Colony.Home);
+            // An error here would come back every frame, and the AI's plans would never be read again.
+            try { writer = new EventWriter(draft, Colony.HomeOf(draft.mapId)); }
+            catch (Exception e)
+            {
+                Log.Warning("[Rim Slop] Could not start on a custom event. " + e);
+                GiveUp(draft, "something went wrong while preparing it");
+                return;
+            }
         }
         if (!writer.Poll()) return;
         var done = writer;
@@ -126,7 +133,7 @@ public class Workshop : IExposable
     {
         Finish(draft);
         int tick = Math.Max(draft.due, Now + GenDate.TicksPerHour);
-        if (done.Threat && Colony.Home is { } map)
+        if (done.Threat && Colony.HomeOf(draft.mapId) is { } map)
         {
             int gap = GameMaster.Gap(Rare.BigThreat);
             tick = Math.Max(tick, GameMaster.FirstBigThreatTick);
@@ -135,7 +142,7 @@ public class Workshop : IExposable
         EventBuilder.Approve(done.Source);
         // The idea goes along as text, so that the event is withdrawn if someone it is about dies. On one line: the game spoils line breaks in saved JSON.
         var step = new JsonObject { ["do"] = "custom", ["name"] = EventBuilder.Fingerprint(done.Source), ["text"] = Text.Clean(draft.idea, 1000), ["threat"] = done.Threat };
-        Master.Schedule(draft.title, [step], tick, tick + 2 * GenDate.TicksPerDay).why = draft.why;
+        Master.Schedule(draft.title, [step], tick, tick + 2 * GenDate.TicksPerDay, mapId: draft.mapId).why = draft.why;
         Master.Decide("A custom event passed its rehearsal and is ready for later.");
     }
 
@@ -145,7 +152,7 @@ public class Workshop : IExposable
     {
         string code = Json.Str(step, "name");
         if (!Settings.Current.customEvents) return scene.Fail("custom events are switched off");
-        if (Json.Bool(step, "threat") && Catalog.NoBigThreatNow(scene.Map)) return Outcome.Later;
+        if (Json.Bool(step, "threat") && scene.NoBigThreatNow(scene.Map)) return Outcome.Later;
         if (GameDataSaveLoader.SavingIsTemporarilyDisabled) return Outcome.Later;
         var built = EventBuilder.Approved(code);
         if (built == null) return scene.Fail("this computer has not tested it, so it is not started");
@@ -153,13 +160,14 @@ public class Workshop : IExposable
         // The player may have changed their mods since the rehearsal.
         if (built.Result.Type == null || EventBuilder.Missing(built.Result).Count > 0) return scene.Fail("it no longer fits this game");
         string title = scene.Item.title;
-        if (Json.Bool(step, "threat")) lastThreatTick = Now;
+        int mapId = scene.Map.uniqueID;
+        if (Json.Bool(step, "threat")) Master.RecordThreat($"custom event \"{title}\"", PastThreat.ByAi, scene.Map);
         // After this tick, because the game is saved first. Not with one save only, there the player may not go back.
         // Not with the game's own queue for long work: that waits until the window is drawn, so never while the screen is locked.
         afterTick += () =>
         {
             if (!Find.GameInfo.permadeathMode) GameDataSaveLoader.SaveGame("Before a custom event");
-            Start(code, title, Colony.Home);
+            Start(code, title, Colony.HomeOf(mapId));
         };
         return Outcome.Done;
     }
@@ -248,7 +256,6 @@ public class Workshop : IExposable
         Scribe_Collections.Look(ref drafts, "drafts", LookMode.Deep);
         Scribe_Collections.Look(ref running, "running", LookMode.Deep);
         Scribe_Values.Look(ref nextIdeaTick, "nextIdeaTick");
-        Scribe_Values.Look(ref lastThreatTick, "lastThreatTick", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
         drafts = drafts?.Where(entry => entry != null).ToList() ?? [];
         running = running?.Where(entry => entry != null).ToList() ?? [];

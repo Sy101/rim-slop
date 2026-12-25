@@ -40,16 +40,34 @@ Open **Options > Mod options > Rim Slop** and pick an AI service:
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
 
-Using a plan starts that company's own program on your computer. Check that your plan's terms allow this.
+Then click **Test the connection** on the same page. For a plan it only checks that you are signed in, which costs nothing. For the others it sends one very short request.
+
+Using a plan starts that company's own program on your computer. Check that your plan's terms allow this. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
 
 ### Play
 
-1. Pick **Rim Slop** as the storyteller. In a running game, change it on the storyteller screen.
-2. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
-3. Some letters let you choose. The price is on the choice, and the last choice is always free.
-4. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
+1. Pick **Rim Slop** as the storyteller, for a new colony or on the storyteller screen of a running game.
+2. On the same screen, pick the **difficulty** and a **backup storyteller** ([below](#difficulty-and-backup-storyteller)). You can change both at any time.
+3. Play as usual. The AI makes a plan about once per in-game day, and sooner after big moments such as a death or the end of a fight.
+4. Some letters let you choose. The price is on the choice, and the last choice is always free.
+5. Click **Story** at the bottom of the screen to see what the AI decided and why, the history of your colony, and what is coming up (hidden until you ask for spoilers). **Plan now** asks for a new plan.
 
-If the AI can't be reached or you hit your request limit, a normal storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself.
+If the AI can't be reached or you hit your request limit, your backup storyteller stands in once the last plan has run out, and an alert tells you. The AI takes over again by itself, and tries at once when you close the mod's settings.
+
+### Difficulty and backup storyteller
+
+These two decide how hard and how often threats come. The AI knows both and stays near them, but may deviate for the story.
+
+- **Difficulty** is the game's own. It sets how strong a normal threat is, also with your own custom difficulty.
+- **Backup storyteller** is any other storyteller, also from mods. It stands in when the AI is away, and its rhythm is the AI's reference. It is saved with the colony, and your last choice is the default for the next one. The mod reads three limits from it that the AI can't break:
+
+| Backup storyteller | Usual rhythm of big threats | First one | Least time between two | Strongest event |
+|---|---|---|---|---|
+| Cassandra Classic (default) | 1 to 2 every 10.6 days | day 11 | 1.9 days | 130% of normal |
+| Phoebe Chillax | 1 every 16 days | day 13 | 8 days | 130% |
+| Randy Random | about 1 every 7 days, at random | day 1 | 1 day | 150% |
+
+What you choose in a letter may come on top of that.
 
 ### Settings worth knowing
 
@@ -60,17 +78,9 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Model | Newest Sonnet | Small models are faster and use less of your plan. Large ones tell better stories |
 | Request limit | 20 per real hour | A plan usually takes one or two |
 | Days between plans | 1 | Shorter reacts faster and costs more |
-| Harshness | Fair | How strong events may be and how often big threats come (below) |
-| Stand-in storyteller | Cassandra | Who takes over when the AI is away |
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
 | Advanced | | Reasoning level, any other model name, and how much the AI is told |
-
-| Harshness | Strongest event | First big threat | Least time between big threats |
-|---|---|---|---|
-| Gentle | 90% of normal | day 9 | 5 days |
-| Fair | 130% | day 5 | 2.5 days |
-| Harsh | 180% | day 3 | 1 day |
 
 ### Custom events (experimental)
 
@@ -80,13 +90,14 @@ Each one takes several requests and memory for the second copy. The game is save
 
 ### Privacy
 
-The AI service gets a report on your colony: names, health, moods, factions and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+The AI service gets a report on your colony: people with their past, health, moods and relationships, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
 
 ### Problems
 
 | You see | Do this |
 |---|---|
 | "... was not found" | Install the program and sign in, or enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
+| "... is not signed in with a ... plan" | Run the command from the message in a terminal and sign in with your plan. An API key does not count here: to pay with one, choose a service with an API key |
 | "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
@@ -135,23 +146,27 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 
 **The game's own dice.** Harmony hooks catch random rolls such as mental breaks. Each becomes a held roll that the AI can release, delay, change (mental breaks only) or drop. Weather is different: the AI plans it ahead. If a hook fails, the game rolls as usual.
 
-**Memory.** The history (the last 5,000 entries) is saved with the colony. The report holds only recent days, a short chronicle and the AI's own notes, so it doesn't keep growing. The AI can search the rest.
+**Memory.** The history (the last 5,000 entries) is saved with the colony. The report holds only recent days, a short chronicle and the AI's own notes, so it doesn't keep growing. The AI can search the rest, and look up the whole file of any person.
 
 | File in `src/` | Job |
 |---|---|
-| `GameMaster.cs` | When to plan, what is due, held rolls, memory, the stand-in storyteller. Most of what is saved |
+| `GameMaster.cs` | When to plan, what is due, held rolls, memory, past threats, the backup storyteller. Most of what is saved |
+| `Rhythm.cs` | Reads from a storyteller how often and how strong its threats come: the reference for the AI |
 | `Conversation.cs` | One planning talk: report, lookups, plan, corrections |
 | `Briefing.cs` | Writes the report and answers lookups |
+| `Defences.cs`, `Fights.cs` | How strong the colony is, and a record of each fight |
+| `Character.cs` | One line about everybody for the report, and the whole file of one person for a lookup |
 | `Protocol.cs` | The rules the AI gets, and the JSON schema of its answer |
-| `Steps.cs`, `World.cs` | The building blocks: a check and a run for each |
+| `Steps.cs`, `World.cs`, `Arrivals.cs` | The building blocks: a check and a run for each. `Arrivals.cs` is about who comes with an event |
 | `Catalog.cs` | Finds every event and quest, and which can happen now |
 | `Rolls.cs` | Hooks into the game's dice |
 | `Recorder.cs` | Writes down what happens, and puts the AI's words on letters |
 | `Service.cs`, `Programs.cs`, `WebAi.cs` | The AI services and how to ask them |
-| `Settings.cs`, `StoryTab.cs` | What the player sees |
+| `Settings.cs`, `StoryTab.cs`, `StorytellerScreen.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
 | `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
-| `SelfTest.cs` | The tests in the game (debug builds only) |
+| `SelfTest*.cs` | The tests in the game (debug builds only) |
+| `LongRun.cs`, `Autopilot.cs` | The long run: its records, and the colony with its automatic player (debug builds only) |
 
 [HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
 
@@ -162,6 +177,7 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 Mostly, you do nothing. The AI picks from what is loaded:
 
 - **Events:** any `IncidentDef` with a base chance above 0, that another storyteller lists, that is a disease, or that has its own timing per biome (`mtbDaysByBiome`). For something soon, its `CanFireNow` must say yes. The AI sees its name, label, mod, whether it is a threat or a disease, and the first 90 characters of `letterText`, so make those say what it does.
+- **Who comes:** if your event's worker builds on the game's `IncidentWorker_RaidEnemy`, `IncidentWorker_RaidFriendly` or `IncidentWorker_NeutralGroup`, the AI can choose the faction. It asks your `FactionCanBeGroupSource` first. An event whose own code sets `parms.faction` keeps doing that, and the AI can't choose.
 - **Quests:** any `QuestScriptDef` the game may pick at random, or that is epic.
 - **Weather and illnesses** are listed too, and the AI can look up **items**. Your **mental breaks and inspirations** work, but the AI mostly hears of them only when the game rolls one.
 - **Incidents your mod starts itself** always go ahead. If they run through `IncidentWorker.TryExecute` or send a letter, the AI is told and plans around them.
@@ -188,6 +204,7 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 | `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder |
 | `./test.ps1 -Custom` | About two minutes: a custom event from idea to event, with a real rehearsal |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
+| `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
 | `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 
 If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout, so move a copied `RimSlop` folder away first.

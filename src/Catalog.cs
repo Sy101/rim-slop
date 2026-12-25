@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection.Emit;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -13,6 +14,7 @@ public static class Catalog
 {
     private static List<IncidentDef> events;
     private static List<QuestScriptDef> quests;
+    private static readonly Dictionary<Type, bool> takesFaction = [];
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
 
@@ -73,6 +75,31 @@ public static class Catalog
         storyteller.comps.SelectMany(comp => comp.GetType().GetFields().Where(field => field.FieldType == typeof(IncidentDef))
             .Select(field => (IncidentDef)field.GetValue(comp))).Where(incident => incident != null);
 
+    // Whether the one who starts an event can say which faction comes. The game's raids and groups of visitors keep a faction they are given,
+    // and so do other mods' events built on them, unless their own code puts another one in its place, as the tribute collector does.
+    public static bool TakesFaction(IncidentDef def)
+    {
+        if (def.Worker is not IncidentWorker_PawnsArrive) return false;
+        var worker = def.Worker.GetType();
+        if (takesFaction.TryGetValue(worker, out bool takes)) return takes;
+        try { takes = KeepsFaction(worker); }
+        catch (Exception e) { Log.Warning($"[Rim Slop] Could not read who comes with {def.defName}, so the AI can't choose: {e.Message}"); }
+        return takesFaction[worker] = takes;
+    }
+
+    private static bool KeepsFaction(Type worker)
+    {
+        var field = AccessTools.Field(typeof(IncidentParms), nameof(IncidentParms.faction));
+        for (var type = worker; type != null; type = type.BaseType)
+        {
+            if (type == typeof(IncidentWorker_RaidEnemy) || type == typeof(IncidentWorker_RaidFriendly) || type == typeof(IncidentWorker_NeutralGroup)) return true;
+            // FactionCanBeGroupSource only tries factions out and puts the old one back.
+            if (AccessTools.GetDeclaredMethods(type).Any(method => method.Name != nameof(IncidentWorker_PawnsArrive.FactionCanBeGroupSource) && method.GetMethodBody() != null
+                && PatchProcessor.ReadMethodBody(method).Any(code => code.Key != OpCodes.Ldfld && field.Equals(code.Value)))) return false;
+        }
+        return false;
+    }
+
     public static bool IsBigThreat(IncidentDef def) => def.category == IncidentCategoryDefOf.ThreatBig;
 
     // While the ship starts up, the game sends raids of its own, and no storyteller adds other big threats to them.
@@ -84,6 +111,9 @@ public static class Catalog
     // Never pile a big threat on top of a fight that is still going on, or on that siege.
     public static bool NoBigThreatNow(IIncidentTarget target) => target is Map map && (map.dangerWatcher.DangerRating == StoryDanger.High || ShipSiege(map));
 
+    // With none of the player's free people on the map, the game says yes to some events and then does nothing (IncidentWorker.TryExecute).
+    public static bool NobodyThere(IncidentDef def, IIncidentTarget target) => def.requireColonistsPresent && target is Map map && map.mapPawns.FreeColonistsSpawnedCount == 0;
+
     public static string Describe(Def def)
     {
         string line = def.defName;
@@ -94,6 +124,7 @@ public static class Catalog
             line += incident.category == IncidentCategoryDefOf.ThreatBig ? " [big threat]"
                 : incident.category == IncidentCategoryDefOf.ThreatSmall ? " [small threat]"
                 : incident.diseaseIncident != null ? " [disease]" : "";
+            if (TakesFaction(incident)) line += " [faction]";
             if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)}) {Text.Clean(incident.letterText, 90)}";
         }
         else if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)})";
@@ -108,6 +139,7 @@ public sealed class Scan
 {
     private const double MillisecondsPerTick = 1.0;
 
+    public readonly Map Map = Colony.Home; // The "home" in Events.
     public readonly List<(string place, IncidentDef def)> Events = [];
     public readonly List<QuestScriptDef> Quests = [];
     private readonly Queue<(string place, IIncidentTarget target, Def def)> left = new();
@@ -116,7 +148,7 @@ public sealed class Scan
     public Scan()
     {
         // One place after the other: the game remembers an event's last answer for the rest of the tick, whatever the place.
-        foreach (var (key, target) in Colony.Places())
+        foreach (var (key, target) in Colony.Places(Map))
         {
             points[target] = StorytellerUtility.DefaultThreatPointsNow(target);
             foreach (var def in Catalog.Events.Where(def => def.TargetAllowed(target))) left.Enqueue((key, target, def));
@@ -152,6 +184,7 @@ public sealed class Scan
 
     private bool CanHappen(IncidentDef incident, IIncidentTarget target)
     {
+        if (Catalog.NobodyThere(incident, target)) return false;
         if (incident.diseaseIncident != null)
         {
             var biome = target is Map map ? map.Biome : Find.WorldGrid[target.Tile]?.PrimaryBiome;
