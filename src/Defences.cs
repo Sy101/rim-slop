@@ -48,15 +48,7 @@ public static class Defences
         ]).Select(Safely).Where(line => line != "").Select(line => Text.Clean(line, LineLength));
     }
 
-    private static string Safely(Func<string> write)
-    {
-        try { return write(); }
-        catch (Exception e)
-        {
-            Log.WarningOnce("[Rim Slop] Part of the defences could not be read. " + e, 0x51A5);
-            return "";
-        }
-    }
+    private static string Safely(Func<string> write) => Briefing.Safely("a line in DEFENCES", write) ?? "";
 
     private static string Hands(List<Pawn> here, List<Pawn> fighters)
     {

@@ -127,6 +127,7 @@ public static class Briefing
         [(IncidentDefOf.RaidEnemy, "raid"), (IncidentDefOf.VisitorGroup, "visit"), (IncidentDefOf.TraderCaravanArrival, "trade"), (IncidentDefOf.RaidFriendly, "help in a fight")];
 
     private static IEnumerable<string> Factions(Map map) => Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
+        .Concat(Steps.Mechanoids is { } mechs && Steps.CanCome(IncidentDefOf.RaidEnemy, mechs, map) ? [mechs] : [])
         .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}"
             + (string.Join(", ", Visits.Where(visit => Steps.CanCome(visit.def, faction, map)).Select(visit => visit.what)) is { Length: > 0 } can ? "; can " + can : ""));
 

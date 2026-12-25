@@ -118,6 +118,8 @@ public partial class SelfTest
         center = guards[0].Position;
         Freeze();
         var left = Map.mapPawns.SpawnedPawnsInFaction(enemy).OrderByDescending(pawn => pawn.RaceProps.Humanlike).ToList(); // The first is captured later, so no animal.
+        left[0].Position = CellFinder.RandomClosewalkCellNear(center, Map, 6); // Too far from the edge to crawl off the map.
+        left[0].Notify_Teleported();
         HealthUtility.DamageLegsUntilIncapableOfMoving(left[0], allowBleedingWounds: false);
         foreach (var pawn in left.Skip(1)) Slay(pawn);
         int logged = Master.Log.Count;

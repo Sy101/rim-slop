@@ -52,7 +52,7 @@ public partial class SelfTest
 
     private sealed record EventRow(float Day, string Kind, string Name, string Faction, int Points, float Strength, string By)
     {
-        public string Short => Name + (Faction == "" ? "" : $" ({Faction})") + (Points > 0 ? $" {Points} pts x{Strength:0.0#}" : "") + (By == "AI" ? "" : By.StartsWith("the stand-in") ? " [stand-in]" : " [quest, game or mod]");
+        public string Short => Name + (Faction == "" ? "" : $" ({Faction})") + (Points > 0 ? $" {Points} pts x{Strength:0.0#}" : "") + (By == "AI" ? "" : By.StartsWith("the backup storyteller") ? " [backup]" : " [quest, game or mod]");
     }
 
     private static RunState run = new();

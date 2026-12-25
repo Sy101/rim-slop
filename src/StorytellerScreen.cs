@@ -47,7 +47,7 @@ public static class StorytellerScreen
         var place = list.Label(text, maxHeight, tip);
         if (chosen != Catalog.Ours || GameMaster.Current is not { } master) return place;
         try { Choose(list, master); }
-        catch (Exception e) { Log.WarningOnce("[Rim Slop] The backup storyteller could not be shown. " + e, 0x51A4); }
+        catch (Exception e) { Log.WarningOnce("[Rim Slop] The backup storyteller could not be shown. " + e, 0x51A7); }
         finally { (GUI.color, Verse.Text.Anchor, Verse.Text.Font) = (Color.white, TextAnchor.UpperLeft, GameFont.Small); }
         return place;
     }

@@ -75,6 +75,16 @@ public static partial class Steps
         return null;
     }
 
+    // The game hides the mechanoids from the player's list of factions, but they raid like the others.
+    public static Faction Mechanoids => Faction.OfMechanoids is { HasName: true } mechs ? mechs : null;
+
+    private static Faction Comer(IncidentDef incident, string name, out string problem)
+    {
+        problem = null;
+        return incident.Worker is IncidentWorker_RaidEnemy && Mechanoids is { } mechs && ((string[])[mechs.Name, mechs.def.label, mechs.def.pawnsPlural]).Any(each => Text.Likeness(each, name) >= 0.8f)
+            ? mechs : Colony.Faction(name, out problem);
+    }
+
     private static float MostPoints(float normal) => Points(normal, new JsonObject { ["strength"] = 100 }, normal);
 
     // Whether this faction could come with this event now, if the AI wanted it.
@@ -97,7 +107,7 @@ public static partial class Steps
             check.Fail($"{incident.defName} never lets anyone choose who comes, so leave faction out. Events with a faction: {string.Join(", ", Catalog.Events.Where(Catalog.TakesFaction).Take(12).Select(def => def.defName))}");
             return;
         }
-        var faction = Colony.Faction(wanted, out string problem);
+        var faction = Comer(incident, wanted, out string problem);
         if (faction == null) { check.Fail(problem); return; }
         step["faction"] = faction.Name;
         WayTo<RaidStrategyDef>(step, "tactic", check);

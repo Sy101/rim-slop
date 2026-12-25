@@ -49,7 +49,12 @@ public sealed class Scene(GameMaster master, Map map, Planned item)
     public string WaitsFor = ""; // Why the current step has to wait, if it knows.
 
     // Asked again when it is due, because another storyteller, a quest or a mod may have sent one since. What the player chose themselves may come close to others.
-    public bool NoBigThreatNow(IIncidentTarget target) => Catalog.NoBigThreatNow(target) || (!Item.promised && Master.TooSoon(Map));
+    public bool NoBigThreatNow(IIncidentTarget target)
+    {
+        if (!Catalog.NoBigThreatNow(target) && (Item.promised || !Master.TooSoon(Map))) return false;
+        WaitsFor = "it was too close to another big threat, or there was still danger";
+        return true;
+    }
 
     public Outcome Fail(string why)
     {
@@ -445,10 +450,12 @@ public static partial class Steps
         // The AI's letter names them, so if they can't come, nobody comes in their place.
         if (Json.Str(step, "faction") is { Length: > 0 } who && Catalog.TakesFaction(incident))
         {
-            parms.faction = Colony.Faction(who, out string gone);
+            parms.faction = Comer(incident, who, out string gone);
             if (parms.faction == null) return scene.Fail(gone);
             if (WrongFaction(incident.Worker, parms.faction) is { } wrong) return scene.Fail(wrong);
             scene.WaitsFor = Hindrance(incident.Worker, parms, step, MostPoints(normal)) ?? "";
+            // Planned long before, so nobody could say then whether they can attack in this way. Coming in another way is better than not at all.
+            if (scene.WaitsFor != "") scene.WaitsFor = Hindrance(incident.Worker, parms, new JsonObject(), MostPoints(normal)) ?? "";
             if (scene.WaitsFor != "") return Outcome.Later;
         }
         string title = Json.Str(step, "title"), text = Json.Str(step, "text");

@@ -70,7 +70,7 @@ public partial class SelfTest
             child.Severity = 0.5f;
             rich.genes.SetXenotype(DefDatabase<XenotypeDef>.GetNamed("Dirtmole"));
         }
-        if (ModsConfig.IdeologyActive && !Find.IdeoManager.classicMode) rich.Ideo.PreceptsListForReading.OfType<Precept_RoleSingle>().FirstOrDefault()?.Assign(rich, false);
+        if (ModsConfig.IdeologyActive && !Find.IdeoManager.classicMode) rich.Ideo.PreceptsListForReading.OfType<Precept_RoleSingle>().FirstOrDefault(role => role.RequirementsMet(rich))?.Assign(rich, false);
         rich.records.AddTo(RecordDefOf.KillsHumanlikes, 3);
         rich.playerSettings.joinTick = Find.TickManager.TicksGame - 3 * GenDate.TicksPerDay;
         Master.Record($"{Colony.Tag(rich)} opened the old vault");
@@ -94,8 +94,8 @@ public partial class SelfTest
         Check(wanted.All(file.Contains) && file.Length <= Character.MaxFile + 100, $"the file has everything ({file.Length} characters), missing: {string.Join(", ", wanted.Where(want => !file.Contains(want)))}");
         if (ModsConfig.BiotechActive) Check(file.Contains($"Pregnant: 50") && file.Contains("father " + Colony.Tag(brother)), "a child on its way is in it");
         if (ModsConfig.RoyaltyActive) Check(Look($"#{rich.thingIDNumber} powers").Contains("Psylink level "), "and so are psychic powers");
-        string narrow = Look($"#{rich.thingIDNumber} health"), two = Look("Moss relationships, genes");
-        Check(narrow.Contains("Missing: ") && !narrow.Contains("Childhood") && two.Contains("Wife: ") && two.Contains("Genes: ") && !two.Contains("Wears"), "one topic or two can be asked for alone");
+        string narrow = Look($"#{rich.thingIDNumber} health"), two = Look($"#{rich.thingIDNumber} relationships, genes");
+        Check(narrow.Contains("Missing: ") && !narrow.Contains("Childhood") && two.Contains("Wife: ") && two.Contains("Genes: ") && !two.Contains("Wears"), "one topic or two can be asked for alone: " + narrow + " / " + two);
         Check(Look("Marianne Okafor").Contains("Trait: Kind") && Look("okafor").Contains("Trait: Kind") && Look("Nobody Atall").Contains("knows nobody"), "any of their names will do");
         for (int i = 0; i < 40; i++) log.Add(new LogLine { tick = Find.TickManager.TicksGame, text = $"{Colony.Tag(rich)} {new string((char)('a' + i % 26), 200)} end" });
         string small = Character.File(Colony.Tag(rich), 2000), history = Look($"#{rich.thingIDNumber} history");

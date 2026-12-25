@@ -53,6 +53,8 @@ public partial class SelfTest
         }
         Strength(300); // The colony of the test is too weak for some factions.
         Calm();
+        // The nasty name of an earlier test breaks the game's own letters when a trader turns out to be related.
+        foreach (var pawn in Map.mapPawns.FreeColonists.Where(pawn => pawn.Name.ToStringFull.Contains('{'))) pawn.Name = new NameTriple("Ann", "Ann", "Smith");
         var scan = new Scan();
         while (!scan.Tick()) yield return 0;
 
@@ -151,7 +153,24 @@ public partial class SelfTest
         Check(Map.listerThings.AllThings.Any(thing => thing is DropPodIncoming) && LastEvent().Contains("Red Knives"), "and those who drop from the sky do");
         Calm();
         Refused(Event("RaidEnemy", knives, ""","tactic":"Siege","arrival":"CenterDrop" """), "a way that doesn't go together is refused", "can't attack like that now", "Siege with ");
+        int raids = Master.Log.Count(line => line.text.StartsWith("[RaidEnemy by Red Knives"));
+        Come(Event("RaidEnemy", knives, ""","tactic":"Siege","arrival":"CenterDrop" """)); // As in a choice, where it is not refused.
+        Check(Master.Log.Count(line => line.text.StartsWith("[RaidEnemy by Red Knives")) == raids + 1, "but when it was planned long before, they come in another way: " + Master.Decisions[^1].text);
+        Calm();
         Refused(Event("RaidEnemy", knives, ""","tactic":"dancing" """), "so is one that doesn't exist", "is no tactic");
+        var hive = Faction.OfMechanoids;
+        var earliest = hive.def.earliestRaidDays;
+        hive.def.earliestRaidDays = 0;
+        var machines = Come("""{"do":"event","name":"RaidEnemy","faction":"mechanoids","arrival":"EdgeWalkIn"}""");
+        Check(machines.SequenceEqual([hive]), $"mechanoids can be sent too: {Names(machines)}, {Master.Decisions[^1].text}");
+        Calm();
+        Check(Briefing.Write(Master, scan, Map, out _).Split('\n').Any(line => line.StartsWith(Text.Clean(hive.Name, 40) + " (") && line.EndsWith("always hostile; can raid")), "and the report says so");
+        hive.def.earliestRaidDays = earliest;
+        // One that is held back by another.
+        Master.RecordThreat("test", PastThreat.ByAi, Map);
+        Steps.RunList(Json.Array($"[{Event("RaidEnemy", knives, ""","target":"home" """)}]"), new Scene(Master, Map, new Planned { title = "Held back", giveUpTick = Find.TickManager.TicksGame }));
+        Check(Master.Decisions[^1].text.Contains("too close to another big threat"), "a raid that is dropped because of another one says so: " + Master.Decisions[^1].text);
+        Calm();
         Strength(300);
 
         // What the AI reads.
