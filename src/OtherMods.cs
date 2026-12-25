@@ -129,3 +129,15 @@ public static class OtherMods
         if (parms == asked && points > 0) parms.points = Math.Min(parms.points, points); // One that is meant to be small stays small.
     }
 }
+
+// The game's own tools and many mods ask the storyteller's threat timer how strong a raid should be, and fail if there is none. This one answers, but never starts anything.
+// A type of its own, or the backup storyteller's real timer would count as one that ours already has.
+public class StorytellerCompProperties_Silent : StorytellerCompProperties_OnOffCycle
+{
+    public StorytellerCompProperties_Silent() => compClass = typeof(StorytellerComp_Silent);
+}
+
+public class StorytellerComp_Silent : StorytellerComp_OnOffCycle
+{
+    public override IEnumerable<FiringIncident> MakeIntervalIncidents(IIncidentTarget target) => [];
+}

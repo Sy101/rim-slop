@@ -21,6 +21,9 @@ public static class Catalog
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
 
+    // Events and quests of mods that failed with an error since the game was started. The AI isn't offered them again.
+    public static readonly HashSet<Def> Broken = [];
+
     // The one whose personality the player can write. All of ours run the same parts, so it also stands for the others.
     public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlop");
 
@@ -39,7 +42,7 @@ public static class Catalog
         }
     }
 
-    public static List<QuestScriptDef> Quests => quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList();
+    public static List<QuestScriptDef> Quests => (quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList()).FindAll(quest => !Broken.Contains(quest));
 
     // Illness -> the body parts it goes for. Diseases the game spreads, plus what it gives people at random, such as heart attacks.
     public static Dictionary<HediffDef, List<BodyPartDef>> Illnesses
@@ -73,7 +76,7 @@ public static class Catalog
         return known.Where(def =>
         {
             // With no chance of its own, an event is normally started by its mod. Not ours to pick, unless a storyteller lists it.
-            try { return started.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null || def.Worker.BaseChanceThisGame > 0; }
+            try { return !Broken.Contains(def) && (started.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null || def.Worker.BaseChanceThisGame > 0); }
             catch (Exception e)
             {
                 Log.WarningOnce($"[Rim Slop] Skipping the event {def.defName}: {e.Message}", def.shortHash ^ 0x51A9);

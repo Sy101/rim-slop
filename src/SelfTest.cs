@@ -138,7 +138,7 @@ public partial class SelfTest(Game game) : GameComponent
         var (one, two, three) = (people[0], people[1], people[2]);
         one.Name = new NameTriple("Ann", "<b>Ann</b> {0}", "Smith"); // A name that tries to break things.
 
-        Check(Master.Active && Find.Storyteller.storytellerComps.All(comp => comp is not (StorytellerComp_OnOffCycle or StorytellerComp_CategoryMTB)), "our storyteller runs, without the game's random timers");
+        Check(Master.Active && Find.Storyteller.storytellerComps.All(comp => comp is StorytellerComp_Silent or not (StorytellerComp_OnOffCycle or StorytellerComp_CategoryMTB)), "our storyteller runs, without the game's random timers");
         Check(Catalog.Events.Any(def => !Catalog.FromTheGame(def)), $"events of other mods are found: {Catalog.Events.Count(def => !Catalog.FromTheGame(def))} of {Catalog.Events.Count}, quests {Catalog.Quests.Count}");
 
         // Which weather is possible depends on the random map. The current one is kept going, so that it doesn't end by itself meanwhile.
@@ -2008,6 +2008,18 @@ public class IncidentWorker_Broken : IncidentWorker
     public static bool CheckBreaks = true;
     protected override bool CanFireNowSub(IncidentParms parms) => def.defName != "RimSlopTest_BadCheck" || !CheckBreaks ? true : throw new InvalidOperationException("broken check");
     protected override bool TryExecuteWorker(IncidentParms parms) => throw new InvalidOperationException("broken event");
+}
+
+// As in a mod that is too old for the game: it gets nobody, and may break over that.
+public class QuestNode_Broken : RimWorld.QuestGen.QuestNode
+{
+    public static bool Throws;
+    protected override bool TestRunInt(RimWorld.QuestGen.Slate slate) => true;
+    protected override void RunInt()
+    {
+        RimWorld.QuestGen.QuestGen.quest.AddPart(new QuestPart_PawnsArrive { pawns = [null] });
+        if (Throws) throw new InvalidOperationException("broken quest");
+    }
 }
 
 public class IncidentWorker_Picky : IncidentWorker

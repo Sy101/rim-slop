@@ -30,6 +30,21 @@ public partial class SelfTest
         LastBig.SetValue(Map.StoryState, -1);
     }
 
+    // Built like the game's OnOffCycle and RandomMain, but not on them, as mods do it.
+    private sealed class CopiedCycle(IncidentCategoryDef size) : StorytellerCompProperties
+    {
+        public float onDays = 3.1f, offDays = 4.9f, minSpacingDays = 1.3f;
+        public FloatRange numIncidentsRange = new(1, 2);
+        private readonly IncidentCategoryDef category = size;
+    }
+
+    private sealed class CopiedDice : StorytellerCompProperties
+    {
+        public float mtbDays = 2;
+        public List<IncidentCategoryEntry> categoryWeights = null;
+        public FloatRange randomPointsFactorRange = new(0.5f, 1.5f);
+    }
+
     private static IEnumerable<int> RhythmAndBackup()
     {
         Set.aiOn = false; // Nothing is planned meanwhile.
@@ -76,6 +91,14 @@ public partial class SelfTest
         Check(silent.Borrowed && (silent.FirstDay, silent.GapDays) == (11, 1.9f), "a storyteller without usable parts is measured by Cassandra's");
         var modded = new Rhythm(new StorytellerDef { defName = "Modded", comps = [new StorytellerCompProperties_CategoryMTB { category = IncidentCategoryDefOf.ThreatBig, mtbDays = 5, minDaysPassed = 3 }, new StorytellerCompProperties_RandomMain()] });
         Check(!modded.Borrowed && (modded.FirstDay, modded.GapDays, modded.CycleDays) == (3, 1, 5) && modded.Small(Map) == "none", $"one of a mod is read too: {modded.Big(Map)}");
+        var big = IncidentCategoryDefOf.ThreatBig;
+        StorytellerCompProperties[] odd = [new CopiedCycle(null), new CopiedCycle(big) { onDays = 0 }, new CopiedCycle(big) { offDays = 99999 }, new CopiedCycle(big) { minDaysPassed = 99999 }, new CopiedCycle(big) { numIncidentsRange = FloatRange.Zero }, new CopiedDice()];
+        var copied = new Rhythm(new StorytellerDef { defName = "Copied", comps = [.. odd, new CopiedCycle(big) { minDaysPassed = 5 }] });
+        Check(!copied.Borrowed && (copied.FirstDay, copied.GapDays, copied.CycleDays, copied.MaxStrength) == (5, 1.3f, 8, 1.3f) && copied.Big(Map) == "1 to 2 per 8 days (within 3.1 days, then 4.9 quiet ones)", $"a mod's own copy of a timer is read like the game's: {copied.Big(Map)}");
+        var both = new Rhythm(new StorytellerDef { defName = "Both", comps = [new CopiedCycle(big), .. StorytellerDefOf.Cassandra.comps] });
+        Check((both.FirstDay, both.GapDays) == (11, 1.9f), $"next to a timer of the game's it changes nothing: {both.Big(Map)}");
+        var wrong = odd.Select(comp => new Rhythm(new StorytellerDef { defName = "Odd", comps = [comp] })).ToList();
+        Check(wrong.All(rhythm => rhythm.Borrowed && (rhythm.FirstDay, rhythm.GapDays) == (11, 1.9f)), "but one with nonsense in it is measured by Cassandra's: " + string.Join(", ", wrong.Select(rhythm => rhythm.Borrowed)));
 
         // The choice is saved with the colony, and the last one is the default for the next.
         Master.Backup = Named("Phoebe");

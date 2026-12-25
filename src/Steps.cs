@@ -479,9 +479,9 @@ public static partial class Steps
         using (Recorder.Watch("AI", title, text))
         using (OtherMods.Strength(parms, share))
         {
-            if (!Find.Storyteller.TryFire(new FiringIncident(incident, null, parms)))
+            if (!Recorder.Fire(new FiringIncident(incident, null, parms), out string broken))
                 // Some say no although their letter is out, for example because they come later.
-                return title + text != "" && !Recorder.TakeWords() ? Outcome.Done : scene.Fail($"{incident.LabelCap} could not happen");
+                return broken == "" && title + text != "" && !Recorder.TakeWords() ? Outcome.Done : scene.Fail($"{incident.LabelCap} could not happen{broken}");
             if (Recorder.NothingCame)
             {
                 if (Find.WindowStack.Windows.FirstOrDefault(window => window.forcePause && !windows.Contains(window)) is not { } question) return scene.Fail($"{incident.LabelCap} was started, but nothing came of it so far");
@@ -509,7 +509,7 @@ public static partial class Steps
         var giver = IncidentDefOf.GiveQuest_Random;
         if (!CanFire(giver.Worker, parms)) return Outcome.Later;
         using (Recorder.Watch("AI"))
-            return Find.Storyteller.TryFire(new FiringIncident(giver, null, parms)) ? Outcome.Done : scene.Fail("the quest could not be offered");
+            return Recorder.Fire(new FiringIncident(giver, null, parms), out string broken) ? Outcome.Done : scene.Fail($"the quest {parms.questScriptDef.defName} could not be offered{broken}");
     }
 
     // ---- Letters ----

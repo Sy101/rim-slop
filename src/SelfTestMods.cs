@@ -138,6 +138,49 @@ public partial class SelfTest
         Check(Told() == 1, "one that does something without a letter still is");
         Forget();
 
+        // Breaks. The game's log is off meanwhile, because the test wants no errors in it.
+        int Written() => Master.Log.Count(line => line.text.StartsWith("[RimSlopTest_Odd, "));
+        void Break(Action<IncidentParms> does)
+        {
+            IncidentWorker_Odd.Does = does;
+            using (Log.LockMessages()) Run(odd.defName);
+        }
+        var script = new QuestScriptDef { defName = "RimSlopTest_Quest", root = new QuestNode_Broken(), autoAccept = true };
+        odd.modContentPack = RimSlopMod.Instance.Content; // As an event of a mod.
+        foreach (bool throws in (bool[])[true, false])
+        {
+            QuestNode_Broken.Throws = throws;
+            Quest quest = null;
+            int written = Written(), letters = Find.LetterStack.LettersListForReading.Count;
+            Break(_ => QuestUtility.SendLetterQuestAvailable(quest = QuestUtility.GenerateQuestAndMakeAvailable(script, 100)));
+            Check(quest != null && !Find.QuestManager.Contains(quest) && Find.LetterStack.LettersListForReading.Count == letters && Written() == written && Master.Decisions[^1].text.Contains("because of an error in it") && StorytellerUtilityPopulation.AdjustedPopulationIncludingQuests >= 0,
+                $"a quest that breaks while it is made{(throws ? "" : ", without a word,")} is neither told nor left behind: {Master.Decisions[^1].text}");
+            Check(!Known(1), "and its event is not offered again");
+            Catalog.Broken.Clear();
+        }
+        Break(_ => Log.Error("nobody can get in"));
+        Check(Told() == 0 && Master.Decisions[^1].text.Contains("because of an error in it") && Known(1), "one that did nothing but write an error down can be tried again: " + Master.Decisions[^1].text);
+        odd.modContentPack = null;
+        var foreign = Quest.MakeRaw();
+        foreign.AddPart(new QuestPart_PawnsArrive { pawns = [null] });
+        Find.QuestManager.Add(foreign);
+        Check(StorytellerUtilityPopulation.AdjustedPopulationIncludingQuests >= 0, "a broken quest that a mod started by itself doesn't stop the others");
+        Find.QuestManager.Remove(foreign);
+        foreach (string how in (string[])["throws after it brought something", "logs an error but works"])
+        {
+            Thing guest = null;
+            int written = Written();
+            Break(_ =>
+            {
+                guest = GenSpawn.Spawn(PawnGenerator.GeneratePawn(PawnKindDef.Named("Hare")), Map.Center, Map);
+                if (how.StartsWith("throws")) throw new InvalidOperationException("broken late");
+                Log.Error("harmless");
+            });
+            Check(Told() == 1 && Written() == written + 1, $"an event that {how} did happen, once: told {Told()}, written down {Written() - written}");
+            guest?.Destroy();
+            Forget();
+        }
+
         // Asks the player first.
         foreach (string answer in (string[])["letter", "silent", "no"])
         {
@@ -212,6 +255,18 @@ public partial class SelfTest
         Check(OtherMods.DefOf(Find.Storyteller) == own && OtherMods.CompsOf(Find.Storyteller).Count == 0 && Catalog.IsOurs(Find.Storyteller.def), "with one of a mod, the code of that mod sees it");
         Master.Backup = backup;
         AccessTools.Method(typeof(DefDatabase<StorytellerDef>), "Remove").Invoke(null, [own]);
+
+        // The way the game's own tools and many mods ask how strong a raid should be.
+        var timer = Find.Storyteller.storytellerComps.FirstOrDefault(comp => comp is StorytellerComp_OnOffCycle or StorytellerComp_RandomMain);
+        float asked = timer?.GenerateParms(IncidentCategoryDefOf.ThreatBig, Map).points ?? 0, normal = StorytellerUtility.DefaultThreatPointsNow(Map);
+        int now = Find.TickManager.TicksGame, sent = 0;
+        for (int i = 0; i < 300; i++) // Five days. A real timer with its numbers would send one a day.
+        {
+            Find.TickManager.DebugSetTicksGame(now + i * Storyteller.CheckInterval);
+            sent += timer?.MakeIntervalIncidents(Map).Count() ?? 0;
+        }
+        Find.TickManager.DebugSetTicksGame(now);
+        Check(Math.Abs(asked / normal - 1) < 0.05f && sent == 0, $"mods that ask our storyteller's threat timer get normal points, and it sends nothing: {asked:0} of {normal:0}, {sent} sent");
     }
 
     private static bool OddLabel(Passion passion, ref string __result) { if (passion <= Passion.Major) return true; __result = "dread"; return false; }
@@ -586,7 +641,7 @@ public partial class SelfTest
     private static IEnumerable<int> ModKidnapped()
     {
         Say("\n=== AFTER A KIDNAPPING ===");
-        List<IncidentDef> Sleeping() => OfMods<IncidentDef>().Where(def => !Catalog.Events.Contains(def) && Briefing.Safely(def.defName, () => def.Worker.BaseChanceThisGame) > 0).ToList();
+        List<IncidentDef> Sleeping() => OfMods<IncidentDef>().Where(def => !Catalog.Events.Contains(def) && !Catalog.Broken.Contains(def) && Briefing.Safely(def.defName, () => def.Worker.BaseChanceThisGame) > 0).ToList();
         var before = Sleeping();
         var enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.HostileTo(Faction.OfPlayer) && faction.def.humanlikeFaction);
         var victim = Map.mapPawns.FreeColonistsSpawned.Last();

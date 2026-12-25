@@ -731,7 +731,7 @@ public sealed class StandIn
                 if (Catalog.IsBigThreat(incident.def) && master.TooSoonAfterAi) continue; // Otherwise it keeps its own rhythm.
                 try
                 {
-                    using (Recorder.Watch("the backup storyteller " + def.label)) storyteller.TryFire(incident);
+                    using (Recorder.Watch("the backup storyteller " + def.label)) Recorder.Fire(incident, out _);
                 }
                 catch (Exception e) { Log.Warning($"[Rim Slop] The event {incident.def.defName} failed and was skipped. {e}"); }
             }
