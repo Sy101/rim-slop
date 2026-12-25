@@ -15,27 +15,32 @@ public class MainButtonWorker_Story : MainButtonWorker_ToggleTab
 // Shows who is in charge, and what the AI did, wrote down and has in store.
 public class MainTabWindow_Story : MainTabWindow
 {
-    internal enum Page { Decisions, Chronicle, Plans }
+    internal enum Page { Decisions, Chronicle, Plans, Talk }
 
     internal static Page page = Page.Decisions;
     internal static bool spoilers;
     private readonly List<TabRecord> tabs = [];
     private Vector2 scroll;
     private float height;
+    internal string message = "";
 
     public override Vector2 RequestedTabSize => new(760, 560);
+
+    public MainTabWindow_Story() => closeOnAccept = false; // Enter sends the message.
 
     public override void PreOpen()
     {
         base.PreOpen();
         tabs.Clear();
-        foreach (var each in Enum.GetValues<Page>())
-            tabs.Add(new TabRecord(each switch { Page.Decisions => "AI decisions", Page.Chronicle => "Colony history", _ => "Coming up" }, () => { page = each; scroll = Vector2.zero; }, () => page == each));
+        if (page == Page.Talk && !Settings.Current.talk) page = Page.Decisions;
+        foreach (var each in Enum.GetValues<Page>().Where(each => each != Page.Talk || Settings.Current.talk))
+            tabs.Add(new TabRecord(each switch { Page.Decisions => "AI decisions", Page.Chronicle => "Colony history", Page.Talk => "Talk", _ => "Coming up" }, () => { page = each; scroll = Vector2.zero; }, () => page == each));
         spoilers = false;
     }
 
     public override void DoWindowContents(Rect inRect)
     {
+        preventCameraMotion = page == Page.Talk && GUI.GetNameOfFocusedControl() == "RimSlopTalk"; // Or W, A, S and D would move the map too.
         if (GameMaster.Current is not { } master) return;
         var settings = Settings.Current;
         bool away = settings.aiOn && !master.Thinking && !master.AiInCharge && master.Problem != "";
@@ -98,8 +103,14 @@ public class MainTabWindow_Story : MainTabWindow
             }
             body.yMin += 34;
         }
+        else if (page == Page.Talk)
+        {
+            WriteMessage(new Rect(body.x, body.y, body.width, 30), master);
+            body.yMin += 40;
+        }
         DrawLines(body, Lines(master).ToList(), page switch
         {
+            Page.Talk => $"Write to {Prayers.Name}. Each message is a request of its own, and may change the story.",
             Page.Decisions => "Nothing yet. What the AI decides, and why, appears here.",
             Page.Chronicle => "Nothing yet. The big moments of your colony appear here.",
             _ when spoilers => "Nothing is planned.",
@@ -119,6 +130,20 @@ public class MainTabWindow_Story : MainTabWindow
         bool clicked = Widgets.ButtonText(rect, label, active: active);
         GUI.color = Color.white;
         return clicked;
+    }
+
+    private void WriteMessage(Rect row, GameMaster master)
+    {
+        string whyNot = !Settings.Current.aiOn ? "The AI is off." : master.Prayers.Waiting.Any(plea => plea.Direct) ? $"{Prayers.Name} has not answered yet. Time has to run for that." : Settings.Current.AtLimit ? GameMaster.LimitText : null;
+        bool enter = Event.current.type == EventType.KeyDown && Event.current.keyCode is KeyCode.Return or KeyCode.KeypadEnter && GUI.GetNameOfFocusedControl() == "RimSlopTalk";
+        if (enter) Event.current.Use();
+        GUI.SetNextControlName("RimSlopTalk");
+        message = Widgets.TextField(row.LeftPartPixels(row.width - 110), message, Prayers.MaxWords);
+        var send = row.RightPartPixels(100);
+        if (whyNot != null) TooltipHandler.TipRegion(send, whyNot);
+        if (!(Widgets.ButtonText(send, "Send", active: whyNot == null) || enter) || whyNot != null || message.Trim() == "") return;
+        master.Prayers.Say(new Plea { way = Way.Direct, words = message });
+        message = "";
     }
 
     private static string Details(GameMaster master)
@@ -142,6 +167,13 @@ public class MainTabWindow_Story : MainTabWindow
                 int number = master.Chapters.Count;
                 foreach (var line in master.Chronicle.Concat(master.Chapters).OrderBy(line => line.tick).Reverse())
                     yield return master.Chapters.Contains(line) ? (line.tick, null, $"Chapter {number--}: {ChapterWriter.TitleOf(line)}", false, line) : (line.tick, null, Text.ForPlayer(line.text), false, null);
+                break;
+            case Page.Talk:
+                foreach (var plea in master.Prayers.All.Where(plea => plea.Direct).Reverse())
+                {
+                    yield return (0, Prayers.Name, plea.waiting ? "..." : plea.answer == "" ? "(ignored you)" : plea.answer, plea.waiting, null);
+                    yield return (0, "You", plea.words, false, null);
+                }
                 break;
             case Page.Plans when spoilers:
                 foreach (var item in master.Plans.OrderBy(item => item.tick)) yield return (0, "in " + Math.Max(0, item.tick - Find.TickManager.TicksGame).ToStringTicksToPeriod(), Text.ForPlayer(item.title), false, null);
