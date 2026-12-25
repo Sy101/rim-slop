@@ -11,6 +11,7 @@
 param(
     [string]$RimWorldDir = 'C:\Program Files (x86)\Steam\steamapps\common\RimWorld',
     [int]$TimeoutSeconds = 420,
+    [string]$WorkshopDir = "$RimWorldDir\..\..\workshop\content\294100", # Another folder for mods that aren't subscribed to.
     [string[]]$WorkshopMods = @('2009463077', '3730168769'), # Harmony, and Events Expanded: a mod with many events, to check that they are picked up.
     [switch]$Live, [string]$Model = 'sonnet', [string]$Effort = 'low', [int]$Plans = 3, [int]$MaxCalls = 6,
     [switch]$Custom, [string]$Idea = '', [switch]$Bench, [switch]$Mods,
@@ -68,7 +69,7 @@ Remove-Item $(if ($Long) { "$data\selftest.txt" } elseif ($Live) { "$data\Screen
 
 $expansions = 'royalty', 'ideology', 'biotech', 'anomaly', 'odyssey' | Where-Object { Test-Path "$RimWorldDir\Data\$_" } | ForEach-Object { "ludeon.rimworld.$_" }
 $workshop = foreach ($id in $WorkshopMods) {
-    $folder = [IO.Path]::GetFullPath("$RimWorldDir\..\..\workshop\content\294100\$id")
+    $folder = [IO.Path]::GetFullPath("$WorkshopDir\$id")
     if (-not (Test-Path "$folder\About\About.xml")) { throw "Workshop mod $id is not on this computer." }
     [pscustomobject]@{ Folder = $folder; Link = "$RimWorldDir\Mods\RimSlop-test-$id"; Name = ([xml](Get-Content "$folder\About\About.xml" -Raw -Encoding utf8)).ModMetaData.packageId.ToLower() }
 }
