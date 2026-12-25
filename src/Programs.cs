@@ -64,7 +64,7 @@ public static class Programs
     {
         try
         {
-            if (await SignInProblem(service, program, cancel) is { } problem) return new AiReply(null, problem, Unsent: true);
+            if (await SignInProblem(service, program, cancel) is { } problem) return new AiReply(null, problem + " See the settings.", Unsent: true);
             string[] arguments = service.Id switch
             {
                 "codex" => CodexArguments(model, effort, Protocol.InText(rules, schema)),
@@ -163,18 +163,24 @@ public static class Programs
     // The player's settings files can also hold a key or another address, and "auth status" doesn't show the address.
     private static string[] NoSettings(Service service) => service.Id == "claude" ? ["--setting-sources", ""] : [];
 
+    public static string NotSignedIn(Service service) => $"{service.Name} is not signed in with a {service.Uses}.";
+
+    // For PowerShell on Windows, or any other terminal. With the whole path, because the short name is often not known right after installing.
+    public static string SignInCommand(Service service, string program) =>
+        (OperatingSystem.IsWindows() ? $"& '{program.Replace("'", "''")}'" : $"'{program.Replace("'", @"'\''")}'")
+        + service.Id switch { "codex" or "antigravity" => " login", "claude-key" => " auth login --console", _ => " auth login" };
+
     // Why the program can't run on the player's plan, or on their key if they chose that, or null. Costs no request and never throws.
     public static async Task<string> SignInProblem(Service service, string program, CancellationToken cancel)
     {
         var timeout = TimeSpan.FromSeconds(30);
         try
         {
-            var (command, arguments) = service.Id switch
+            string[] arguments = service.Id switch
             {
-                "codex" => ("codex login", new[] { "login", "status" }),
-                "antigravity" => ("agy", ["login", "--status"]), // Signed out, it would open the browser at every try.
-                "claude-key" => ("claude auth login --console", ["auth", "status"]),
-                _ => ("claude auth login", [.. NoSettings(service), "auth", "status"]),
+                "codex" => ["login", "status"],
+                "antigravity" => ["login", "--status"], // Signed out, it would open the browser at every try.
+                _ => [.. NoSettings(service), "auth", "status"],
             };
             var (output, errors, exitCode) = await Run(service, program, arguments, "", timeout, cancel);
             bool known = exitCode is 0 or 1, plan = exitCode == 0;
@@ -198,8 +204,7 @@ public static class Programs
                 static bool Has(string name) => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name));
                 known = method != "";
             }
-            return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error
-                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id is "claude" or "codex" ? " An API key or cloud service set up on this computer is not used, because it would cost extra." : "")}{(service.Id == "claude-key" ? " That can switch all of your Claude Code to paid use. To use your plan, choose \"Claude Code (Claude plan)\" in the settings instead." : " To pay with a key instead, choose a service with an API key in the settings.")}";
+            return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error : NotSignedIn(service);
         }
         catch (Exception e)
         {

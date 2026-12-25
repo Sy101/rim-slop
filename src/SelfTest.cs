@@ -486,13 +486,50 @@ public partial class SelfTest(Game game) : GameComponent
         Find.WindowStack.Add(new Dialog_MessageBox("The scenario's introduction"));
         foreach (int _ in Frames(5)) yield return 0;
         bool patient = !Find.WindowStack.IsOpen<Dialog_Welcome>();
-        Find.WindowStack.TryRemove(typeof(Dialog_MessageBox), false);
+        foreach (var window in Find.WindowStack.Windows.Where(window => window.forcePause).ToList()) Find.WindowStack.TryRemove(window, false); // Also a question the game happens to ask, which the welcome would wait for too.
         foreach (int _ in Frames(40)) yield return 0;
         var welcome = Find.WindowStack.WindowOfType<Dialog_Welcome>();
         Check(patient && welcome != null && welcome.height > 100 && welcome.height <= welcome.Room, $"the welcome comes after the introduction, and its text fits: {welcome?.height:0} of {welcome?.Room:0}");
+        Check(!RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set).Contains("not tested yet"), "it says that the AI was found, and no more: " + Dialog_Welcome.Status(Set));
         ScreenshotTaker.TakeNonSteamShot("welcome");
         foreach (int _ in Frames(20)) yield return 0;
+        var (service, model) = (Set.service, Set.model);
+        foreach (var each in Service.All)
+        {
+            (Set.service, Set.model) = (each.Id, each.DefaultModel);
+            foreach (int _ in Frames(3)) yield return 0;
+            Check(welcome.height <= welcome.Room, $"what the welcome says about {each.Id} fits in its box: {welcome.height:0}");
+        }
+        (Set.service, Set.model) = (service, model);
+        string real = Set.program;
+        Set.program = @"C:\nowhere\claude.exe";
+        var usual = Find.Storyteller.def;
+        Find.Storyteller.def = StorytellerDefOf.Cassandra;
+        bool picked = Set.serviceChosen;
+        Set.serviceChosen = true;
+        Check(Dialog_Welcome.Status(Set) == "Claude Code was not found on this computer.", "it says what is missing for the service the player chose: " + Dialog_Welcome.Status(Set));
+        Set.serviceChosen = picked;
+        foreach (int _ in Frames(5)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("welcome-nothing");
+        foreach (int _ in Frames(20)) yield return 0;
+        Set.program = real;
+        Find.Storyteller.def = usual;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
+        RimSlopMod.Instance.TestConnection(Set);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Check(RimSlopMod.Instance.Failed && Dialog_Welcome.Status(Set).Contains("found a problem"), "after a test that failed it doesn't say that nothing was tested: " + Dialog_Welcome.Status(Set));
+        // As the player does it: into the settings, test, and back.
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        RimSlopMod.Instance.TestConnection(Set);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set) == "Claude Code is signed in with your Claude plan.", "after the test the welcome shows what it found: " + Dialog_Welcome.Status(Set));
+        ScreenshotTaker.TakeNonSteamShot("welcome-tested");
+        foreach (int _ in Frames(20)) yield return 0;
         welcome?.Close(false);
+        Check(RimSlopMod.Instance.test == null, "and it is forgotten once the welcome is closed");
         foreach (int _ in Frames(5)) yield return 0;
         Check(!Find.WindowStack.IsOpen<Dialog_Welcome>() && LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod)).welcomed, "once closed, the welcome never comes again");
 
@@ -527,6 +564,27 @@ public partial class SelfTest(Game game) : GameComponent
         Set.program = Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlop-late.exe");
         File.Delete(Set.program);
         bool early = RimSlopMod.ShownPath(Set) != null;
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-not-installed");
+        Check(RimSlopMod.Instance.height <= 528, $"the settings fit when nothing is installed: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+
+        // What is found on this computer replaces only what the player has not touched.
+        var codex = new Found(Service.Get("codex"), "", "gpt-6.2-sol");
+        var local = new Found(Service.Get("local"), Service.LmStudioAddress, "qwen3:8b");
+        Settings With(Action<Settings> choose, Found found)
+        {
+            var player = new Settings();
+            choose(player);
+            player.Take(found);
+            return player;
+        }
+        Check(With(_ => { }, codex) is { service: "codex", model: "gpt-6.2-sol", serviceChosen: false } && With(_ => { }, local) is { service: "local", model: "qwen3:8b", address: Service.LmStudioAddress }, "a new player starts with the AI that is on their computer");
+        Check(new Action<Settings>[] { s => s.serviceChosen = true, s => s.model = "opus", s => s.program = "x", s => s.customModel = "haiku", s => ((List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(s)).Add(1) }.All(choose => With(choose, codex).service == "claude"), "whatever the player chose stays");
+        Check(With(s => (s.service, s.model, s.serviceChosen) = ("local", "", true), local) is { model: "qwen3:8b", address: Service.LmStudioAddress } && With(s => (s.service, s.model, s.address) = ("local", "", "http://other:1/v1"), local).model == "",
+            "for a local model the address and the only model are filled in, but never over an address the player typed");
         File.WriteAllText(Set.program, "");
         bool planning = Set.Missing == null;
         for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 1.2;) yield return 0;
@@ -746,6 +804,10 @@ public partial class SelfTest(Game game) : GameComponent
         (Set.service, Set.model, Set.address) = ("local", "", $"http://localhost:{port}");
         Check(Set.Key == "" && Set.Missing.Contains("No local model"), "another service does not get that key, and a local one needs a model");
         Check(Set.Address == $"http://localhost:{port}/v1", "an address without /v1 is completed");
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-local");
+        Check(RimSlopMod.Instance.height <= 528, $"the settings fit while no local model is chosen: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
         Set.model = "qwen3:8b";
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-other");
@@ -761,7 +823,7 @@ public partial class SelfTest(Game game) : GameComponent
         while (!test.IsCompleted) yield return 0;
         test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}"""), false);
         while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
-        Check(RimSlopMod.Instance.test.Result == null && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
+        Check(RimSlopMod.Instance.Works && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
         var body = Task.Run(async () =>
         {
             var context = await server.GetContextAsync();
