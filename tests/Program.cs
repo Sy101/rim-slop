@@ -247,8 +247,17 @@ static async Task<int> Checks()
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
     Check(await Refused("codex", "none") && await Refused("codex", "api_key") && await Refused("antigravity", "none"), "Codex and Antigravity: signed out or with a key, nothing is asked");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "none");
-    Check((await Programs.SignInProblem(Service.Get("codex"), me, default)).Contains("is not used") && !(await Programs.SignInProblem(Service.Get("antigravity"), me, default)).Contains("is not used"), "only where keys are taken out does the message say that they are not used");
+    Check(Service.All.Where(each => each.Program != null).All(each => Programs.SignInProblem(each, me, default).Result == Programs.NotSignedIn(each)), "signed out is told apart from every other problem, so the settings can show how to sign in");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+    if (OperatingSystem.IsWindows())
+    {
+        // The command is pasted into PowerShell, so that has to understand it. This program answers "login --status" as Antigravity would.
+        string strange = Directory.CreateDirectory(Path.Combine(folder, "O'Brien $x (1)")).FullName;
+        File.WriteAllText(Path.Combine(strange, "say.cmd"), "@echo said %*");
+        using var shell = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", Programs.SignInCommand(Service.Get("claude-key"), Path.Combine(strange, "say.cmd"))]) { RedirectStandardOutput = true });
+        string said = shell.StandardOutput.ReadToEnd().Trim();
+        Check(said == "said auth login --console", "the command to sign in works in PowerShell, whatever the folder is called: " + said);
+    }
     Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
     Check(Service.All.Where(each => each.Program != null && each.Id != "claude-key").All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
@@ -314,8 +323,22 @@ static async Task<int> Checks()
     var asked = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));
     asked.Response.Close(Encoding.UTF8.GetBytes("""{"data":[{"id":"qwen3:8b"},{"id":5},{"id":"mistral"}]}"""), false);
     Check(asked.Request.Url.AbsolutePath == "/v1/models" && (await listing).SequenceEqual(["mistral", "qwen3:8b"]), "the models of a local server are listed");
+    // What is on this computer: only what "has" says is installed, and our server as the local one.
+    async Task<Found> Look(string has, string models = null, bool onlyLocal = false, params string[] first)
+    {
+        var looking = Service.OnThisComputer(onlyLocal, name => has.Split(' ').Contains(name) ? name : null, [.. first, address]);
+        if (models != null) (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
+        return await looking;
+    }
+    const string One = """{"data":[{"id":"nomic-embed-text"},{"id":"gpt-oss:120b-cloud"},{"id":"glm-4.6:cloud"},{"id":"qwen3:8b"}]}""", Two = """{"data":[{"id":"qwen3:8b"},{"id":"mistral"}]}""", None = """{"data":[]}""";
+    Check((await Look("agy codex claude")).Service.Id == "claude" && await Look("agy codex") is { Service.Id: "codex", Model: "gpt-6.2-sol" }, "the best tested program on this computer comes first");
+    Check(await Look("agy", One) == new Found(Service.Get("local"), address, "qwen3:8b") && await Look("", Two, false, "http://127.0.0.1:47833/v1") == new Found(Service.Get("local"), address, ""), "a local model is found at the second address too, and only chosen if there is just one");
+    Check((await Look("agy", None)).Service.Id == "antigravity" && await Look("", None) == null, "Antigravity comes last, and without anything there is nothing");
+    Check(await Look("", """{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
+    Check(await Look("claude agy", None, onlyLocal: true) == null, "whoever chose a local model gets nothing else");
     server.Stop();
     Check((await WebAi.Models(address, "")).Count == 0, "no server, no models");
+    Check(Service.All.All(each => Uri.TryCreate(each.Page, UriKind.Absolute, out var page) && page.Scheme == "https"), "every service has a page to get it from");
     Check((await Web("low", Key, 20)).reply.Error.StartsWith("Could not reach Testco"), "a service that is not there is reported");
     Check(Service.All.All(each => each.Models.Length == 0 || each.Models.Any(model => model.id == each.DefaultModel)) && Service.All.Select(each => each.Id).Distinct().Count() == Service.All.Length, "every default model is in its list");
 
