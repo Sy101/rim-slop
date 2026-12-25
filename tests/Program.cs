@@ -51,7 +51,7 @@ static int FakeSignIn(string id)
 static int FakeLimits(bool codex, string[] args)
 {
     string asked = Console.ReadLine() + (codex ? Console.ReadLine() + Console.ReadLine() : "");
-    bool signedOut = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") == "none" || codex && !(args.Contains("chatgpt_base_url=\"https://chatgpt.com/backend-api/\"") && args.Contains("openai_base_url=\"https://chatgpt.com/backend-api/codex\""));
+    bool signedOut = Environment.GetEnvironmentVariable("RIMSLOP_LOGIN") == "none" || codex && !new[] { "model_provider=\"openai\"", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "features.plugins=false" }.All(args.Contains);
     if (codex && asked.Contains("account/rateLimits/read")) Console.WriteLine("""{"id":1,"result":{}}""" + "\n" + (signedOut ? """{"error":{"code":-32600,"message":"authentication required"},"id":2}"""
         : """{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1798223397},"secondary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":null}}}}"""));
     if (!codex && asked.Contains("get_usage")) Console.WriteLine("""{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"rate_limits":""" + (signedOut ? "null" : """

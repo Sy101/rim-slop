@@ -212,8 +212,8 @@ public static class Programs
                     {"id":2,"method":"account/rateLimits/read"}
 
                     """;
-                // It can't ignore the player's settings file as "exec" does, and another address in there would get the login.
-                string[] arguments = ["app-server", "-c", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "-c", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "-c", "features.plugins=false"];
+                // It can't ignore the player's settings file as "exec" does, and another address or provider in there would get the login.
+                string[] arguments = ["app-server", "-c", "model_provider=\"openai\"", "-c", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "-c", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "-c", "features.plugins=false"];
                 var (output, _, _) = await Run(service, program, arguments, Questions, timeout, cancel, until: "\"id\":2"); // In an error, the id comes last.
                 var root = JsonNode.Parse(output)["result"]["rateLimits"];
                 limits = new[] { root["primary"], root["secondary"] }.OfType<JsonObject>().Select(each => new PlanLimit(
