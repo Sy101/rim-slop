@@ -757,6 +757,7 @@ public partial class SelfTest(Game game) : GameComponent
     private static IEnumerable<int> WebService()
     {
         const string Secret = "sk-test-0123456789wxyz";
+        var times = (List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set);
         int asked = Asked;
         (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
         foreach (int _ in PlanRound()) yield return 0;
@@ -809,6 +810,7 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
+        const string Ok = """{"usage":{"prompt_tokens":10000,"completion_tokens":500,"total_tokens":12000},"choices":[{"message":{"content":"{\"ok\":true}"}}]}""";
         using var server = new System.Net.HttpListener();
         server.Prefixes.Add(Set.Address + "/");
         server.Start();
@@ -816,7 +818,7 @@ public partial class SelfTest(Game game) : GameComponent
         RimSlopMod.Instance.TestConnection(Set);
         var test = server.GetContextAsync();
         while (!test.IsCompleted) yield return 0;
-        test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}"""), false);
+        test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes(Ok), false);
         while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
         Check(RimSlopMod.Instance.Works && Set.CallsUsed == used + 1, "the connection test of a web service sends one request, which counts: " + RimSlopMod.Instance.test.Result);
         var body = Task.Run(async () =>
@@ -830,8 +832,71 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == asked && Master.Problem == "" && Master.Plans.Any(item => item.title == "From the web"), "a web service makes the plan, without Claude Code: " + Master.Problem);
         Check(body.IsCompletedSuccessfully && JsonNode.Parse(body.Result) is { } request && (string)request["model"] == "qwen3:8b" && ((string)request["messages"][1]["content"]).Contains("CAN HAPPEN NOW"), "it got the model name and the report");
+        Check(Set.UsageDetails == null && Set.Usage.EndsWith("in the last hour."), "a local model has no cost: " + Set.Usage);
+
+        // What a key costs: a connection test at OpenAI, played by the same server, with no window open to see it end.
+        var harmony = new Harmony("Sy101.RimSlop.Address");
+        string local = Set.Address;
+        harmony.Patch(AccessTools.PropertyGetter(typeof(Settings), nameof(Settings.Address)), postfix: new HarmonyMethod(typeof(SelfTest), nameof(OurServer)));
+        ourServer = local;
+        (Set.service, Set.model) = ("openai", "gpt-6.2-sol");
+        Check(Set.UsageDetails == null, "before the first request there is no cost");
+        RimSlopMod.Instance.TestConnection(Set);
+        test = server.GetContextAsync();
+        while (!test.IsCompleted) yield return 0;
+        test.Result.Response.Close(System.Text.Encoding.UTF8.GetBytes(Ok), false);
+        while (!RimSlopMod.Instance.test.IsCompleted) yield return 0;
+        Check(Set.Usage.EndsWith(" 12,000 tokens so far, about $0.04 (estimate)."), "a connection test at OpenAI costs what its tokens do: " + Set.Usage);
+        harmony.UnpatchAll(harmony.Id);
+
+        // Through Claude Code with a key: a lookup, a plan with a mistake and its correction.
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
+        (Set.service, Set.model) = ("claude-key", "sonnet");
+        asked = Asked;
+        Say(JsonNode.Parse("""{"lookups":[{"kind":"events","query":"trader"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
+        Say(Answer("""[{"title":"Bad","in_hours":2,"steps":[{"do":"event","name":"RaidEnmy"}]}]"""));
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Check(Asked == asked + 3 && Set.Usage.EndsWith(" 38,400 tokens so far, about $0.10 (estimate).") && Set.UsageDetails.Contains(": 36,000 tokens sent and 2,400 written"), $"lookup, plan and correction all count: {Asked - asked} requests. {Set.Usage} {Set.UsageDetails}");
+        // As a player sees it: the normal limit, and without the game asking for a name in front of it.
+        Set.callLimit = new Settings().callLimit;
+        AccessTools.Field(typeof(RimSlopMod), "limitText").SetValue(RimSlopMod.Instance, null);
+        times.RemoveRange(0, times.Count - 3);
+        foreach (var window in Find.WindowStack.Windows.OfType<Dialog_GiveName>().ToList()) window.Close(false);
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-cost");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-cost");
+        Check(RimSlopMod.Instance.height <= 528, $"with the cost, the settings still fit: {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
+        Set.Answered(Set.Service, new AiReply(null, "x", Used: new Used(1_234_567, 80_000, null)));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("settings-cost-unknown");
+        Check(Set.Usage.EndsWith(" 1,352,967 tokens so far, about $0.10 (estimate). The price of 1,314,567 of them is not known.") && RimSlopMod.Instance.height <= 528, $"a model without a price adds only its tokens: {Set.Usage} {RimSlopMod.Instance.height:0}");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        foreach (int _ in Frames(40)) yield return 0;
+        ScreenshotTaker.TakeNonSteamShot("story-cost-unknown");
+        foreach (int _ in Frames(20)) yield return 0;
+        Find.MainTabsRoot.EscapeCurrentTab(false);
+        loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        Check(loaded.Usage == Set.Usage && loaded.UsageDetails == Set.UsageDetails, "the cost is still there after a restart: " + loaded.Usage);
+        loaded.service = "openai";
+        Check(loaded.Usage.EndsWith(" 12,000 tokens so far, about $0.04 (estimate)."), "and each service has its own: " + loaded.Usage);
+        loaded.service = "claude";
+        Check(loaded.UsageDetails == null, "but a plan has none");
+        Set.callLimit = 1000;
         (Set.service, Set.model) = ("claude", "sonnet");
     }
+
+    private static string ourServer;
+    private static void OurServer(ref string __result) => __result = ourServer;
 
     private static int tried, stoodIn;
     private static void Break() => throw new InvalidOperationException($"broken report {++tried}");
@@ -1733,6 +1798,8 @@ public partial class SelfTest(Game game) : GameComponent
     {
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
         (Set.callLimit, Set.timeoutSeconds, Set.customModel, Set.repairModel, Set.repairEffort) = (1000, 5, "claude-haiku-5-5", "claude-sonnet-5-6", "high");
+        Set.service = "claude-key"; // Paid, to see that these requests are counted too.
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
         Set.Key = "sk-not-for-the-copy";
         void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
 
@@ -1790,7 +1857,7 @@ public partial class SelfTest(Game game) : GameComponent
             while (Workshop.Drafts.Count > 0 && !Workshop.Status.StartsWith("waiting:") && clock.Elapsed.TotalSeconds < 30) yield return 0;
         }
         Check(Workshop.Drafts.Count == 1 && Workshop.Status.Contains("not signed in"), "signed out, an idea waits and is not given up: " + Workshop.Status);
-        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 1, "a request that is sent does");
@@ -1811,10 +1878,12 @@ public partial class SelfTest(Game game) : GameComponent
                 string own = GenFilePaths.ConfigFolderPath, copy = Path.Combine(Path.GetTempPath(), "RimSlop-rehearsal-" + Environment.ProcessId, "Config");
                 bool Has(string folder) => Directory.GetFiles(folder, "Mod_*RimSlop*.xml").Any(file => File.ReadAllText(file).Contains(Set.Key));
                 Check(Has(own) && Directory.GetFiles(copy, "Mod_*RimSlop*.xml").Length == 1 && !Has(copy), "API keys are not copied for the rehearsal");
+                Check(System.Xml.Linq.XDocument.Load(Directory.GetFiles(copy, "Mod_*RimSlop*.xml")[0]).Descendants("customEvents").SingleOrDefault()?.Value == "True" && Set.UsageDetails != null, "but the other settings are, also once something was paid");
             }
             yield return 0;
         }
         var prompts = Directory.GetFiles(Fake, "prompt-*.txt").Order().Skip(1).Select(File.ReadAllText).ToList();
+        Check(prompts.Count > 6 && Set.UsageDetails.Contains($": {(prompts.Count + 1) * 12_000:N0} tokens sent"), $"every request for a custom event is in the cost: {prompts.Count + 1} requests. {Set.Usage} {Set.UsageDetails}");
         Check(prompts[1].Contains("CUSTOM EVENTS") || prompts.Count > 1, "the report has its part");
         Check(prompts.Count > 3 && prompts[3].Contains("static Pawn GeneratePawn(") && prompts[3].Contains("Steel (steel)") && prompts[3].Contains("not an allowed type"), "lookups show what the game offers, and nothing else");
         Check(prompts.Count > 4 && prompts[4].Contains("System.IO.File.Delete is not allowed"), "forbidden code is sent back");
