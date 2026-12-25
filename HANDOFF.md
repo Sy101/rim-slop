@@ -167,7 +167,7 @@ Three pages: **AI** (which one, how often), **Story** (what the AI decides) and 
 ### Problem report
 The button **Copy problem report** in the Story tab (`ProblemReport.cs`). It is always there, on every page, and the alert "AI storyteller away" leads to it.
 
-- **What is in it:** the state of the mod, the last decisions, the mod's own lines from the game's log, and the last request with its answer. A lookup or correction repeats the whole talk, so one request is enough. The rules are left out, because they are the same for everybody with this version. An answer that could not be read is in it word for word (`heard` in `Programs.Ask` and `WebAi.Ask`).
+- **What is in it:** the state of the mod, the last decisions, the mod's own lines from the game's log, and the last request with its answer. A lookup or correction repeats the whole talk, so one request is enough. The rules are left out: they are the same for everybody with this version, except for the personality and what the add-on adds. An answer that could not be read is in it word for word (`heard` in `Programs.Ask` and `WebAi.Ask`).
 - **The one that failed stays,** next to the last one: the mod tries again by itself, and that would push it out before the player looks.
 - **Private:** everything goes through `Text.WithoutPrivate` before it is cut to length: the saved keys, keys and tokens from the environment, whatever looks like one, mail addresses, the user name, and any name in a path under `Users` or `home`.
 - **60,000 characters at most,** cut in the middle of a part, because GitHub takes 65,536 in an issue. It is written as a code block, or every #12 would become a link there.
