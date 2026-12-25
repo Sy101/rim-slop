@@ -583,7 +583,36 @@ public partial class SelfTest(Game game) : GameComponent
         Master.Click();
         for (var clock = Stopwatch.StartNew(); Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
         Check(Asked == asked + 2 && Master.Problem == "" && !Master.AwaitsClick, $"and after that the plan is there: {Asked - asked} requests, {Master.Problem}");
+        Master.Click(); // As with a double click on the alert.
+        Master.PlanNow();
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked + 2 && Master.AwaitsClick && !Master.Thinking, "a click too many does not send the next one");
+        Set.aiOn = false;
+        Master.Click();
+        foreach (int _ in Frames(5)) yield return 0;
+        Set.aiOn = true;
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked + 2 && Master.AwaitsClick, "nor does one from before the AI was switched off");
+        // The next talk waits with its second request: once until another service is chosen, once for too long.
+        foreach (bool late in new[] { false, true })
+        {
+            Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
+            int had = Asked;
+            Master.PlanNow(byPlayer: true);
+            for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+            for (var clock = Stopwatch.StartNew(); !Master.AwaitsClick && Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
+            bool waits = Master.Thinking && Master.AwaitsClick && Asked == had + 1;
+            var giveUp = AccessTools.Field(typeof(Conversation), "giveUpTick");
+            if (late) giveUp.SetValue(talking.GetValue(Master), Find.TickManager.TicksGame - 1);
+            else Set.service = "claude-key";
+            foreach (int _ in Frames(5)) yield return 0;
+            Set.service = "claude";
+            Check(waits && !Master.Thinking && Asked == had + 1 && Master.Problem.Contains(late ? "not sent in time" : "Another AI service"), $"a waiting request is dropped {(late ? "after half a day" : "when another service is chosen")}: {Master.Problem}");
+        }
         Set.askFirst = false;
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Problem == "", "without the option the AI plans by itself again: " + Master.Problem);
 
         foreach (int _ in BrokenReports()) yield return 0;
 

@@ -99,6 +99,7 @@ public class Workshop : IExposable
         if (drafts.Count == 0) return;
         var draft = drafts[0];
         if (Now > draft.due + MaxLateTicks) { Stop(); GiveUp(draft, "there was not enough time"); return; }
+        if (writer?.Outdated == true) Stop();
         if (writer == null)
         {
             if (Colony.Home == null) return;

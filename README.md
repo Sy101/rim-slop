@@ -107,7 +107,7 @@ The AI service gets a report on your colony: people with their past, health, moo
 |---|---|
 | "... was not found" | Install the program and sign in, or enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
 | "... is not signed in with a ... plan" | Run the command from the message in a terminal and sign in with your plan. An API key does not count here: to pay with one, choose a service with an API key |
-| "... is not signed in with a paid API key or cloud service" | Run the command from the message in a terminal, or choose the Claude plan |
+| "... is not signed in with a paid API key or cloud service" | To use your plan, choose **Claude Code (Claude plan)**. To pay with a key, run the command from the message in a terminal. That can switch all of your Claude Code to paid use |
 | "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |

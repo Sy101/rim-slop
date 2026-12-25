@@ -220,7 +220,7 @@ public class GameMaster : GameComponent
     {
         if (Active) workshop.Update();
         else workshop.Stop();
-        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; return; }
+        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; readyToPlan = clicked = false; return; }
         if (talk == null || !talk.Poll()) return;
         var done = talk;
         talk = null;
@@ -267,14 +267,16 @@ public class GameMaster : GameComponent
 
     public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
-    public void PlanNow() => nextPlanTick = Now;
+    // By the player: that is the click for its first request too.
+    public void PlanNow(bool byPlayer = false) => (nextPlanTick, clicked) = (Now, clicked || byPlayer);
 
-    // The player sends what is ready: one click, one request. "Plan now" counts as one too.
+    // The player sends what is ready: one click, one request. Does nothing if nothing waits, because the alert can still be clicked for a moment after that.
     public void Click()
     {
+        if (!AwaitsClick) return;
         if (talk?.AwaitsClick == true) talk.Click();
-        else if (!readyToPlan && workshop.AwaitsClick) workshop.Click();
-        else (clicked, readyToPlan) = (true, false);
+        else if (readyToPlan) (clicked, readyToPlan) = (true, false);
+        else workshop.Click();
         TakeLetter(); // If something else is waiting too, it gets its own.
     }
 
@@ -294,6 +296,7 @@ public class GameMaster : GameComponent
 
     private void PlanningFailed(string why, bool limit = false, bool unsent = false)
     {
+        clicked = false; // It was for this try.
         bool known = (limit || unsent) && why == problem;
         problem = why;
         if (unsent) failures = Math.Max(failures, 1); // Trying again costs nothing, so the wait doesn't grow.

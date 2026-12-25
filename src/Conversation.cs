@@ -37,6 +37,7 @@ public sealed class Conversation
 {
     private const int MaxLookupRounds = 2;
     private const int MaxWaiting = 6;
+    private const int MaxTicksForClick = GenDate.TicksPerDay / 2; // After that the report is too old.
 
     private readonly GameMaster master;
     private readonly Scan scan;
@@ -49,6 +50,7 @@ public sealed class Conversation
     private int lookupRounds;
     private bool corrected;
     private bool clicked;
+    private int giveUpTick;
     private JsonObject firstAnswer; // What is fine in it counts if the correction never comes. Read only then, because time goes on meanwhile.
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
@@ -79,10 +81,12 @@ public sealed class Conversation
         if (Problem != null) return true;
         if (AwaitsClick)
         {
-            if (Settings.Current.askFirst && !clicked) return false;
+            string over = service != Settings.Current.Service ? "Another AI service was chosen." : !clicked && Find.TickManager.TicksGame > giveUpTick ? "The request was not sent in time." : null;
+            if (over == null && Settings.Current.askFirst && !clicked) return false;
             AwaitsClick = clicked = false;
             clock.Start();
-            Send();
+            if (over != null) (Problem, Unsent) = (over, true);
+            else Send();
         }
         else if (!waiting.IsCompleted) return false;
         else try
@@ -109,8 +113,9 @@ public sealed class Conversation
     private void SendNext()
     {
         AwaitsClick = Settings.Current.askFirst;
-        if (AwaitsClick) clock.Stop();
-        else Send();
+        if (!AwaitsClick) { Send(); return; }
+        clock.Stop();
+        giveUpTick = Find.TickManager.TicksGame + MaxTicksForClick;
     }
 
     private void Send()

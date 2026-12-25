@@ -189,12 +189,12 @@ public static class Programs
                 try { method = Json.Str(JsonNode.Parse(output) as JsonObject ?? [], "authMethod"); }
                 catch (JsonException) { }
                 // A token that is not from here comes from an administrator's settings, and may be for another service.
-                bool onPlan = method == "claude.ai" || (method == "oauth_token" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")));
-                plan &= onPlan == (service.Id == "claude");
+                plan &= service.Id == "claude-key" ? method is not ("claude.ai" or "oauth_token")
+                    : method == "claude.ai" || (method == "oauth_token" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")));
                 known = method != "";
             }
             return plan ? null : !known ? Stopped(service.Name, output, errors, exitCode).Error
-                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id is "claude" or "codex" ? " An API key or cloud service set up on this computer is not used, because it would cost extra." : "")}{(service.Id == "claude-key" ? "" : " To pay with a key instead, choose a service with an API key in the settings.")}";
+                : $"{service.Name} is not signed in with a {service.Uses}. Run \"{command}\" in a terminal and sign in there.{(service.Id is "claude" or "codex" ? " An API key or cloud service set up on this computer is not used, because it would cost extra." : "")}{(service.Id == "claude-key" ? " That can switch all of your Claude Code to paid use. To use your plan, choose \"Claude Code (Claude plan)\" in the settings instead." : " To pay with a key instead, choose a service with an API key in the settings.")}";
         }
         catch (Exception e)
         {
