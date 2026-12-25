@@ -327,6 +327,7 @@ public partial class SelfTest(Game game) : GameComponent
         int asks = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(notes.Length == GameMaster.MaxNotes && LastReport.Contains(notes), "long notes are in the next report");
+        Check(LastReport.Contains("The player's language is English."), "the report says which language to write in");
         Check(System.Text.RegularExpressions.Regex.IsMatch(LastReport, @"WEATHER \(now: \w+, for \d+ more hours\)"), "the report says how long the weather lasts, because the AI may have promised it to the player");
         Check(Asked == asks + 3 && Master.Problem.Contains("kept asking") && Master.Notes == notes, "a third question is a failed try and keeps the notes: " + Master.Problem);
         Say(JsonNode.Parse("{}"));
@@ -1385,6 +1386,8 @@ public partial class SelfTest(Game game) : GameComponent
         string shown = Colony.ForPlayer($"Rose {rose}'s bed, Rose Smith {rose}, Rose ({rose}). Ask {rose}! {rose} in room #5, #99999999");
         Check(shown == "Rose's bed, Rose Smith, Rose. Ask Rose! Rose in room #5, #99999999", "people's numbers are not shown, other numbers stay: " + shown);
         Check(Colony.ForPlayer($"They chose a primrose {rose}") == "They chose a primrose Rose", "a word that only ends like a name is not the name");
+        shown = Colony.ForPlayer($"昨晚Rose {rose}在Rose{rose}的床上，Rose（{rose}）问{rose}是否。Roses {rose} Bett, Rose {rose}s Bett");
+        Check(shown == "昨晚Rose在Rose的床上，Rose问Rose是否。Roses Bett, Roses Bett", "nor in languages without spaces or with other endings: " + shown);
         var body = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
         body.Kill(null);
         Check(body.Corpse?.Spawned == true && Colony.ForPlayer($"{Colony.Tag(body)} was buried") == $"{Text.Clean(body.LabelShort, 30)} was buried", "nor are those of the dead who are not in the chronicle");
@@ -1423,7 +1426,9 @@ public partial class SelfTest(Game game) : GameComponent
         int far = Find.TickManager.TicksGame + GenDate.TicksPerDay;
         foreach (var (title, steps) in ((string, string)[])[("Only a question", few), ("Gift and question", Gift + "," + few), ("Question in a question", Ask("Outer", Option("Pay", Price + "," + few), Option("Wait", Gift), Option("No")))])
             ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = title, tick = far, giveUpTick = far, steps = $"[{steps}]" });
+        ((List<Planned>)Master.Plans).Add(new Planned { id = -8, title = "昨晚", tick = far, giveUpTick = far, steps = $$"""[{"do":"letter","title":"昨晚","text":"她{{rose}}在哭。"}]""" });
         fresh[1].Kill(null);
+        Check(!Master.Plans.Any(item => item.title == "昨晚"), "a story that names the dead by number is withdrawn in a language without spaces too");
         Check(asksRose != null && !Find.LetterStack.LettersListForReading.Contains(asksRose), "a letter that only names the dead by number is withdrawn");
         Check(Colony.ForPlayer($"Rose {rose} is gone. Remember {rose}.") == $"Rose is gone. Remember {rose}.", "the numbers of the dead are not shown either");
         string rest = Master.Plans.FirstOrDefault(item => item.title == "Paid gift")?.steps ?? "";

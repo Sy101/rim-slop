@@ -62,7 +62,7 @@ Steps ("do" picks the kind, other fields as listed):
   An enemy raid with a faction may also have a tactic (ImmediateAttack, StageThenAttack, ImmediateAttackSappers, ImmediateAttackBreaching, Siege) and an arrival (EdgeWalkIn, EdgeDrop, CenterDrop, RandomDrop). Weak raids and simple peoples have few of these. Only write about how they come if you set it, and not in a letter long before: if it is not possible by then, they come in another way.
 - quest: name from QUESTS, optional strength.
 - letter: title, text, tone (good, neutral, bad, threat). Add choices to let the player decide: 2 to 4 choices, each with a label, its own steps that run only if picked, and if_not. steps may be empty. An event, quest, relations, settlement or camp among those steps can turn out to be impossible when its time comes: if_not is what the player reads then, one or two sentences with a reason from the story, for example why the caravan never made it. The other steps still happen, so write only about what did not come. What they paid is lost: never write that it was, or will be, sent back. Leave if_not empty if the choice has none of these, or if it is free and the player was not told to expect anything. If they pay and what comes is a surprise, write something that does not give it away. The last choice must be free, without take_items, so there is always a way out. Leave people who are dead or gone out of the choices, unless the choice is about their death or loss. Everything that follows from a choice goes inside that choice. A letter with choices must be the last step in its list. Optional hours the player has to answer (1 to 72, default 24).
-- items: name, amount. Falls from the sky in pods. Item names in plain English are fine, for example "herbal medicine".
+- items: name, amount. Falls from the sky in pods. The game's internal names work, for example "MedicineHerbal", and so do those in the player's language.
 - take_items: name, amount. Takes them from the colony. Only inside a choice, so the player agrees to it, and not inside chance. The cost is shown on the choice.
 - illness: name from ILLNESSES, who.
 - goodwill: name of a faction, amount from -25 to 25. What it thinks of the player.
@@ -82,6 +82,7 @@ Steps ("do" picks the kind, other fields as listed):
 who is a name or #number of one of the player's people, not of a guest or an outsider, or "random". mood also takes "all".
 
 Letters: 1 to 4 short sentences in plain words. Your voice colours them, but you are not in the scene, so never write "I" there. In why and reason you speak to the player as yourself. Say what the player sees, never what you plan or which game rules apply. Do not promise or claim anything that your steps do not cause. Text for an event step is placed above the game's own details, so do not guess names or numbers. No markup.
+Language: YOUR TURN says which language the player plays in. Write everything they can read in natural sentences of that language: every title, text, label, if_not, why and reason, and the notes and chronicle. The report, these rules and who you are may be in another language; that changes nothing. Everything the game looks up stays as it is listed here or in the report: the JSON keys, the fixed words such as "random" or "hostile", and the names of events, items and so on. Never translate or respell the names of people, factions and places in your texts. Write of people as name #number, whatever ending or letter comes after it: the player sees only the name.
 Use names exactly as listed. Only use what is listed or found by a lookup. The game checks your plan, limits strength, and sends mistakes back to you once.
 """;
 
@@ -188,6 +189,7 @@ Rules, checked by the game:
 - Everybody you spawn needs something to do: give groups a lord (LordMaker.MakeNewLord). Everybody hostile or visiting must leave or be dealt with in the end.
 - Nobody plays during the rehearsal: nobody is rescued, captured or drafted, and a hurt stranger crawls off the map within hours. If you use Ask, let it come early or whatever the player did, because an event whose question never comes is refused.
 - Always tell the player what is going on with letters: plain words, 1 to 4 short sentences, no markup, in the voice of WHO TELLS THE STORY but never with "I". Say what they see, not how it works.
+- Write all text for the player, options included, in the language that YOUR TURN names, whatever language the idea and WHO TELLS THE STORY are in. Code, defNames and Memory keys stay English. Names of people stay as they are.
 
 Answer in one of two ways:
 1. look_up: leave code empty. You get what the game really offers. Ask for a type to see its members, for example "PawnGenerator", or for names, for example "ThingDef: mortar" or "PawnKindDef: pirate". Look up everything you are not certain of, all at once: this is version 1.7, and much changed since the versions you know best.

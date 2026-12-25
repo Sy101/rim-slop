@@ -130,7 +130,7 @@ public class MainTabWindow_Story : MainTabWindow
                 foreach (var line in master.Decisions.Reverse()) yield return (line.tick, null, line.text, line.problem);
                 break;
             case Page.Chronicle:
-                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, line.text, false);
+                foreach (var line in master.Chronicle.Reverse()) yield return (line.tick, null, Text.ForPlayer(line.text), false);
                 break;
             case Page.Talk:
                 foreach (var plea in master.Prayers.All.Where(plea => plea.Direct).Reverse())
