@@ -41,7 +41,7 @@ if ($Long) { # Each in a folder of its own, which no later test touches.
 }
 
 # The same test of the same checkout waits, because it would write to the same folder.
-$turn = New-Lock "-$($data.Replace('\', '/'))"
+$turn = New-Lock "-$($data.Replace('\', '/').ToLower())"
 $build = New-Lock "-build-$checkout"
 $linking = New-Lock '' # Older checkouts hold this one during their whole test, because their game loads the mod through the link.
 $slots = 1..3 | ForEach-Object { New-Lock "-slot$_" } # shortcut: 3 games at once, each takes 2 to 5 GB of memory. Raise it on a bigger computer.
@@ -89,9 +89,14 @@ function Build($project, $configuration, $optimize = $configuration -eq 'Release
 
 function Remove-GameFolder {
     if (-not (Test-Path $gameFolder)) { return }
+    # A game that outlived its test, for example because the terminal was closed.
+    Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$gameFolder\", 'OrdinalIgnoreCase') } | Stop-Process -Force -ErrorAction SilentlyContinue
     # The links first and one by one, so that nothing behind them is ever deleted.
     Get-ChildItem $gameFolder, "$gameFolder\Mods" -Directory -Force -ErrorAction SilentlyContinue | Where-Object LinkType | ForEach-Object { [IO.Directory]::Delete($_.FullName) }
-    [IO.Directory]::Delete($gameFolder, $true)
+    for ($try = 1; ; $try++) {
+        try { [IO.Directory]::Delete($gameFolder, $true); break }
+        catch { if ($try -eq 20) { throw }; Start-Sleep 1 } # Windows lets go of the files a while after a game has ended.
+    }
 }
 
 # The game looks for its mods next to its own program. So each test gets a game folder of its own, made of links, with only the mods it needs.
@@ -153,7 +158,7 @@ Remove-Item $resultFile -ErrorAction SilentlyContinue
 
 $mine = @()
 try {
-    if ($Bench) { foreach ($slot in $slots) { Wait-Lock $slot; $mine += $slot } } # Measures time, so nothing else may run.
+    if ($Bench) { foreach ($slot in @($linking) + $slots) { Wait-Lock $slot; $mine += $slot } } # Measures time, so nothing else may run.
     else {
         try { $free = [System.Threading.WaitHandle]::WaitAny($slots) } catch [System.Threading.AbandonedMutexException] { $free = $_.Exception.GetBaseException().MutexIndex }
         $mine += $slots[$free]
