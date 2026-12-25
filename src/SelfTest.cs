@@ -1619,6 +1619,15 @@ public partial class SelfTest(Game game) : GameComponent
             ("released", true, GuestStatus.Prisoner, GenGuest.PrisonerRelease),
             ("a released slave", true, GuestStatus.Slave, GenGuest.SlaveRelease),
             ("banished", true, null, pawn => PawnBanishUtility.Banish(pawn)),
+            ("banished from a caravan, to die there", true, null, pawn =>
+            {
+                pawn.DeSpawn();
+                pawn.inventory.DestroyAll();
+                var caravan = CaravanMaker.MakeCaravan([pawn], Faction.OfPlayer, Map.Tile, true);
+                pawn.health.AddHediff(HediffDefOf.Anesthetic); // Those who can't walk mostly die at once.
+                PawnBanishUtility.Banish(pawn);
+                if (!caravan.Destroyed) caravan.Destroy();
+            }),
             ("sent away in a pod", true, GuestStatus.Prisoner, pawn => { pawn.DeSpawn(); pod.innerContainer.TryAdd(pawn); FactionGiftUtility.GiveGift([pod], Colony.Settlements[0]); }),
             ("recruited", false, GuestStatus.Prisoner, pawn => RecruitUtility.Recruit(pawn, Faction.OfPlayer)),
             ("enslaved", false, GuestStatus.Prisoner, pawn => pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave)),

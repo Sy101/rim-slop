@@ -130,10 +130,10 @@ public static class Recorder
             AccessTools.Method(typeof(FactionGiftUtility), "GiveGiftInternal"),
         ];
 
-        // A colonist who is let out of prison, or a slave who was one before, stays.
+        // A colonist who is let out of prison, or a slave who was one before, stays. Whoever is banished from a caravan may already be dead here, which the player isn't told.
         private static void Postfix(Thing __0) => Safely(master =>
         {
-            if (__0 is Pawn { RaceProps.Humanlike: true, Dead: false, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
+            if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
         });
     }
 
