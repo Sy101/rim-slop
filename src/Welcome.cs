@@ -10,7 +10,7 @@ public class Dialog_Welcome : Window
     internal float height; // Of everything above the last button.
     internal float Room => InitialSize.y - 2 * Margin - 48;
 
-    public override Vector2 InitialSize => new(580, 350);
+    public override Vector2 InitialSize => new(680, 350);
 
     public Dialog_Welcome() => (forcePause, absorbInputAroundWindow) = (true, true);
 
@@ -24,7 +24,7 @@ public class Dialog_Welcome : Window
         if (settings.MissingWith(RimSlopMod.ShownPath(settings)) is { } missing)
             return settings.Untouched ? "With a Claude, ChatGPT or Google AI plan,\na free model on your own computer, or an API key." : missing;
         return service.Program == null ? $"{service.Label} is chosen, but not tested yet."
-            : $"{service.Label} was found, but not tested yet." + (service.Id == "antigravity" ? "\nAt your own risk: Google may ban you from Antigravity for this." : service.OnPlan ? "\nUsing a plan is at your own risk." : "");
+            : $"{service.Label} was found, but not tested yet." + (service.Id == "antigravity" ? "\nAt your own risk: Google may ban you for this." : service.OnPlan ? "\nUsing a plan is at your own risk." : "");
     }
 
     public override void DoWindowContents(Rect inRect)
@@ -37,36 +37,41 @@ public class Dialog_Welcome : Window
         Widgets.Label(new Rect(0, 40, inRect.width, 24), "Thank you for downloading this mod! An AI can now tell the story of your colony.");
 
         // This window stays open below the other two, to come back to.
+        height = 76;
         bool works = RimSlopMod.Instance.Works;
-        if (Widgets.ButtonText(new Rect(inRect.center.x - 150, 82, 300, 48), works ? "AI settings" : "Connect your AI"))
+        if (Step(inRect.width, "Your AI", Status(settings), works, works ? "AI settings" : "Connect your AI"))
         {
             RimSlopMod.Instance.page = RimSlopMod.Page.AI;
             Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         }
-        string status = Status(settings);
-        var size = Verse.Text.CalcSize(status);
-        var line = new Rect(inRect.center.x - size.x / 2, 136, size.x + 1, size.y);
-        if (works) GUI.DrawTexture(new Rect(line.x - 26, line.y, 22, 22), Widgets.CheckboxOnTex);
-        else GUI.color = ColoredText.SubtleGrayColor;
-        Verse.Text.Anchor = TextAnchor.UpperCenter;
-        Widgets.Label(line, status);
-        Verse.Text.Anchor = TextAnchor.UpperLeft;
-        GUI.color = Color.white;
-
-        Widgets.DrawLineHorizontal(0, 190, inRect.width, new Color(1, 1, 1, 0.2f));
+        height += 10;
         var teller = Find.Storyteller.def;
         bool ours = Catalog.IsOurs(teller);
-        var row = new Rect(0, 202, inRect.width, 44);
-        Widgets.Label(row, $"Your storyteller: {teller.LabelCap}");
-        GUI.color = ColoredText.SubtleGrayColor;
-        Widgets.Label(new Rect(0, row.y + 22, row.width, 24), ours ? "Played by the AI." : "Not played by the AI. Pick one that is.");
-        GUI.color = Color.white;
-        if (Widgets.ButtonText(row.RightPartPixels(190).ContractedBy(0, 4), "Choose storyteller")) Find.WindowStack.Add(new Page_SelectStorytellerInGame());
-        height = row.yMax;
+        if (Step(inRect.width, "Your storyteller", ours ? $"{teller.LabelCap} is played by the AI." : $"{teller.LabelCap} is not played by the AI. Pick one that is.", ours, "Choose storyteller"))
+            Find.WindowStack.Add(new Page_SelectStorytellerInGame());
 
-        var start = new Rect(inRect.center.x - 95, inRect.height - 36, 190, 36);
+        var start = new Rect(inRect.center.x - ButtonSize.x / 2, inRect.height - ButtonSize.y, ButtonSize.x, ButtonSize.y);
         TooltipHandler.TipRegion(start, "You can change all of this later: the settings are under Options > Mod options > Rim Slop.");
         if (Widgets.ButtonText(start, "Start playing")) Close();
+    }
+
+    private static readonly Vector2 ButtonSize = new(190, 38);
+
+    // One thing to set up: always the same box, with a tick once it is done.
+    private bool Step(float width, string title, string status, bool done, string button)
+    {
+        const float Padding = 14, TitleHeight = 24;
+        float textWidth = width - ButtonSize.x - 3 * Padding, statusHeight = Verse.Text.CalcHeight(status, textWidth), text = TitleHeight + statusHeight;
+        var box = new Rect(0, height, width, 84);
+        height += Mathf.Max(box.height, text + 8); // Only higher if the text doesn't fit, which the test then notices.
+        Widgets.DrawMenuSection(box);
+        float y = box.center.y - text / 2;
+        Widgets.Label(new Rect(Padding, y, textWidth, TitleHeight), title);
+        if (done) GUI.DrawTexture(new Rect(Padding + Verse.Text.CalcSize(title).x + 6, y + 1, 20, 20), Widgets.CheckboxOnTex);
+        GUI.color = ColoredText.SubtleGrayColor;
+        Widgets.Label(new Rect(Padding, y + TitleHeight, textWidth, statusHeight), status);
+        GUI.color = Color.white;
+        return Widgets.ButtonText(new Rect(box.xMax - Padding - ButtonSize.x, box.center.y - ButtonSize.y / 2, ButtonSize.x, ButtonSize.y), button);
     }
 
     // Closed, not only shown: whoever quits the game before that sees it again.

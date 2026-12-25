@@ -489,6 +489,14 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!RimSlopMod.Instance.Works && Dialog_Welcome.Status(Set).Contains("not tested yet"), "it says that the AI was found, and no more: " + Dialog_Welcome.Status(Set));
         ScreenshotTaker.TakeNonSteamShot("welcome");
         foreach (int _ in Frames(20)) yield return 0;
+        var (service, model) = (Set.service, Set.model);
+        foreach (var each in Service.All)
+        {
+            (Set.service, Set.model) = (each.Id, each.DefaultModel);
+            foreach (int _ in Frames(3)) yield return 0;
+            Check(welcome.height <= welcome.Room, $"what the welcome says about {each.Id} fits in its box: {welcome.height:0}");
+        }
+        (Set.service, Set.model) = (service, model);
         string real = Set.program;
         Set.program = @"C:\nowhere\claude.exe";
         var usual = Find.Storyteller.def;

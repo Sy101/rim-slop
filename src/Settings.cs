@@ -252,6 +252,7 @@ public class RimSlopMod : Mod
         var view = new Rect(0, 0, inRect.width - 20, height);
         Widgets.BeginScrollView(inRect, ref scroll, view);
         var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Otherwise it starts a second column, out of sight, whenever the content grows.
+        if (page != Page.Advanced) list.verticalSpacing = 6; // That page needs the room.
         list.Begin(view);
         switch (page)
         {
@@ -341,8 +342,9 @@ public class RimSlopMod : Mod
         }
 
         var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, your backup storyteller takes over until requests are free again.");
-        Widgets.TextFieldNumeric(limit.LeftPart(0.35f), ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
-        if (Widgets.ButtonText(limit.RightPart(0.6f), PeriodLabel(settings.callPeriod)))
+        var (number, period) = Halves(limit);
+        Widgets.TextFieldNumeric(number, ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
+        if (Widgets.ButtonText(period, PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
         Hint(list, settings.Usage);
     }
@@ -369,7 +371,6 @@ public class RimSlopMod : Mod
 
     private static void Bar(Rect rect, float part, string text)
     {
-        rect = rect.ContractedBy(0, 3);
         Widgets.DrawBoxSolid(rect, new Color(0.1f, 0.1f, 0.1f));
         Widgets.DrawBoxSolid(rect.LeftPart(Mathf.Clamp01(part)), new Color(0.2f, 0.4f, 0.5f));
         Verse.Text.Anchor = TextAnchor.MiddleCenter;
@@ -507,7 +508,7 @@ public class RimSlopMod : Mod
             else Messages.Message("That can't be a model name.", MessageTypeDefOf.RejectInput, historical: false);
             return;
         }
-        var (left, right) = (row.LeftPart(0.6f), row.RightPart(0.38f));
+        var (left, right) = Halves(row);
         string shown = installed != null && looking == label ? "Looking..." : model == "" && same != null ? same : used == "" ? "Choose" : ModelLabel(used);
         if (Widgets.ButtonText(left, shown.Truncate(left.width - 20)))
             ModelMenu(settings, label, setModel, [.. same == null ? (FloatMenuOption[])[] : [new(same, () => setModel(""))], new("Type a name...", () => typing = label)]);
@@ -565,11 +566,9 @@ public class RimSlopMod : Mod
         GUI.color = ColorLibrary.Yellow;
         var row = Row(list, text, tooltip);
         GUI.color = Color.white;
-        for (int i = 0; i < buttons.Length; i++)
-        {
-            float width = (row.width - 6 * (buttons.Length - 1)) / buttons.Length;
-            if (Widgets.ButtonText(new Rect(row.x + i * (width + 6), row.y, width, row.height), buttons[i].label)) buttons[i].click();
-        }
+        var (left, right) = Halves(row);
+        Rect[] places = buttons.Length == 1 ? [row] : [left, right];
+        for (int i = 0; i < buttons.Length; i++) if (Widgets.ButtonText(places[i], buttons[i].label)) buttons[i].click();
     }
 
     private static void Line(Listing_Standard list, string text, Color color, string tooltip)
@@ -590,6 +589,13 @@ public class RimSlopMod : Mod
         Widgets.Label(row.LeftPart(0.6f), label);
         Verse.Text.Anchor = TextAnchor.UpperLeft;
         return row.RightPart(0.4f);
+    }
+
+    // Every row with two boxes is divided the same way.
+    private static (Rect left, Rect right) Halves(Rect row)
+    {
+        float width = (row.width - 6) / 2;
+        return (row.LeftPartPixels(width), row.RightPartPixels(width));
     }
 
     private static string Field(Listing_Standard list, string label, string now, string tooltip = null) => Widgets.TextField(Row(list, label, tooltip), now);
