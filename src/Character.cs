@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
@@ -188,6 +189,9 @@ public static class Character
     {
         foreach (var trait in pawn.story?.traits?.allTraits ?? [])
             yield return $"Trait: {Text.Clean(trait.LabelCap, 40)}{(trait.Suppressed ? " (suppressed)" : "")}. {About(pawn, trait.CurrentData.description, all ? 500 : 170)}";
+        // RimTalk keeps the personality it gives somebody in a hidden condition. Found by the field's name, so any mod can do the same, and without one there is no line.
+        foreach (var hediff in pawn.health.hediffSet.hediffs)
+            if (Short(AccessTools.Field(hediff.GetType(), "Personality")?.GetValue(hediff) as string, all ? 1000 : 500) is { Length: > 0 } personality) yield return $"How they talk and act: {personality}";
     }
 
     // Written by the game or a mod, with marks for the name and for he or she.

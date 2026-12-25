@@ -18,6 +18,9 @@ public partial class SelfTest
     private static void Throws() => throw new InvalidOperationException("a broken mod");
     private static void ThrowsForOne(Trait __instance) { if (__instance.pawn == unlucky) Throws(); }
 
+    // Stands in for RimTalk's hidden condition, and with another type for a later version that keeps something else there.
+    private class Hediff_StandIn<T> : Hediff { public T Personality; public override bool Visible => false; }
+
     private static IEnumerable<int> WhatTheAiKnows()
     {
         var scan = new Scan();
@@ -74,6 +77,26 @@ public partial class SelfTest
         rich.records.AddTo(RecordDefOf.KillsHumanlikes, 3);
         rich.playerSettings.joinTick = Find.TickManager.TicksGame - 3 * GenDate.TicksPerDay;
         Master.Record($"{Colony.Tag(rich)} opened the old vault");
+        Hediff StandIn<T>(T personality)
+        {
+            var hediff = (Hediff_StandIn<T>)HediffMaker.MakeHediff(new HediffDef { defName = "RimTalk_PersonaData", label = "RimTalk Persona", hediffClass = typeof(Hediff_StandIn<T>), isBad = false }, rich);
+            hediff.Personality = personality;
+            rich.health.AddHediff(hediff);
+            return hediff;
+        }
+        // With the real mod (-WorkshopMods 2009463077,3551203752), RimTalk picks the first text itself, and the second goes in the way its own window saves it.
+        const string Written = "Haughty, <b>proud</b>, and {pompous}.\nSpeaks down to others with effortless superiority.";
+        var rimTalk = AccessTools.TypeByName("RimTalk.Data.PersonaService");
+        string picked = "";
+        Hediff persona = null;
+        if (rimTalk == null) persona = StandIn(Written);
+        else
+        {
+            string given = (string)AccessTools.Method(rimTalk, "GetPersonality").Invoke(null, [rich]);
+            picked = Look(Colony.Tag(rich));
+            Check(!given.NullOrEmpty() && picked.Contains($"\nHow they talk and act: {Text.Clean(given, 300)}\n"), "the personality the real RimTalk gave somebody is in their file: " + given);
+            AccessTools.Method(rimTalk, "SetPersonality").Invoke(null, [rich, Written]);
+        }
 
         string line = LineOf(rich);
         string healer = SkillDefOf.Medicine.label;
@@ -88,10 +111,20 @@ public partial class SelfTest
         ulong dice = (ulong)AccessTools.PropertyGetter(typeof(Rand), "StateCompressed").Invoke(null, null);
         string file = Look(Colony.Tag(rich));
         Check(Saved() == before && dice == (ulong)AccessTools.PropertyGetter(typeof(Rand), "StateCompressed").Invoke(null, null), "looking somebody up changes neither them nor the dice");
-        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "person.txt"), $"{line}\n\n{file}\n\n{Look($"#{rich.thingIDNumber} health")}\n\n{Look($"#{rich.thingIDNumber} relationships and genes")}");
-        wanted = ["Marianne 'Moss' Okafor", "34 years old (born 114 years ago)", "birthday in", "Now: ", "Childhood: ", "Adulthood: ", "Trait: Kind", healer + " 14++", "flu", "Missing: ", "bionic arm", "Addicted to: alcohol", "Mood ", "On their mind: ",
+        File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "person.txt"), $"{line}\n\n{file}\n\n{Look($"#{rich.thingIDNumber} health")}\n\n{Look($"#{rich.thingIDNumber} relationships and genes")}\n\n{picked}");
+        wanted = ["Marianne 'Moss' Okafor", "34 years old (born 114 years ago)", "birthday in", "Now: ", "Childhood: ", "Adulthood: ", "Trait: Kind", "\nHow they talk and act: Haughty, proud, and (pompous). Speaks down to others with effortless superiority.\n", healer + " 14++", "flu", "Missing: ", "bionic arm", "Addicted to: alcohol", "Mood ", "On their mind: ",
             "Wife: " + Colony.Tag(wife), "Son: ", "Brother: ", "Mother: ", "Thinks of them", Colony.Tag(rival), "Wears: ", "In the colony since ", "opened the old vault"];
         Check(wanted.All(file.Contains) && file.Length <= Character.MaxFile + 100, $"the file has everything ({file.Length} characters), missing: {string.Join(", ", wanted.Where(want => !file.Contains(want)))}");
+        Check(!line.Contains("Haughty"), "but how somebody talks is not in their line, which costs tokens with every plan");
+        if (rimTalk == null)
+        {
+            rich.health.RemoveHediff(persona);
+            string without = Look(Colony.Tag(rich));
+            persona = StandIn(7);
+            string changed = Look(Colony.Tag(rich));
+            rich.health.RemoveHediff(persona);
+            Check(new[] { without, changed }.All(each => each.Contains("Trait: Kind") && each.Contains("Wears: ") && !each.Contains("How they talk")), "without RimTalk, or with one that keeps something else there, only that line is missing");
+        }
         if (ModsConfig.BiotechActive) Check(file.Contains($"Pregnant: 50") && file.Contains("father " + Colony.Tag(brother)), "a child on its way is in it");
         if (ModsConfig.RoyaltyActive) Check(Look($"#{rich.thingIDNumber} powers").Contains("Psylink level "), "and so are psychic powers");
         string narrow = Look($"#{rich.thingIDNumber} health"), two = Look($"#{rich.thingIDNumber} relationships, genes");

@@ -28,20 +28,24 @@ There is no ready-made download yet, so you build it once:
 
 ### Choose an AI
 
-A short guide comes up in the first colony you play with the mod. Its button opens the settings, or open **Options > Mod options > Rim Slop** yourself. Then pick an AI service:
+A small window comes up in the first colony you play with the mod.
+
+1. Click **Connect your AI**. If you already have Claude Code, Codex, Antigravity, or a running Ollama or LM Studio with a model, it is found and chosen for you. Otherwise pick an **AI service** from the list below, and use the button next to it: **Open install page**, **Get a key** or **Get Ollama**.
+2. Click **Test the connection**. For a plan or Claude Code it only checks that you are signed in, which costs nothing. If you are not, it gives you the command to sign in and says where to paste it. For the others it sends one very short request.
+3. Close the settings, and pick an AI storyteller if you haven't yet.
+
+You find the same page later under **Options > Mod options > Rim Slop**. What you chose yourself is never changed.
 
 | Service | What you need |
 |---|---|
-| Claude plan (default) | [Claude Code](https://code.claude.com/docs), signed in |
+| Claude plan | [Claude Code](https://code.claude.com/docs), signed in |
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in |
-| Google AI plan | [Antigravity](https://antigravity.google), signed in. Run `agy` once in a terminal to do that. **At your own risk:** Google may ban you from Antigravity for this |
-| Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. Then pick the model under **Model** |
+| Google AI plan | [Antigravity](https://antigravity.google), signed in. **At your own risk:** Google may ban you from Antigravity for this |
+| Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. In LM Studio, also start the server. If you have several models, pick one under **Model** |
 | Claude Code with an API key or cloud service, paid per request | [Claude Code](https://code.claude.com/docs), set up with your key. The mod never sees it |
-| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Copy it, then click **Paste from the clipboard** next to **API key** |
+| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Click **Get a key**, copy it there, then click **Paste** |
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
-
-Then click **Test the connection** on the same page. For a plan or Claude Code it only checks that you are signed in, which costs nothing. For the others it sends one very short request.
 
 Using a plan starts that company's own program on your computer. The mod never reads your login, and tells Claude Code and Codex that it is the one asking. **Use a plan at your own risk:** it is probably fine, but no company has approved this mod, and a ban is possible. Check your plan's terms, also for your age: Claude and Google ask for 18 or older. An API key or a local model is safer. With **Ask me before each request** under **Advanced**, nothing is sent until you click. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
 
@@ -115,21 +119,25 @@ Each one takes several requests and memory for the second copy. The game is save
 
 ### Privacy
 
-The AI service gets a report on your colony: people with their past, health, moods and relationships, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+The AI service gets a report on your colony: people with their past, health, moods and relationships, their personality from RimTalk if you use that mod, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
 
 ### Problems
 
 | You see | Do this |
 |---|---|
-| "... was not found" | Install the program and sign in, or enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
-| "... is not signed in with a ... plan" | Run the command from the message in a terminal and sign in with your plan. An API key does not count here: to pay with one, choose a service with an API key |
-| "... is not signed in with a paid API key or cloud service" | To use your plan, choose **Claude Code (Claude plan)**. To pay with a key, run the command from the message in a terminal. That can switch all of your Claude Code to paid use |
+| "... was not found" | Click **Open install page** in the settings, install the program and sign in. If you already have it, enter its location under **Advanced** in the settings. It must be the real program, not a `.cmd` or `.ps1` script |
+| "... is not signed in with a ... plan" | Click **Test the connection** in the settings, then **Copy command**, and follow the line below it. An API key does not count here: to pay with one, choose a service with an API key |
+| "... is not signed in with a paid API key or cloud service" | To use your plan, choose **Claude Code (Claude plan)**. To pay with a key, click **Test the connection**, then **Copy command**, and follow the line below it. That can switch all of your Claude Code to paid use |
 | "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
 | Anything else | Read **Story > AI decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log`, from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
 
-Removing the mod from a running game is not tested. Back up the save and switch it to another storyteller first.
+### Uninstalling
+
+You can unsubscribe or switch the mod off at any time. Your colony goes on with its **backup storyteller**, and what the AI had planned is gone. The game warns about the missing mod when you load, and logs some red errors about our letters and moods. They are gone once you have saved again. If you put the mod back later, load an older save, or pick an AI storyteller again on the storyteller screen.
+
+This works for colonies saved with this version or a later one. Load and save an older one once before you remove the mod. If your backup storyteller comes from a mod too, keep that one.
 
 ## How it works
 
