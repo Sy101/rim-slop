@@ -115,7 +115,7 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 
 If you pay with a key, the settings and the **Story** tab show the tokens used so far and what they cost, for example "310,000 tokens so far, about $1.23 (estimate)". Point at it for the details and the day the count began.
 
-- It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
+- It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events, chapters and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
 - It is worked out from the tokens in each answer. Claude Code and OpenRouter report the amount themselves. For OpenAI, Google Gemini, Qwen, Mistral and DeepSeek the mod uses the prices on their websites on 25 December 2026.
 - For a model without a known price you see the tokens, but no amount.
 - Requests that ended without an answer are missing, and discounts, free quotas, fees and taxes are not counted. Only your bill is exact.

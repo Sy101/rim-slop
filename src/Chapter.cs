@@ -16,6 +16,7 @@ public sealed class ChapterWriter
     private const int MaxRecord = 24_000, MaxBefore = 3_000; // Characters. A quiet week has about 7,000.
 
     private readonly CancellationTokenSource cancel = new();
+    private readonly Service service = Settings.Current.Service;
     private readonly Task<AiReply> asking;
     private readonly int tick = Find.TickManager.TicksGame;
 
@@ -32,7 +33,6 @@ public sealed class ChapterWriter
     public ChapterWriter(GameMaster master)
     {
         var settings = Settings.Current;
-        var service = settings.Service;
         if (settings.Missing is { } missing) { Problem = missing + " See the settings."; return; }
         string message = Write(master), rules = Protocol.ChapterRules.Replace("[PERSONALITY]", master.Personality), program = settings.ProgramPath, address = settings.Address, key = settings.Key;
         var (model, effort, timeout) = settings.Planning;
@@ -50,7 +50,7 @@ public sealed class ChapterWriter
         if (Problem != null) return true;
         if (!asking.IsCompleted) return false;
         var reply = asking.Result; // Ask never throws.
-        if (reply.Unsent) Settings.Current.ReturnCall();
+        Settings.Current.Answered(service, reply);
         if (reply.Answer == null) { Problem = reply.Error; return true; }
         string title = Text.ForPlayer(Text.Clean(Json.Str(reply.Answer, "title"), 60)), text = Text.ForPlayer(Text.Clean(Json.Str(reply.Answer, "text"), 12_000, lines: true));
         if (title == "" || text == "") Problem = "The AI's answer had no chapter in it.";

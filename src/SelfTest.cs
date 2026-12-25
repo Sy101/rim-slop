@@ -508,10 +508,16 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(20)) yield return 0;
         Check(Asked == sent + 1 && Master.Chapters.Count == chapters && ChapterWriter.WhyNot(Master) == null, "a chapter that fails is not tried again by itself, and the player may");
         Say(JsonNode.Parse($$"""{"title":"The Tree","text":"{{hero}} dug a hole.\n\nBy evening there was a tree in it, no taller than a hand, and everybody had an opinion about where it should have gone."}"""));
+        Set.service = "claude-key"; // Paid, to see that it is counted.
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", "api_key");
         Master.WriteChapter();
         Master.WriteChapter();
         while (Master.WritesChapter) yield return 0;
         string request = LastReport;
+        Check(Set.UsageDetails?.Contains(": 12,000 tokens sent and 800 written") == true, "a chapter is in the cost: " + Set.Usage);
+        Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
+        Set.service = "claude";
+        ((Dictionary<string, Spent>)AccessTools.Field(typeof(Settings), "spent").GetValue(Set)).Clear(); // The test of the cost begins at zero.
         Check(Asked == sent + 2 && Master.Chapters.Count == chapters + 1 && !Master.Chapters[^1].text.Contains('#'), $"a chapter takes one request, also with a double click: {Asked - sent - 1}, {Master.Chapters[^1].text}");
         Check(request.Contains($"{Text.ForPlayer(hero)} planted a tree") && request.Contains($"{Text.ForPlayer(hero)}: ") && request.Contains("They fell.") && !request.Contains("Secret raid") && !request.Contains("started by") && !request.Contains("Prevented: "),
             "it gets what the player saw, who is who and the last chapter, but none of the AI's secrets");
