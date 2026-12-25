@@ -52,8 +52,8 @@ public sealed class Conversation
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
     private readonly Service service = Settings.Current.Service;
-    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, model = Settings.Current.Model, effort = Settings.Current.effort;
-    private readonly TimeSpan timeout = Settings.Current.Timeout;
+    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key;
+    private readonly (string model, string effort, TimeSpan timeout) planning = Settings.Current.Planning, correcting = Settings.Current.Correcting;
     private readonly bool custom = GameMaster.Current.Workshop.WantsIdea;
 
     public Plan Result { get; private set; }
@@ -97,10 +97,11 @@ public sealed class Conversation
 
     private void Send()
     {
-        if (clock.Elapsed > 2.5 * timeout) { Problem = "Planning took too long."; return; }
+        if (clock.Elapsed > 2.5 * planning.timeout) { Problem = "Planning took too long."; return; }
         if (missing != null) { (Problem, Unsent) = (missing + " See the settings.", true); return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
         string text = message.ToString();
+        var (model, effort, timeout) = corrected ? correcting : planning;
         waiting = Task.Run(() => service.Program != null
             ? Programs.Ask(service, program, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token)
             : WebAi.Ask(service.Name, address, key, model, effort, custom ? Protocol.Rules + Protocol.CustomRules : Protocol.Rules, custom ? Protocol.SchemaWithCustom : Protocol.Schema, text, timeout, cancel.Token));
