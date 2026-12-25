@@ -39,6 +39,8 @@ public class Settings : ModSettings
     public string backup = "Cassandra"; // The last choice of a backup storyteller, for the next new colony. Each colony saves its own.
     public string personality = "", portrait = ""; // The same for the personality the player wrote and the picture they chose.
     public string program = "";
+    public bool everyonePrays; // With Ideology: not only leaders and moral guides.
+    public bool talk; // The player may write to the AI directly.
     public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
     // The most the report to the AI lists.
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
@@ -165,6 +167,8 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Values.Look(ref program, "program", "");
+        Scribe_Values.Look(ref everyonePrays, "everyonePrays");
+        Scribe_Values.Look(ref talk, "talk");
         Scribe_Values.Look(ref correctionModel, "correctionModel", "");
         Scribe_Values.Look(ref correctionEffort, "correctionEffort", "");
         Scribe_Values.Look(ref peopleListed, "peopleListed", 24);
@@ -471,6 +475,10 @@ public class RimSlopMod : Mod
             if (on) settings.leftToGame.Remove(kind);
             else settings.leftToGame.Add(kind);
         }
+        list.GapLine();
+
+        if (ModsConfig.IdeologyActive) list.CheckboxLabeled("Everyone can pray to the storyteller", ref settings.everyonePrays, "Otherwise only the leader and the moral guides of your ideoligions can. Either way, one prayer a day is heard.");
+        list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your people can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
     }
 
     // Only for players who want to tune it.
@@ -482,7 +490,7 @@ public class RimSlopMod : Mod
             "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
         Job(list, settings, "Plan the story", settings.model, settings.Planning.model, value => settings.model = value,
             settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Efforts.First(each => each.id == value).seconds), null,
-            "Decides what happens in your colony. This is the model from the AI page.");
+            "Decides what happens in your colony, and writes a chapter when you ask for one. This is the model from the AI page.");
         Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
             settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
             "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
@@ -492,7 +500,7 @@ public class RimSlopMod : Mod
         if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
         if (service.Program != null && settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, missing);
         if (service.Local) ApiKey(list, settings);
-        list.CheckboxLabeled("Ask me before each request", ref settings.askFirst, "Nothing is sent to the AI until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. If you don't click, your backup storyteller takes over once the last plan has run out.");
+        list.CheckboxLabeled("Ask me before each request", ref settings.askFirst, "Nothing is sent to the AI until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. A chapter needs no second click. If you don't click, your backup storyteller takes over once the last plan has run out.");
         list.GapLine();
 
         list.Label("The most the AI is told about your colony", -1, new TipSignal("More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : ".")));

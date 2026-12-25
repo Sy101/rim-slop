@@ -93,6 +93,7 @@ All C#, inside the mod, with no helper program:
 - `Steps.cs` checks and runs the building blocks, `World.cs` those for the world map, `Arrivals.cs` who comes with an event. `Catalog.cs` finds every event and quest, also from other mods.
 - `GameMaster.cs` decides when to plan, runs what is due, holds dice rolls, remembers past threats and brings in the backup storyteller.
 - `Rhythm.cs` reads the backup storyteller's pace, `StorytellerScreen.cs` adds its choice to the game's own screen.
+- `Prayers.cs` is how the player turns to the storyteller, and how it answers.
 - `Rolls.cs` catches the game's own dice. `Settings.cs` and `StoryTab.cs` are what the player sees.
 
 ### Rules the checker enforces
@@ -124,9 +125,21 @@ Decided: each personality is a storyteller of its own on the game's screen. The 
 - **Its portrait** can be the player's too (`Portrait.cs`). The file window is the engine's own (`Waylith.Windowing`), so it works on every system. A copy cut to 580 x 620 goes to `RimSlopPortraits` in the save data folder, named after its content. The colony saves that name, and without a file, a storyteller the player wrote gets the plain hooded figure (`Placeholder.png`), and the balanced one keeps the portraits of Rim Slop. The left edge of the large one is faded out, because the game writes its text over it. The engine reads only PNG and JPG, and ignores the rotation a phone notes in a photo.
 - **Only text for the AI,** under "WHO YOU ARE" in the rules (`Protocol.RulesFor`). What holds for everybody stays in the rules: a way out, never destroying the colony, the limits. What was a matter of taste there ("fair, not kind", the dry narrator) is now the balanced personality (`Protocol.Balanced`).
 - **They want different things** instead of being five steps of difficulty: feel at home, a tale, a laugh, a worthy opponent, suffering. Each text says the same things: what it sends, how it leans on threats in numbers, a struggling and a thriving colony, held rolls, voice.
-- **Letters** take on the voice but never say "I", because the storyteller isn't part of the world. In the reasons under **Story** it speaks for itself. The writer of custom events gets the personality only for the voice of the letters.
+- **Letters** take on the voice but never say "I", because the storyteller isn't part of the world. The one exception is its answer to somebody who [spoke to it](#speaking-to-the-storyteller). In the reasons under **Story** it speaks for itself. The writer of custom events gets the personality only for the voice of the letters.
 - **After a switch** the plans and notes of the one before stay, and the new one is told to drop what doesn't suit it. It plans soon after the switch, at the earliest 6 hours after the last plan.
 - **The backup storyteller** has no personality.
+
+### Speaking to the storyteller
+Decided on 25 December 2026: inside the story it is a higher being the colony can turn to. Writing to it as a player breaks the immersion, so that is a setting and off by default.
+
+- **A prayer:** a button on a colonist, once a day. With Ideology only on the leader and the moral guides, unless the player lets everyone. Without Ideology nobody has such a role, so everyone can. The answer comes with the next plan, so it costs no request.
+- **A ritual** that went well, also from other mods, brings a letter that opens the same window (a hook on `RitualOutcomeEffectWorker_FromQuality.GetOutcome`; trials and rituals without an outcome don't pass there). The next plan then comes earlier, at most one every 6 hours.
+- **Writing directly:** the page **Talk** in the Story tab. Each message is a request with the whole report, and makes a plan like any other. It never shares an answer with a prayer, and stays out of the colony's history.
+- **What the AI gets:** what was said is in its report under SPOKEN TO YOU, between « and ». The rules for answering and the field `answer` are only sent then (`Protocol.AnswerRules`, `WithAnswer`). The answer is checked as a letter step, so a deal follows the same rules as any letter with choices.
+- **Not a wishing well:** the player's words are a wish and never an order, and the limits hold. The storyteller owes nothing and gives nothing for free, unless its personality is generous or the need is dire. In the first version Jasper sent ten gold as a joke when asked for ten thousand, and that was too accommodating.
+- **It can ignore them:** `ignore` in the answer. The player then gets a letter that says only that, or "(ignored you)" under **Talk**. An answer that stays broken after the correction looks the same.
+- **Tried and left out:** a shrine for offerings, because a deal can be made in a prayer. It is in the history of the pull request.
+- **Known limits:** a promise such as "no raiders this week" only lives in the AI's notes, nothing enforces it. No building block can send somebody with a certain skill.
 
 ### More than one colony
 - The main colony is the one with the most colonists, so it can change at any time. A plan, a letter and what comes of them keep the id of the colony they were made for (`Colony.HomeOf`). "home" in a step means that colony.
@@ -138,7 +151,7 @@ Three pages: **AI** (which one, how often), **Story** (what the AI decides) and 
 - **AI service and model:** a list of models for each service. Under Advanced any other name can be typed. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
 - **Plan limits:** bars below the model, asked once each time the settings open. The programs say it themselves, without a request (`Programs.PlanLimits`): Claude Code through the control request `get_usage` (experimental, tried with 2.1.358), Codex through `codex app-server` (tried with 0.180.0), with the provider and addresses fixed because it reads the player's settings file. A limit for one model only shows while that model is used for something. Antigravity has `agy usage --json`, but its fields are not documented and we could not try it.
 - **Request limit:** a number per real hour, day or week, counted back from now.
-- **Which model does what (advanced):** every request belongs to a job: planning (with its lookups) or correcting a plan, and with the add-on also writing a custom event or fixing one. Each has a model and a reasoning level (`Settings.Planning`, `Correcting`, `CustomEventsSettings.Writing`, `Repairing`). Left alone, correcting follows planning and fixing follows writing. All use the same service. Changing the service clears the models.
+- **Which model does what (advanced):** every request belongs to a job: planning (with its lookups, and the chapters) or correcting a plan, and with the add-on also writing a custom event or fixing one. Each has a model and a reasoning level (`Settings.Planning`, `Correcting`, `CustomEventsSettings.Writing`, `Repairing`). Left alone, correcting follows planning and fixing follows writing. All use the same service. Changing the service clears the models.
 - **Reasoning level (advanced):** `--effort`. Each level has its own time limit, and code gets at least 400 seconds. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
 - **Report size (advanced):** the most people, factions, settlements nearby, active quests, days of recent events, events and new quests the report lists. The size limit of each part grows with its setting. With everything at the maximum the report stays under about 100,000 characters.
 
@@ -231,8 +244,9 @@ Each part has a size limit, so the briefing doesn't grow with the colony's age. 
   - For another day it follows who is captured or dies of their wounds.
   - The verdict comes from the numbers only (`Fight.Judge`). A single mad animal, or a breakdown that harms nobody, leaves no record.
   - A mechanoid cluster that only guards its place counts once it attacks. How closed the walls are is left out, because there is no cheap and reliable way to tell.
+- **Chapters:** short stories the player asks for, one request each. They are made from the full log, but only from the lines marked `told`: what the player saw too. The AI's decisions, cancelled plans and quiet events are in the log as well and must stay out, so a new kind of line is left out until it is marked.
 
-Keep the full log in the save, but never send it. The game's own archive keeps only the last 200 unpinned messages.
+Keep the full log in the save, but never send all of it. The game's own archive keeps only the last 200 unpinned messages.
 
 ### Build order
 Steps 1 to 6 are done.
@@ -278,5 +292,4 @@ Tests:
 
 ## Open decisions
 - Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 40 requests per hour)? Needs real play.
-- Should the storyteller have a chat window?
 - Do the personalities hold up over weeks? They were tried on single reports only.

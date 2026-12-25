@@ -68,7 +68,7 @@ public class Workshop : AddOn
     public override void Offer(ref string rules, ref string schema)
     {
         offered = WantsIdea;
-        if (offered) (rules, schema) = (rules + EventProtocol.CustomRules, EventProtocol.SchemaWithCustom);
+        if (offered) (rules, schema) = (rules + EventProtocol.CustomRules, EventProtocol.WithCustom(schema));
     }
 
     // The last resort: without a reason why events and steps can't do it, there is none.
@@ -264,7 +264,7 @@ public class Workshop : AddOn
 
     public void Answer(int id, string title, string option)
     {
-        Master.Record($"The player answered \"{title}\" with: {(option == "" ? "no answer" : option)}");
+        Master.Record($"The player answered \"{title}\" with: {(option == "" ? "no answer" : option)}", told: true);
         if (running.Find(run => run.id == id) is { Map: not null } run) Call(run, story => story.Answered(option));
         Master.PlanSoon();
     }

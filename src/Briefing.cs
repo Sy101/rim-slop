@@ -33,7 +33,8 @@ public static class Briefing
         Part(text, master.ChronicleFull ? "CHRONICLE (full: please send chronicle_rewrite, under 1500 characters)" : "CHRONICLE", master.Chronicle.Select(line => $"{Day(line.tick)}: {line.text}"), 6000, newest: true);
         int recentFrom = Find.TickManager.TicksGame - settings.recentDays * GenDate.TicksPerDay;
         int from = master.CondensedUntil;
-        var old = master.Log.Where(line => line.tick >= from && line.tick < recentFrom).ToList();
+        // The player reads the chronicle, so only what they saw goes in. In a colony from before lines were marked, the old ones all count.
+        var old = master.Log.Where(line => line.tick >= from && line.tick < recentFrom && (line.told || line.tick < master.MarkedFrom)).ToList();
         condensedUntil = old.Count > 0 ? recentFrom : from;
         if (old.Count > 0)
         {
@@ -44,7 +45,7 @@ public static class Briefing
         Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).ToList(), line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}", Math.Max(5000, 720 * settings.recentDays), newest: true);
         Part(text, "YOUR NOTES", [master.Notes], GameMaster.MaxNotes + 100); // More than notes can be long, because a line that does not fit is left out as a whole.
         Part(text, "ALREADY PLANNED (id: hours from now, title: the steps still to come)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}{(item.promised ? " (the player chose this, so it can't be cancelled)" : "")}: {Steps.Summary(Json.Array(item.steps))}"), 3600);
-        var open = Lines("OPEN LETTERS", () => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().Select(OpenLetter).Concat(master.AddOn.OpenLetters));
+        var open = Lines("OPEN LETTERS", () => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().Where(letter => letter.choices != "[]").Select(OpenLetter).Concat(master.AddOn.OpenLetters));
         if (open.Count > 0) Part(text, "LETTERS THE PLAYER HAS NOT ANSWERED YET", open, 1500);
         master.AddOn.Report(text);
         Part(text, "HELD (id: what is waiting for your decision)", master.Held.Select(roll => $"{roll.id}: {roll.what}"
