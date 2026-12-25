@@ -179,7 +179,7 @@ public class ChoiceLetter_Custom : ChoiceLetter
         if (answered) return;
         answered = true;
         Find.LetterStack.RemoveLetter(this);
-        GameMaster.Current?.Workshop.Answer(run, title, option);
+        Workshop.Current?.Answer(run, title, option);
     }
 
     // Its event is over, so nobody is waiting for the answer.
@@ -195,7 +195,7 @@ public class ChoiceLetter_Custom : ChoiceLetter
         base.Removed();
         if (answered) return;
         answered = true;
-        GameMaster.Current?.Workshop.Answer(run, title, "");
+        Workshop.Current?.Answer(run, title, "");
     }
 
     public override void ExposeData()

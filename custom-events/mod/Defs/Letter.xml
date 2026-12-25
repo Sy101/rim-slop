@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <!-- The parent is in Rim Slop. -->
+  <LetterDef ParentName="RimSlop_Choice">
+    <defName>RimSlop_CustomChoice</defName>
+    <letterClass>RimSlop.ChoiceLetter_Custom</letterClass>
+  </LetterDef>
+</Defs>

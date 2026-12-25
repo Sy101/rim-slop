@@ -20,9 +20,8 @@ There is no ready-made download yet, so you build it once:
 2. Download this repository and run this in its folder:
    ```
    dotnet build src -c Release
-   dotnet build compiler -c Release
    ```
-   The second line is only needed for [custom events](#custom-events-experimental). If RimWorld is not in Steam's default folder, see [Build](#build).
+   If RimWorld is not in Steam's default folder, see [Build](#build).
 3. Copy the `mod` folder into RimWorld's `Mods` folder and name it `RimSlop`.
 4. Turn on Harmony and Rim Slop in the game's mod list.
 
@@ -118,8 +117,8 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | The AI also decides | all on | Untick mental breaks, weather and so on to leave them to the game's dice |
 | Everyone can pray to the storyteller | off | Not only the leader and the moral guides. Only with Ideology |
 | Write to the storyteller directly | off | A **Talk** page in the Story tab, where you write to the AI as yourself. Every message is at least one request |
-| Custom events (experimental) | off | The AI may write a completely new event ([below](#custom-events-experimental)) |
-| Which model does what (advanced) | all as planning, custom events with Opus | A model and a reasoning level for each job: planning, correcting a plan, writing custom events and fixing them. You can type any other model name |
+| Which model does what (advanced) | all as planning | A model and a reasoning level for each job: planning (also used for chapters) and correcting a plan. You can type any other model name |
+| Custom events (advanced) | off | Only there with the add-on ([below](#custom-events-experimental-add-on)) |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
 | Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. A chapter needs no second click. If you don't, your backup storyteller takes over once the last plan has run out |
 
@@ -132,11 +131,28 @@ If you pay with a key, the settings and the **Story** tab show the tokens used s
 - For a model without a known price you see the tokens, but no amount.
 - Requests that ended without an answer are missing, and discounts, free quotas, fees and taxes are not counted. Only your bill is exact.
 
-### Custom events (experimental)
+### Custom events (experimental add-on)
+
+**Rim Slop: Custom Events** is a separate mod, in the folder `custom-events`. Rim Slop is complete without it, and has no compiler and no way to run code from the AI.
+
+**Know what it does before you turn it on:** it compiles and runs program code written by an AI on your computer, and it starts a second, hidden copy of RimWorld to test that code. It is experimental, and no check is perfect.
 
 As a last resort, when neither the game's events nor the AI's own mix of building blocks can do what the story needs, the AI may write a new event as program code, 3 to 15 days ahead. The code may only use an approved part of the game: no files, internet or other programs. A hidden second copy of RimWorld then plays it through with a copy of your colony, and only what passes ever happens.
 
 Each one takes several requests and memory for the second copy. The game is saved as "Before a custom event" just before one starts, except in commitment mode. Only Claude has written real ones so far, and big modded colonies are not tested.
+
+To install it, run this too, copy `custom-events/mod` into RimWorld's `Mods` folder as `RimSlopCustomEvents`, and turn it on below Rim Slop in the mod list:
+
+```
+dotnet build custom-events/compiler -c Release
+dotnet build custom-events/src -c Release
+```
+
+Then switch it on under **Options > Mod options > Rim Slop > Advanced**, where the add-on puts its part. A window reminds you of it once, after the welcome. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
+
+Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Rim Slop, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
+
+You can add or remove it in a running colony. Without it, custom events that were planned or going on are dropped, and a question that is still open becomes an ordinary letter.
 
 ### Privacy
 
@@ -162,7 +178,7 @@ This works for colonies saved with this version or a later one. Load and save an
 
 ## How it works
 
-The AI never touches the game itself. It gets text and answers with JSON, and the mod checks everything before it happens. The one exception is [custom events](#custom-events-experimental), which are off by default: there the AI writes code, which is checked and rehearsed first.
+The AI never touches the game itself. It gets text and answers with JSON, and the mod checks everything before it happens. The one exception is a separate mod, [custom events](#custom-events-experimental-add-on): there the AI writes code, which is checked and rehearsed first.
 
 ```
 What happens in the colony          Recorder
@@ -225,9 +241,21 @@ A planned event is a list of steps. Choices and chances hold their own steps:
 | `Costs.cs`, `Spent.cs` | What a request cost, with the price list, and the total so far |
 | `Settings.cs`, `StoryTab.cs`, `StorytellerScreen.cs` | What the player sees |
 | `Colony.cs`, `Text.cs` | Finding people and places by name, cleaning text, reading JSON safely |
-| `Workshop.cs`, `EventWriter.cs`, `EventBuilder.cs`, `EventReference.cs`, `Rehearsal.cs`, `StoryEvent.cs`, `Allowed.cs`, and `compiler/` | Custom events: having them written, checked, rehearsed and run |
+| `AddOn.cs` | Where a separate mod can join in. Does nothing by itself |
 | `SelfTest*.cs` | The tests in the game (debug builds only) |
 | `LongRun.cs`, `Autopilot.cs` | The long run: its records, and the colony with its automatic player (debug builds only) |
+
+The add-on for custom events is a mod of its own in `custom-events/`:
+
+| File in `custom-events/` | Job |
+|---|---|
+| `src/CustomEventsMod.cs` | Its settings, and how it joins Rim Slop |
+| `src/Workshop.cs` | From an idea to an event that runs. What is saved |
+| `src/EventWriter.cs`, `src/EventProtocol.cs`, `src/EventReference.cs` | Having the code written: the talk, its rules, and what the game offers |
+| `src/EventBuilder.cs`, `src/Allowed.cs`, `compiler/` | Compiling the code and checking what it may use |
+| `src/Rehearsal.cs` | The hidden copy of the game |
+| `src/StoryEvent.cs` | What the code builds on |
+| `src/CustomTest.cs` | Its tests in the game (debug builds only) |
 
 [HANDOFF.md](HANDOFF.md) has the reasons behind these choices, and what we learned about RimWorld 1.7.
 
@@ -251,7 +279,7 @@ A personality is plain text in a `StorytellerDef`, so a mod needs no code for it
 
 ### Add building blocks
 
-There is no API for adding building blocks from another mod. Add them here, as below.
+There is no stable API for adding building blocks from another mod. Add them here, as below. (`AddOn.cs` is only for our own add-on, and may change at any time.)
 
 ### Build
 
@@ -267,16 +295,16 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 
 | Command | What it does |
 |---|---|
-| `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers |
-| `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder |
-| `./test.ps1 -Custom` | About two minutes: a custom event from idea to event, with a real rehearsal |
+| `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers, and what custom events may do. Build both mods first |
+| `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder. Rim Slop alone, without the add-on |
+| `./test.ps1 -Custom` | About four minutes: a custom event from idea to event, with a real rehearsal. Then the same colony without the add-on, and with it again |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
 | `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
 | `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `RIMSLOP_PERSONALITY` to a name such as `RimSlop_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\<your checkout>\test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 
 Several `./test.ps1` can run at once, up to three games at a time. Just start them in separate terminals. They wait while you play the game yourself.
 
-If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` to your checkout for your own game. A `RimSlop` folder you copied there yourself is left alone.
+If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` and `Mods\RimSlopCustomEvents` to your checkout for your own game. Folders you copied there yourself are left alone.
 
 ### Add something
 
@@ -302,7 +330,7 @@ If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test
 - Hard-code no events, so other mods' events keep working.
 - Rules and schema together must stay under 25,000 characters, or they don't fit on a Windows command line.
 
-Pull requests are welcome. Run both `dotnet run --project tests` and `./test.ps1` first.
+Pull requests are welcome. Run both `dotnet run --project tests` and `./test.ps1` first, and `./test.ps1 -Custom` if you touched the add-on, `AddOn.cs` or what is saved.
 
 ## Legal
 
