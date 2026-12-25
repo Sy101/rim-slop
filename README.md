@@ -130,7 +130,7 @@ You can add or remove it in a running colony. Without it, custom events that wer
 
 ### Privacy
 
-The AI service gets a report on your colony: people with their past, health, moods and relationships, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
+The AI service gets a report on your colony: people with their past, health, moods and relationships, their personality from RimTalk if you use that mod, weapons, fights, factions, your colonies and caravans, and recent events. With a local model, nothing leaves your computer. API keys are kept as plain text in the mod's settings file, so don't share that file.
 
 ### Problems
 
@@ -144,7 +144,11 @@ The AI service gets a report on your colony: people with their past, health, moo
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
 | Anything else | Read **Story > AI decisions** first, then [open an issue](https://github.com/Sy101/rim-slop/issues) with the message and your `Player.log`, from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
 
-Removing the mod from a running game is not tested. Back up the save and switch it to another storyteller first.
+### Uninstalling
+
+You can unsubscribe or switch the mod off at any time. Your colony goes on with its **backup storyteller**, and what the AI had planned is gone. The game warns about the missing mod when you load, and logs some red errors about our letters and moods. They are gone once you have saved again. If you put the mod back later, load an older save, or pick an AI storyteller again on the storyteller screen.
+
+This works for colonies saved with this version or a later one. Load and save an older one once before you remove the mod. If your backup storyteller comes from a mod too, keep that one.
 
 ## How it works
 
