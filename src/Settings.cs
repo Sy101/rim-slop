@@ -37,7 +37,9 @@ public class Settings : ModSettings
     public string personality = ""; // The same for the personality the player wrote.
     public string program = "";
     public bool customEvents;
-    public string customModel = ""; // Empty: chosen by CustomModel.
+    public string customModel = "", customEffort = "medium"; // Without a model: chosen by CustomModel.
+    public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
+    public string repairModel = "", repairEffort = ""; // Empty: the same as for writing custom events.
     // The most the report to the AI lists.
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
@@ -46,12 +48,26 @@ public class Settings : ModSettings
     public Service Service => Service.Get(service);
     public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
     // Writing code is harder than planning. Of other services we don't know what the player can use, so there it is the model they already chose.
-    public string CustomModel => !Service.Local && customModel != "" && ModelName.IsMatch(customModel) ? customModel : Service.Id == "claude" ? "opus" : Model;
+    public string CustomModel => Own(customModel) ?? (Service.Id == "claude" ? "opus" : Model);
+
+    // Everything the AI is asked for, and how long one answer may take.
+    public (string model, string effort, TimeSpan timeout) Planning => (Model, effort, Timeout);
+    public (string model, string effort, TimeSpan timeout) Correcting =>
+        (Own(correctionModel) ?? Model, correctionEffort == "" ? effort : correctionEffort, correctionEffort == "" ? Timeout : Limit(Seconds(correctionEffort)));
+    public (string model, string effort, TimeSpan timeout) Writing => Coding(CustomModel, customEffort);
+    public (string model, string effort, TimeSpan timeout) Repairing => Coding(Own(repairModel) ?? CustomModel, repairEffort == "" ? customEffort : repairEffort);
+
+    private static string Own(string typed) => ModelName.IsMatch(typed) ? typed : null;
+    private static int Seconds(string effort) => Efforts.First(each => each.id == effort).seconds;
+    // Code takes longer than a plan, and is written days ahead.
+    private static (string, string, TimeSpan) Coding(string model, string effort) => (model, effort, TimeSpan.FromSeconds(Math.Max(400, 2 * Seconds(effort))));
+
     // Without a path it is only the server, and the part we need is under /v1.
     public string Address => !Service.Local ? Service.Url : Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.AbsolutePath == "/" ? address.TrimEnd('/') + "/v1" : address;
     public string ProgramPath => Service.Program == null ? null : Programs.Find(Service.Program, program);
     // A local model may first have to load, and is slower.
-    public TimeSpan Timeout => TimeSpan.FromSeconds(Service.Local ? Math.Max(timeoutSeconds, 300) : timeoutSeconds);
+    public TimeSpan Timeout => Limit(timeoutSeconds);
+    private TimeSpan Limit(int seconds) => TimeSpan.FromSeconds(Service.Local ? Math.Max(seconds, 300) : seconds);
 
     public string Key
     {
@@ -116,6 +132,11 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref program, "program", "");
         Scribe_Values.Look(ref customEvents, "customEvents");
         Scribe_Values.Look(ref customModel, "customModel", "");
+        Scribe_Values.Look(ref customEffort, "customEffort", "medium");
+        Scribe_Values.Look(ref correctionModel, "correctionModel", "");
+        Scribe_Values.Look(ref correctionEffort, "correctionEffort", "");
+        Scribe_Values.Look(ref repairModel, "repairModel", "");
+        Scribe_Values.Look(ref repairEffort, "repairEffort", "");
         Scribe_Values.Look(ref peopleListed, "peopleListed", 24);
         Scribe_Values.Look(ref factionsListed, "factionsListed", 20);
         Scribe_Values.Look(ref activeQuestsListed, "activeQuestsListed", 12);
@@ -146,6 +167,9 @@ public class Settings : ModSettings
         settlementsListed = Mathf.Clamp(settlementsListed, 3, 40);
         model = Model;
         if (!Efforts.Any(each => each.id == effort)) effort = "low";
+        if (!Efforts.Any(each => each.id == customEffort)) customEffort = "medium";
+        if (!Efforts.Any(each => each.id == correctionEffort)) correctionEffort = "";
+        if (!Efforts.Any(each => each.id == repairEffort)) repairEffort = "";
     }
 }
 
@@ -160,6 +184,9 @@ public class RimSlopMod : Mod
     private Vector2 scroll;
     private string limitText;
     private Task<List<string>> installed; // Being asked from the local server.
+    private Action<List<string>> showInstalled;
+    private string looking; // The setting whose models are being asked for.
+    internal string typing; // The one whose model is typed in.
     private static (Service service, string typed, string path, float until) found;
     internal Task<string> test; // Of the connection. Ends with what is wrong, or null.
     private (Service, string, string, string, string) tested; // What it was about.
@@ -184,11 +211,19 @@ public class RimSlopMod : Mod
     {
         base.WriteSettings();
         (test, plan) = (null, null); // Later it may no longer be true.
+        typing = null;
         GameMaster.Current?.TryAgain();
     }
 
     public override void DoSettingsWindowContents(Rect inRect)
     {
+        if (installed is { IsCompleted: true })
+        {
+            var names = installed.Result.Where(name => Settings.ModelName.IsMatch(name)).ToList();
+            installed = null;
+            if (names.Count == 0) Messages.Message("No models were found at this address. Start Ollama or LM Studio and download a model there first. If it needs an API key, enter that under Advanced.", MessageTypeDefOf.RejectInput, historical: false);
+            showInstalled(names);
+        }
         inRect.yMin += TabDrawer.TabHeight;
         Widgets.DrawMenuSection(inRect);
         TabDrawer.DrawTabs(inRect, tabs);
@@ -226,7 +261,7 @@ public class RimSlopMod : Mod
         Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
             {
                 if (each == settings.Service) return;
-                (settings.service, settings.model, settings.customModel, settings.program) = (each.Id, each.DefaultModel, "", "");
+                (settings.service, settings.model, settings.correctionModel, settings.customModel, settings.repairModel, settings.program) = (each.Id, each.DefaultModel, "", "", "", "");
                 installed = null;
             },
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
@@ -239,14 +274,7 @@ public class RimSlopMod : Mod
         {
             settings.address = Field(list, "Address", settings.address).Trim();
             Hint(list, "Ollama: http://localhost:11434/v1    LM Studio: http://localhost:1234/v1\nSet the context length there to 32,000 tokens or more, or the AI misses part of the report.");
-            if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.model == "" ? "Choose" : settings.model, 0.6f, TextAnchor.MiddleLeft, null, "Bigger models tell better stories, small ones make more mistakes.")) installed ??= WebAi.Models(settings.Address, settings.Key);
-            if (installed is { IsCompleted: true })
-            {
-                var names = installed.Result.Where(name => Settings.ModelName.IsMatch(name)).ToList();
-                installed = null;
-                if (names.Count > 0) Find.WindowStack.Add(new FloatMenu(names.Select(name => new FloatMenuOption(name, () => settings.model = name)).ToList()));
-                else Messages.Message("No models were found at this address. Start Ollama or LM Studio and download a model there first. If it needs an API key, enter that under Advanced.", MessageTypeDefOf.RejectInput, historical: false);
-            }
+            if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.model == "" ? "Choose" : settings.model, 0.6f, TextAnchor.MiddleLeft, null, "Bigger models tell better stories, small ones make more mistakes.")) ModelMenu(settings, "Model", name => settings.model = name);
         }
         else
         {
@@ -280,7 +308,8 @@ public class RimSlopMod : Mod
             return;
         }
         if (plan.Result == null) { Hint(list, $"{service.Name} did not say how much of your {service.Uses} is used."); return; }
-        foreach (var limit in plan.Result.Where(each => each.Model == null || settings.Model.Contains(each.Model, StringComparison.OrdinalIgnoreCase)))
+        string[] used = [settings.Model, settings.Correcting.model, .. settings.customEvents ? (string[])[settings.Writing.model, settings.Repairing.model] : []];
+        foreach (var limit in plan.Result.Where(each => each.Model == null || used.Any(model => model.Contains(each.Model, StringComparison.OrdinalIgnoreCase))))
             Bar(Row(list, limit.Name, $"Everything you do with your {service.Uses} counts, not only this mod."), limit.Percent / 100f,
                 $"{limit.Percent}% used" + (limit.Resets is { } resets ? $", resets {resets.ToLocalTime():d MMM, HH:mm}" : ""));
     }
@@ -358,23 +387,34 @@ public class RimSlopMod : Mod
     }
 
     // Only for players who want to tune it.
-    private static void AdvancedPage(Listing_Standard list, Settings settings)
+    private void AdvancedPage(Listing_Standard list, Settings settings)
     {
         var service = settings.Service;
-        Choose(list, "Reasoning level", Settings.Efforts.First(each => each.id == settings.effort).label, Settings.Efforts, each => each.label,
-            each => (settings.effort, settings.timeoutSeconds) = (each.id, each.seconds),
-            "How long the AI thinks before it answers. Higher can give better thought-out stories, but every plan takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
-        Hint(list, $"An answer may take up to {settings.Timeout.TotalSeconds:0} seconds.");
-        settings.model = Field(list, "Exact model name", settings.model, "For a model that is not in the list on the AI page.").Trim();
-        if (!service.Local && !Settings.ModelName.IsMatch(settings.model)) Warn(list, $"That can't be a model name, so {ModelLabel(service.DefaultModel)} is used.");
+        string off = settings.customEvents ? "" : " (switched off)";
+        list.Label("Which model does what");
+        Hint(list, $"Next to each model is its reasoning level: how long it thinks before it answers. A plan may take up to {settings.Timeout.TotalSeconds:0} seconds.",
+            "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
+        Job(list, settings, "Plan the story", settings.model, settings.Planning.model, value => settings.model = value,
+            settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Efforts.First(each => each.id == value).seconds), null,
+            "Decides what happens in your colony. This is the model from the AI page.");
+        Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
+            settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
+            "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
+        Job(list, settings, "Write custom events" + off, settings.customModel, settings.Writing.model, value => settings.customModel = value,
+            settings.customEffort, value => settings.customEffort = value, null,
+            "Writing code is harder than planning, so a stronger model gets there with fewer tries. You switch custom events on under Story.");
+        Job(list, settings, "Fix custom events" + off, settings.repairModel, settings.Repairing.model, value => settings.repairModel = value,
+            settings.repairEffort, value => settings.repairEffort = value, "Same as writing",
+            "A custom event that has mistakes or fails its test goes back up to six times. This model then corrects the code.");
+        list.GapLine();
+
         if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
         if (service.Program != null && settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, missing);
         if (service.Local) ApiKey(list, settings);
         list.CheckboxLabeled("Ask me before each request", ref settings.askFirst, "Nothing is sent to the AI until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. If you don't click, your backup storyteller takes over once the last plan has run out.");
         list.GapLine();
 
-        list.Label("The most the AI is told about your colony");
-        Hint(list, "More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : "."));
+        list.Label("The most the AI is told about your colony", -1, new TipSignal("More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : ".")));
         settings.peopleListed = Slide(list, "People", settings.peopleListed, 5, 100, tooltip: "Colonists come first, then prisoners. The AI can still look up someone who is left out.");
         settings.factionsListed = Slide(list, "Factions", settings.factionsListed, 5, 60);
         settings.settlementsListed = Slide(list, "Settlements nearby", settings.settlementsListed, 3, 40, tooltip: "The nearest ones of other factions come first.");
@@ -382,6 +422,39 @@ public class RimSlopMod : Mod
         settings.recentDays = Slide(list, "Days of recent events", settings.recentDays, 3, 20, tooltip: "The AI keeps only a short summary of what is older.");
         settings.eventsListed = Slide(list, "Events to choose from", settings.eventsListed, 50, 400, 10, "Mostly matters with many event mods. When not all fit, every plan gets a different mix.");
         settings.questsListed = Slide(list, "New quests to choose from", settings.questsListed, 10, 200, 10);
+    }
+
+    // One thing the AI does, with its model and reasoning level. Same: what an empty choice means, or null if there is none.
+    private void Job(Listing_Standard list, Settings settings, string label, string model, string used, Action<string> setModel, string effort, Action<string> setEffort, string same, string tooltip)
+    {
+        var row = Row(list, label, tooltip);
+        if (typing == label)
+        {
+            setModel(Widgets.TextField(row.LeftPart(0.8f), model).Trim());
+            if (!Widgets.ButtonText(row.RightPart(0.18f), "OK")) return;
+            if (model == "" || Settings.ModelName.IsMatch(model)) typing = null;
+            else Messages.Message("That can't be a model name.", MessageTypeDefOf.RejectInput, historical: false);
+            return;
+        }
+        var (left, right) = (row.LeftPart(0.6f), row.RightPart(0.38f));
+        string shown = installed != null && looking == label ? "Looking..." : model == "" && same != null ? same : used == "" ? "Choose" : ModelLabel(used);
+        if (Widgets.ButtonText(left, shown.Truncate(left.width - 20)))
+            ModelMenu(settings, label, setModel, [.. same == null ? (FloatMenuOption[])[] : [new(same, () => setModel(""))], new("Type a name...", () => typing = label)]);
+        if (Widgets.ButtonText(right, effort == "" ? "Same" : EffortLabel(effort)))
+            Find.WindowStack.Add(new FloatMenu([.. same == null ? (FloatMenuOption[])[] : [new(same, () => setEffort(""))], .. Settings.Efforts.Select(each => new FloatMenuOption(each.label, () => setEffort(each.id)))]));
+    }
+
+    // The models of the service. A local server is asked first, and the menu opens when it answers.
+    private void ModelMenu(Settings settings, string label, Action<string> pick, params FloatMenuOption[] more)
+    {
+        if (!settings.Service.Local) Show(settings.Service.Models.Select(each => each.id));
+        else if (installed == null) (installed, looking, showInstalled) = (WebAi.Models(settings.Address, settings.Key), label, Show);
+
+        void Show(IEnumerable<string> names)
+        {
+            List<FloatMenuOption> options = [.. names.Select(name => new FloatMenuOption(ModelLabel(name), () => pick(name))), .. more];
+            if (options.Count > 0) Find.WindowStack.Add(new FloatMenu(options));
+        }
     }
 
     // Pasted instead of typed, so the key is never on screen, for example in a stream.
@@ -432,6 +505,8 @@ public class RimSlopMod : Mod
     private static string PeriodLabel(Period period) => $"per real {period.ToString().ToLowerInvariant()}";
 
     private static string ModelLabel(string id) => Settings.Current.Service.Models.FirstOrDefault(each => each.id == id).label ?? id;
+
+    private static string EffortLabel(string id) => Settings.Efforts.First(each => each.id == id).label;
 
     private static int Slide(Listing_Standard list, string label, int now, int min, int max, int step = 1, string tooltip = null) =>
         Mathf.RoundToInt(list.SliderLabeled($"{label}: {now}", now, min, max, 0.6f, tooltip) / step) * step;

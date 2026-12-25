@@ -123,10 +123,14 @@ public partial class SelfTest(Game game) : GameComponent
 
     // ---- The test with the fake Claude ----
 
+    // The model and reasoning level of each request so far.
+    private static List<string> UsedModels() => Directory.GetFiles(Fake, "args-*.txt").Order().Select(File.ReadAllLines).Select(args => args[Array.IndexOf(args, "--model") + 1] + " " + args[Array.IndexOf(args, "--effort") + 1]).ToList();
+
     private static IEnumerable<int> Script()
     {
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
         (Set.model, Set.effort, Set.timeoutSeconds) = ("claude-opus-5-5", "high", 5);
+        (Set.correctionModel, Set.correctionEffort) = ("claude-haiku-5-5", "max");
         Set.callLimit = 1000;
         foreach (var def in DefDatabase<FactionDef>.AllDefs) def.allowedArrivalTemperatureRange = new FloatRange(-300, 300); // The random map can be too hot or cold for raiders and allies.
         var people = Map.mapPawns.FreeColonistsSpawned.ToList();
@@ -155,8 +159,9 @@ public partial class SelfTest(Game game) : GameComponent
 
         var reports = Directory.GetFiles(Fake, "prompt-*.txt").Order().Select(File.ReadAllText).ToList();
         Check(reports.Count == 3 && Master.AiInCharge, $"lookup, plan and correction took 3 calls: {reports.Count} {Master.Problem}");
-        string arguments = File.ReadAllText(Path.Combine(Fake, "args-01.txt")).ReplaceLineEndings(" ");
-        Check(arguments.Contains("--model claude-opus-5-5 ") && arguments.Contains("--effort high "), "the chosen model and reasoning level reach Claude Code");
+        Check(UsedModels().SequenceEqual(["claude-opus-5-5 high", "claude-opus-5-5 high", "claude-haiku-5-5 max"]), "planning and correcting each use their own model and reasoning level: " + string.Join(", ", UsedModels()));
+        (Set.correctionModel, Set.correctionEffort) = ("", "");
+        Check(Set.Correcting == Set.Planning, "without a choice, a correction is done like the planning");
         Check(reports[0].Contains("Ann (0)") && !reports[0].Contains("<b>"), "colonist names are cleaned in the report");
         Check(reports[0].Length < 30_000, $"the report is small: {reports[0].Length} characters");
         Check(reports[1].Contains("MedicineHerbal") && reports[1].Contains(two.LabelShort) && reports[1].Contains("unknown kind"), "lookups are answered from the game");
@@ -485,6 +490,13 @@ public partial class SelfTest(Game game) : GameComponent
             ScreenshotTaker.TakeNonSteamShot("settings-" + page.ToString().ToLowerInvariant());
             Check(RimSlopMod.Instance.height is > 100 and <= 528, $"the {page} settings fit without scrolling: {RimSlopMod.Instance.height:0}"); // The room a page has in the game's settings window.
             foreach (int _ in Frames(20)) yield return 0;
+            if (page != RimSlopMod.Page.Advanced) continue;
+            (Set.customEvents, Set.correctionModel, Set.repairModel, Set.repairEffort, RimSlopMod.Instance.typing) = (true, "claude-haiku-5-5", "--no", "xhigh", "Fix custom events");
+            foreach (int _ in Frames(40)) yield return 0;
+            ScreenshotTaker.TakeNonSteamShot("settings-typing");
+            Check(RimSlopMod.Instance.height <= 528 && Set.Repairing.model == Set.Writing.model, $"while a model name is typed they still fit, and what can't be one is not used: {RimSlopMod.Instance.height:0}");
+            foreach (int _ in Frames(20)) yield return 0;
+            (Set.customEvents, Set.correctionModel, Set.repairModel, Set.repairEffort, RimSlopMod.Instance.typing) = (false, "", "", "", null);
         }
         RimSlopMod.Instance.page = RimSlopMod.Page.AI;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
@@ -685,10 +697,13 @@ public partial class SelfTest(Game game) : GameComponent
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
         (Set.Key, Set.program) = (Secret, @"D:\npm\node.exe");
+        (Set.correctionModel, Set.correctionEffort, Set.customEffort, Set.repairModel, Set.repairEffort) = ("gpt-6-luna", "medium", "xhigh", "gpt-6.3-astra", "high");
         Set.Write();
         // What the game does when it starts.
         var loaded = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
         Check(loaded.Service.Id == "openai" && loaded.Model == "gpt-6.2-sol" && loaded.Key == Secret && loaded.Missing == null && loaded.program == Set.program && loaded.CallsUsed == Set.CallsUsed && Set.CallsUsed > 0, "service, model, key, a typed path and the requests used are still there after a restart");
+        Check(loaded.Correcting == Set.Correcting && loaded.Writing == ("gpt-6.2-sol", "xhigh", TimeSpan.FromSeconds(840)) && loaded.Repairing == ("gpt-6.3-astra", "high", TimeSpan.FromSeconds(480)), $"so are the models for each job: {loaded.Correcting}, {loaded.Writing}, {loaded.Repairing}");
+        (Set.correctionModel, Set.correctionEffort, Set.customEffort, Set.repairModel, Set.repairEffort) = ("", "", "medium", "", "");
 
         Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
@@ -1631,7 +1646,7 @@ public partial class SelfTest(Game game) : GameComponent
     private static IEnumerable<int> CustomEvents()
     {
         Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
-        (Set.callLimit, Set.timeoutSeconds, Set.customModel) = (1000, 5, "claude-haiku-5-5");
+        (Set.callLimit, Set.timeoutSeconds, Set.customModel, Set.repairModel, Set.repairEffort) = (1000, 5, "claude-haiku-5-5", "claude-sonnet-5-6", "high");
         Set.Key = "sk-not-for-the-copy";
         void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
 
@@ -1717,6 +1732,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(prompts[1].Contains("CUSTOM EVENTS") || prompts.Count > 1, "the report has its part");
         Check(prompts.Count > 3 && prompts[3].Contains("static Pawn GeneratePawn(") && prompts[3].Contains("Steel (steel)") && prompts[3].Contains("not an allowed type"), "lookups show what the game offers, and nothing else");
         Check(prompts.Count > 4 && prompts[4].Contains("System.IO.File.Delete is not allowed"), "forbidden code is sent back");
+        Check(UsedModels().Skip(3).Take(3).SequenceEqual(["claude-haiku-5-5 medium", "claude-haiku-5-5 medium", "claude-sonnet-5-6 high"]), "writing and fixing each use their own model and reasoning level: " + string.Join(", ", UsedModels()));
         Check(prompts.Count > 5 && prompts[5].Contains("no ThingDef called") && prompts[5].Contains("Did you mean: Steel"), "a name the game doesn't have is sent back");
         Check(prompts.Count > 6 && prompts[6].Contains("PROBLEMS IN THE REHEARSAL") && prompts[6].Contains("NullReferenceException"), "a mistake that only shows after hours is found in the rehearsal: " + (prompts.Count > 6 ? prompts[6].Split("PROBLEMS IN THE REHEARSAL").Last().Split('\n').ElementAtOrDefault(1) : ""));
         var item = Master.Plans.FirstOrDefault(Steps.IsCustom);

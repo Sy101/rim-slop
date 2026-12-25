@@ -130,10 +130,11 @@ Decided: each personality is a storyteller of its own on the game's screen. The 
 ### Settings
 Three pages: **AI** (which one, how often), **Story** (what the AI decides) and **Advanced** (fine-tuning). Each fits without scrolling, and the test checks that. New settings go on the page that fits, with a grey line below only if the player needs it to choose. Everything else is a tooltip.
 
-- **AI service and model:** a list of models for each service, plus a free text field for others. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
-- **Plan limits:** bars below the model, asked once each time the settings open. The programs say it themselves, without a request (`Programs.PlanLimits`): Claude Code through the control request `get_usage` (experimental, tried with 2.1.358), Codex through `codex app-server` (tried with 0.180.0), with the provider and addresses fixed because it reads the player's settings file. A limit for one model only shows while that model is chosen. Antigravity has `agy usage --json`, but its fields are not documented and we could not try it.
+- **AI service and model:** a list of models for each service. Under Advanced any other name can be typed. All ten of Claude Code were tried on 24 December 2026 (Claude Code 2.1.358).
+- **Plan limits:** bars below the model, asked once each time the settings open. The programs say it themselves, without a request (`Programs.PlanLimits`): Claude Code through the control request `get_usage` (experimental, tried with 2.1.358), Codex through `codex app-server` (tried with 0.180.0), with the provider and addresses fixed because it reads the player's settings file. A limit for one model only shows while that model is used for something. Antigravity has `agy usage --json`, but its fields are not documented and we could not try it.
 - **Request limit:** a number per real hour, day or week, counted back from now.
-- **Reasoning level (advanced):** `--effort`. Each level has its own time limit. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
+- **Which model does what (advanced):** every request belongs to one of four jobs: planning (with its lookups), correcting a plan, writing a custom event, fixing one. Each has a model and a reasoning level (`Settings.Planning`, `Correcting`, `Writing`, `Repairing`). Left alone, correcting follows planning and fixing follows writing. All use the same service. Changing the service clears the models.
+- **Reasoning level (advanced):** `--effort`. Each level has its own time limit, and code gets at least 400 seconds. One plan took 8 s (Sonnet, low), 22 s (Sonnet, high), 64 s (Sonnet, max) and 203 s (Opus, max). At full game speed that can be more than a day, so events are timed from when the answer arrives.
 - **Report size (advanced):** the most people, factions, settlements nearby, active quests, days of recent events, events and new quests the report lists. The size limit of each part grows with its setting. With everything at the maximum the report stays under about 100,000 characters.
 
 ### Who controls what
@@ -176,7 +177,7 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 - Approved code is stored in the player's config folder and the save only holds its fingerprint. So a save from someone else can't bring code, and on another computer the event is dropped.
 - The event keeps nothing but texts in `Memory`, so its class never gets into a save.
 - When it happens, the game is saved first ("Before a custom event"), a loop that never ends is stopped, and an error ends the event.
-- They use the service the player chose. The model for them can be set on its own.
+- They use the service the player chose. The models for writing and for fixing them can be set on their own.
 - They may only use half of the request limit, the rest is for planning. After each one, made or given up, the next idea waits a week.
 - Nobody plays in the hidden copy, so what depends on the player (rescuing, capturing) is not rehearsed, only the answers to letters are.
 - In the hidden copy no storyteller sends anything, and the man in black stays away too. What comes by itself would count as the event's own: his gear made a good event "too generous".
