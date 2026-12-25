@@ -10,7 +10,7 @@
     <li>
       <packageId>Sy101.Unwritten</packageId>
       <displayName>Unwritten: AI Storyteller</displayName>
-      <downloadUrl>https://github.com/Sy101/rim-slop</downloadUrl>
+      <downloadUrl>https://github.com/Sy101/unwritten</downloadUrl>
     </li>
   </modDependencies>
   <loadAfter>
@@ -22,7 +22,7 @@
 - It starts a second, hidden copy of RimWorld. That copy plays the event through with a copy of your colony. It has no window, needs extra memory, and closes when the test is over.
 - It then runs that code in your own game.
 
-The code may only use an approved part of the game: no files, no internet and no other programs. It is checked for that each time before it runs. No check is perfect, so only use this add-on if you are comfortable with it. The full source code is at https://github.com/Sy101/rim-slop
+The code may only use an approved part of the game: no files, no internet and no other programs. It is checked for that each time before it runs. No check is perfect, so only use this add-on if you are comfortable with it. The full source code is at https://github.com/Sy101/unwritten
 
 What you get: Unwritten's AI storyteller normally picks from the game's events and mixes its own from tested building blocks. With this add-on it may also invent a completely new event, as a last resort, when nothing else can do what the story needs.
 

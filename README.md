@@ -168,7 +168,7 @@ The AI service gets a report on your colony: people with their past, health, moo
 | "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
-| Anything else | Click **Copy problem report** in the **Story** tab and paste it into [a new issue](https://github.com/Sy101/rim-slop/issues). It has the last request to the AI and its answer. API keys and your user name are left out, but your colony and spoilers are in it, so read it before you post it. If the game itself shows errors, add your `Player.log` too (that one can contain your user name), from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
+| Anything else | Click **Copy problem report** in the **Story** tab and paste it into [a new issue](https://github.com/Sy101/unwritten/issues). It has the last request to the AI and its answer. API keys and your user name are left out, but your colony and spoilers are in it, so read it before you post it. If the game itself shows errors, add your `Player.log` too (that one can contain your user name), from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
 
 ### Uninstalling
 
