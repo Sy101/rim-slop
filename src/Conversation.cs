@@ -98,7 +98,7 @@ public sealed class Conversation
         else try
         {
             var reply = waiting.Result; // Ask never throws, and it is finished, so this does not wait.
-            if (reply.Unsent) Settings.Current.ReturnCall();
+            Settings.Current.Answered(service, reply);
             if (reply.Answer == null) (Problem, Unsent) = (reply.Error, reply.Unsent);
             else Handle(reply.Answer);
         }

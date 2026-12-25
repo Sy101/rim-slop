@@ -216,6 +216,13 @@ Claude Code is used only as "text in, JSON out", with its own tools switched off
 
 Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none.
 
+### What it costs with an API key
+- **Tokens, not guesses:** every answer says how many tokens it used, also a useless one. Claude Code (`modelUsage`, with `costBasis`) and OpenRouter (`usage.cost`) report the amount too. For the others the price list is in `Costs.cs`, with its sources and date. Look the prices up again now and then, and when a model is added. Without a price only the tokens are shown.
+- **"So far"** means every request to that service, in all colonies, since the first one counted. It is kept in the mod's settings: in a save, loading an older one would make spent money disappear.
+- **Too low by:** requests that end without an answer (a time limit, a cancelled plan), because nobody says what they used. **Too high by:** discounts and free quotas.
+- Google counts the thinking only in `total_tokens`. That is known from its other API, not from a real answer.
+- Not yet tried with a real key. The answers in the tests are from the documentation, and one amount is from a real Claude Code session.
+
 ### Memory
 Each part has a size limit, so the briefing doesn't grow with the colony's age. What is left out is counted:
 
@@ -274,5 +281,5 @@ Tests:
 - **RimWorld [licence](https://rimworldgame.com/eula/):** the mod must be free, contain no substantial part of the game's code or art, and show Ludeon's disclaimer.
 
 ## Open decisions
-- Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 20 requests per hour)? Needs real play.
+- Are the defaults right (one plan per in-game day, Sonnet, low reasoning, 40 requests per hour)? Needs real play.
 - Do the personalities hold up over weeks? They were tried on single reports only.
