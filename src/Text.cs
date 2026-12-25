@@ -50,9 +50,9 @@ public static class Text
     // Whether this word is in there, not just as part of a longer one. A #number ends with its last digit, whatever comes next.
     public static bool Mentions(string text, string word) => word != "" && Regex.IsMatch(text, word[0] == '#' ? Regex.Escape(word) + @"(?!\d)" : $"(?<!{Letter}){Regex.Escape(word)}(?!{Letter})");
 
-    // Whether the last word is this name. Many languages change its ending ("Roses", "Розы" for "Роза").
+    // Whether the last word is this name. Many languages change its ending ("Roses", "Розы" for "Роза"), but then with the same capitals, so that "a meal for" is not about Ford.
     public static bool EndsWithName(string text, string name) => name != ""
-        && Regex.IsMatch(text, $@"(?<!{Letter})(?:{Regex.Escape(name)}{(name.Length > 3 ? $"|{Regex.Escape(name[..^1])}{Letter}{{0,4}}" : "")})\z", RegexOptions.IgnoreCase);
+        && Regex.IsMatch(text, $@"(?<!{Letter})(?:(?i:{Regex.Escape(name)}){(name.Length > 3 ? $"|{Regex.Escape(name[..^1])}{Letter}{{0,4}}" : "")})\z");
 
     // Only letters and digits, in lower case.
     public static string Plain(string text) => Plain(text, new char[text?.Length ?? 0]).ToString();
