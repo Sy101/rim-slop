@@ -184,7 +184,7 @@ public sealed class RehearsalRun : IDisposable
 [HarmonyPatch(typeof(GenScene), nameof(GenScene.GoToMainMenu))]
 public static class LeavingTheGame
 {
-    public static void Prefix() => GameMaster.Current?.Workshop?.Stop(); // Null after a load that broke halfway.
+    public static void Prefix() => Workshop.Current?.Stop();
 }
 
 // The other side: this runs inside the hidden copy. Plays the event through and writes down everything that goes wrong.
@@ -212,7 +212,7 @@ public static class Rehearsal
     private static readonly Dictionary<int, Dictionary<string, string>> memories = []; // Still there after an event has ended.
 
     private static string InFolder(string name) => Path.Combine(GenFilePaths.SaveDataFolderPath, name);
-    private static Workshop Workshop => GameMaster.Current.Workshop;
+    private static Workshop Workshop => Workshop.Current;
 
     // Called once, when the mod loads. Never outlives the player's game, not even if this copy hangs.
     public static void Watchdog()

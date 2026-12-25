@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using RimWorld;
 using Verse;
@@ -31,7 +32,7 @@ public class Draft : IExposable
 }
 
 // Where custom events are made and run. An idea is written as code, checked and rehearsed days before it is needed, and only then put on the calendar.
-public class Workshop : IExposable
+public class Workshop : AddOn
 {
     public const float MinDays = 3, MaxDays = 15;
     private const int MaxUpcoming = 2, DaysBetweenIdeas = 7;
@@ -43,17 +44,60 @@ public class Workshop : IExposable
     private EventWriter writer;
     private Action afterTick;
     private int nextIdeaTick;
+    private bool offered; // In the planning talk that is going on.
+
+    public static Workshop Current => GameMaster.Current?.AddOn as Workshop;
 
     public IReadOnlyList<Draft> Drafts => drafts;
     public IReadOnlyList<RunningEvent> Running => running;
+    public override bool Alone => Rehearsal.On; // In the hidden copy that rehearses a custom event, nothing else is told.
     public string Status => writer?.Status ?? "waiting";
-    public bool AwaitsClick => writer is { AwaitsClick: true, Outdated: false };
-    public void Click() => writer?.Click();
+    public override bool AwaitsClick => writer is { AwaitsClick: true, Outdated: false };
+    public override void Click() => writer?.Click();
 
     private static GameMaster Master => GameMaster.Current;
+    private static bool On => CustomEventsSettings.Current.customEvents;
     private static int Now => Find.TickManager.TicksGame;
 
-    public bool WantsIdea => Settings.Current.customEvents && drafts.Count == 0 && Now >= nextIdeaTick && Master.Plans.Count(Steps.IsCustom) < MaxUpcoming;
+    public bool WantsIdea => On && drafts.Count == 0 && Now >= nextIdeaTick && Master.Plans.Count(IsCustom) < MaxUpcoming;
+
+    public static bool IsCustom(Planned item) => Json.Array(item.steps) is [JsonObject step, ..] && Json.Str(step, "do") == "custom";
+
+    // ---- What the AI that plans and the player hear of it ----
+
+    public override void Offer(ref string rules, ref string schema)
+    {
+        offered = WantsIdea;
+        if (offered) (rules, schema) = (rules + EventProtocol.CustomRules, EventProtocol.SchemaWithCustom);
+    }
+
+    // The last resort: without a reason why events and steps can't do it, there is none.
+    public override Action Read(JsonObject answer, int mapId)
+    {
+        if (!offered || answer["custom"] is not JsonObject idea) return null;
+        string what = Text.Clean(Json.Str(idea, "idea"), 1000, lines: true), missing = Text.Clean(Json.Str(idea, "missing"), 400), title = Text.Clean(Json.Str(idea, "title"), 60), why = Text.Clean(Json.Str(idea, "why"), 200);
+        if (what == "" || missing == "") return null;
+        Log.Message("[Rim Slop] A custom event is needed: " + missing);
+        float days = Math.Clamp(Json.Num(idea, "in_days") ?? 5, MinDays, MaxDays);
+        return () =>
+        {
+            if (WantsIdea) Add(new Draft { id = Master.NextId(), title = title == "" ? "Something new" : title, idea = what, why = why, due = Now + (int)(days * GenDate.TicksPerDay), mapId = mapId });
+        };
+    }
+
+    public override void Report(StringBuilder text)
+    {
+        if (On) Briefing.Part(text, "CUSTOM EVENTS", drafts.Select(draft => $"{draft.id}: {Math.Max(0, Conversation.Hours(draft.due - Now))}h, {draft.title} (being prepared)")
+            .Concat(running.Select(run => $"{run.title} (going on now)")), 600);
+    }
+
+    public override IEnumerable<string> OpenLetters => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>()
+        .Select(letter => $"{Text.Clean(letter.title, 80)}{Briefing.TimeLeft(letter)}, from a custom event: {string.Join(" / ", letter.options.Select(option => Text.Clean(option, 80)))}");
+
+    public override string Progress => drafts.Count > 0 ? $" A custom event is {Status}." : "";
+    public override IEnumerable<(string when, string text)> Upcoming => drafts.Select(draft => ("custom event", $"{Text.ForPlayer(draft.title)} ({Status}): {Text.ForPlayer(draft.idea)}"));
+
+    // ---- Ideas ----
 
     public void Add(Draft draft)
     {
@@ -61,12 +105,13 @@ public class Workshop : IExposable
         Master.Decide("Started to prepare a custom event for later.");
     }
 
-    public void Cancel(HashSet<int> ids)
+    public override void Cancel(HashSet<int> ids)
     {
+        foreach (var draft in drafts.Where(draft => ids.Contains(draft.id))) Master.Record($"You cancelled \"{draft.title}\"");
         Drop(draft => ids.Contains(draft.id));
     }
 
-    public void Forget(Pawn gone)
+    public override void Forget(Pawn gone)
     {
         Drop(draft => Steps.Names(draft.title + "\n" + draft.idea, gone));
     }
@@ -81,7 +126,7 @@ public class Workshop : IExposable
     // Whether it worked or not: each one costs many requests, so the next idea is a while off.
     private void PauseIdeas() => nextIdeaTick = Now + DaysBetweenIdeas * GenDate.TicksPerDay;
 
-    public void Stop()
+    public override void Stop()
     {
         writer?.Cancel();
         writer = null;
@@ -90,12 +135,13 @@ public class Workshop : IExposable
     // ---- Making ----
 
     // Every frame, also while the game is paused.
-    public void Update()
+    public override void Update()
     {
+        if (Rehearsal.On) { Rehearsal.Update(); return; }
         var now = afterTick;
         afterTick = null;
         now?.Invoke();
-        if (!Settings.Current.customEvents || !Settings.Current.aiOn) { Stop(); return; }
+        if (!On || !Settings.Current.aiOn) { Stop(); return; }
         if (drafts.Count == 0) return;
         var draft = drafts[0];
         if (Now > draft.due + MaxLateTicks) { Stop(); GiveUp(draft, "there was not enough time"); return; }
@@ -158,7 +204,7 @@ public class Workshop : IExposable
     public Outcome Begin(JsonObject step, Scene scene)
     {
         string code = Json.Str(step, "name");
-        if (!Settings.Current.customEvents) return scene.Fail("custom events are switched off");
+        if (!On) return scene.Fail("custom events are switched off");
         if (Json.Bool(step, "threat") && scene.NoBigThreatNow(scene.Map)) return Outcome.Later;
         if (GameDataSaveLoader.SavingIsTemporarilyDisabled) return Outcome.Later;
         var built = EventBuilder.Approved(code);
@@ -189,10 +235,10 @@ public class Workshop : IExposable
         return run;
     }
 
-    public void Tick()
+    public override void Tick()
     {
         if (Now % 60 != 29) return;
-        if (!Settings.Current.customEvents)
+        if (!On)
         {
             // The player's way to stop an event they don't want.
             foreach (var run in running) Master.Note($"\"{run.title}\" ended early: custom events were switched off.");
@@ -247,9 +293,10 @@ public class Workshop : IExposable
     }
 
     // Compiles what will be needed, so that nothing has to wait later.
-    public void WarmUp()
+    public override void Loaded()
     {
-        foreach (string code in running.Select(run => run.code).Concat(Master.Plans.Where(Steps.IsCustom).Select(item => Json.Str((JsonObject)Json.Array(item.steps)[0], "name")))) EventBuilder.Approved(code);
+        if (!Master.Active) return;
+        foreach (string code in running.Select(run => run.code).Concat(Master.Plans.Where(IsCustom).Select(item => Json.Str((JsonObject)Json.Array(item.steps)[0], "name")))) EventBuilder.Approved(code);
     }
 
     public void Clear()
@@ -258,7 +305,15 @@ public class Workshop : IExposable
         running.Clear();
     }
 
-    public void ExposeData()
+    // In a node of its own, which is where Rim Slop itself kept this when custom events were still a part of it.
+    public override void ExposeData()
+    {
+        if (!Scribe.EnterNode("workshop")) return;
+        try { ExposeOwn(); }
+        finally { Scribe.ExitNode(); }
+    }
+
+    private void ExposeOwn()
     {
         Scribe_Collections.Look(ref drafts, "drafts", LookMode.Deep);
         Scribe_Collections.Look(ref running, "running", LookMode.Deep);

@@ -44,11 +44,9 @@ public static class Briefing
         Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).ToList(), line => $"{Day(line.tick)} {Hour(line.tick, map)}h: {line.text}", Math.Max(5000, 720 * settings.recentDays), newest: true);
         Part(text, "YOUR NOTES", [master.Notes], GameMaster.MaxNotes + 100); // More than notes can be long, because a line that does not fit is left out as a whole.
         Part(text, "ALREADY PLANNED (id: hours from now, title: the steps still to come)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}{(item.promised ? " (the player chose this, so it can't be cancelled)" : "")}: {Steps.Summary(Json.Array(item.steps))}"), 3600);
-        var open = Find.LetterStack.LettersListForReading.Where(letter => letter is ChoiceLetter_Story or ChoiceLetter_Custom).Cast<LetterWithTimeout>().ToList();
-        if (open.Count > 0) Part(text, "LETTERS THE PLAYER HAS NOT ANSWERED YET", open.Select(OpenLetter), 1500);
-        if (Settings.Current.customEvents)
-            Part(text, "CUSTOM EVENTS", master.Workshop.Drafts.Select(draft => $"{draft.id}: {Math.Max(0, Conversation.Hours(draft.due - Find.TickManager.TicksGame))}h, {draft.title} (being prepared)")
-                .Concat(master.Workshop.Running.Select(run => $"{run.title} (going on now)")), 600);
+        var open = Lines("OPEN LETTERS", () => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().Select(OpenLetter).Concat(master.AddOn.OpenLetters));
+        if (open.Count > 0) Part(text, "LETTERS THE PLAYER HAS NOT ANSWERED YET", open, 1500);
+        master.AddOn.Report(text);
         Part(text, "HELD (id: what is waiting for your decision)", master.Held.Select(roll => $"{roll.id}: {roll.what}"
             + (roll.kind == "mental_break" ? $". Can wait {Conversation.Hours(roll.since + GameMaster.MaxHoldTicks - Find.TickManager.TicksGame)} more hours" : "")), 2000);
 
@@ -73,19 +71,7 @@ public static class Briefing
         return text.ToString();
     }
 
-    // What the one who writes a custom event should know.
-    public static string ForWriter(Map map)
-    {
-        var settings = Settings.Current;
-        var text = new StringBuilder();
-        Colonies(text, map);
-        text.Append(Safely("THREATS", () => HowHard(map))).Append('\n');
-        People(text);
-        Part(text, "FACTIONS (goodwill from -100 to 100, and what they could come for now)", Factions(map), Math.Max(2000, 100 * settings.factionsListed), count: settings.factionsListed);
-        return text.ToString();
-    }
-
-    private static void People(StringBuilder text) =>
+    internal static void People(StringBuilder text) =>
         Part(text, Character.LineTitle, Late(Character.Lines), Math.Max(6000, 300 * Settings.Current.peopleListed), count: Settings.Current.peopleListed);
 
     // ---- One broken mod must not cost the whole report ----
@@ -126,13 +112,13 @@ public static class Briefing
     private static readonly (IncidentDef def, string what)[] Visits =
         [(IncidentDefOf.RaidEnemy, "raid"), (IncidentDefOf.VisitorGroup, "visit"), (IncidentDefOf.TraderCaravanArrival, "trade"), (IncidentDefOf.RaidFriendly, "help in a fight")];
 
-    private static IEnumerable<string> Factions(Map map) => Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
+    internal static IEnumerable<string> Factions(Map map) => Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.HasName)
         .Concat(Steps.Mechanoids is { } mechs && Steps.CanCome(IncidentDefOf.RaidEnemy, mechs, map) ? [mechs] : [])
         .Select(faction => $"{Text.Clean(faction.Name, 40)} ({Text.Clean(faction.def.label, 30)}): {(faction.def.permanentEnemy ? "always hostile" : $"{faction.PlayerRelationKind.ToString().ToLowerInvariant()}, {faction.PlayerGoodwill}")}"
             + (string.Join(", ", Visits.Where(visit => Steps.CanCome(visit.def, faction, map)).Select(visit => visit.what)) is { Length: > 0 } can ? "; can " + can : ""));
 
     // Returns how many lines are in the report.
-    private static int Part(StringBuilder text, string title, IEnumerable<string> lines, int max, bool newest = false, int count = int.MaxValue) =>
+    internal static int Part(StringBuilder text, string title, IEnumerable<string> lines, int max, bool newest = false, int count = int.MaxValue) =>
         Part(text, title, Lines(title.Split(" (")[0], () => lines), line => line, max, newest, count);
 
     // Writes only the lines that fit. The log of an old colony has thousands, and writing them all would hold up the game.
@@ -153,7 +139,7 @@ public static class Briefing
         return kept.Count;
     }
 
-    private static void Colonies(StringBuilder text, Map map)
+    internal static void Colonies(StringBuilder text, Map map)
     {
         text.Append("\n--- COLONY NOW ---\n");
         foreach (string line in Lines("COLONY NOW", () => ((Func<string>[])
@@ -218,16 +204,14 @@ public static class Briefing
         return text.TrimEnd();
     }
 
-    private static string OpenLetter(LetterWithTimeout letter)
-    {
-        string left = letter.TimeoutActive ? $" ({Conversation.Hours(letter.disappearAtTick - Find.TickManager.TicksGame)}h left)" : "";
-        return letter is ChoiceLetter_Story story ? $"{story.title}{left}: {Steps.Summary([new JsonObject { ["do"] = "letter", ["choices"] = Json.Array(story.choices) }])}"
-            : $"{Text.Clean(((ChoiceLetter_Custom)letter).title, 80)}{left}, from a custom event: {string.Join(" / ", ((ChoiceLetter_Custom)letter).options.Select(option => Text.Clean(option, 80)))}";
-    }
+    private static string OpenLetter(ChoiceLetter_Story letter) =>
+        $"{letter.title}{TimeLeft(letter)}: {Steps.Summary([new JsonObject { ["do"] = "letter", ["choices"] = Json.Array(letter.choices) }])}";
+
+    internal static string TimeLeft(LetterWithTimeout letter) => letter.TimeoutActive ? $" ({Conversation.Hours(letter.disappearAtTick - Find.TickManager.TicksGame)}h left)" : "";
 
     private static string Difficulty => Text.Clean(Find.Storyteller.difficultyDef.label, 30);
 
-    private static string HowHard(Map map) => $"Difficulty: {Difficulty}. It sets threats to {Find.Storyteller.difficulty.threatScale:P0} of the game's standard strength, and big threats are {(Find.Storyteller.difficulty.allowBigThreats ? "allowed" : "switched off")}. "
+    internal static string HowHard(Map map) => $"Difficulty: {Difficulty}. It sets threats to {Find.Storyteller.difficulty.threatScale:P0} of the game's standard strength, and big threats are {(Find.Storyteller.difficulty.allowBigThreats ? "allowed" : "switched off")}. "
         + $"Normal strength now: {StorytellerUtility.DefaultThreatPointsNow(map):0} points, difficulty included.";
 
     // What is normal here, and what happened so far.
