@@ -123,6 +123,9 @@ static async Task<int> Checks()
         "a repeated pair of letters counts once, but its length counts in full");
     Check(Text.IsPlain("Herbal-Medicine", "herbalmedicine") && Text.IsPlain(null, "") && !Text.IsPlain("herbal", "herbalmedicine") && !Text.IsPlain("herbal medicines", "herbalmedicine"), "names are compared by their letters and digits only");
     Check(Text.Mentions("For Rose.", "Rose") && Text.Mentions("x #12, y", "#12") && !Text.Mentions("the sun rose, Rosemary, #123", "Rose") && !Text.Mentions("#123", "#12") && !Text.Mentions("a", ""), "names are found as whole words");
+    Check(Text.Mentions("昨晚Rose死了", "Rose") && Text.Mentions("小明死了", "小明") && Text.Mentions("로즈가 죽었다", "로즈") && Text.Mentions("Rose#12死了", "#12") && Text.Mentions("Rose #12s Bett", "#12") && !Text.Mentions("#123死了", "#12"), "also next to letters of a language without spaces");
+    Check(Text.ForPlayer("Rose #12は眠る。#7さん, Rose #12s Bett") == "Roseは眠る。さん, Roses Bett", "and so are the numbers of people");
+    Check(Text.EndsWithName("昨晚Rose", "Rose") && Text.EndsWithName("昨晚小明", "小明") && Text.EndsWithName("кровать Розы", "Роза") && Text.EndsWithName("Das Bett Roses", "Rose") && !Text.EndsWithName("a primrose", "Rose") && !Text.EndsWithName("Rose und", "Rose") && Text.EndsWithName("ask rose", "Rose") && !Text.EndsWithName("A meal for", "Ford") && !Text.EndsWithName("Sie spricht mit", "Mita") && !Text.EndsWithName("Dann", "Dan") && !Text.EndsWithName("x", ""), "a name before a number is known with another ending too");
     var odd = JsonNode.Parse("""{"a":"x","b":3,"c":[1,{"d":true}]}""").AsObject();
     Check(Json.Str(odd, "b") == "" && Json.Num(odd, "a") == null && Json.Num(odd, "b") == 3 && Json.List(odd, "c").Count() == 1 && !Json.List(odd, "a").Any(), "wrong JSON types never throw");
     // The game's own way to write and read a text in a save, on Windows.
@@ -149,11 +152,16 @@ static async Task<int> Checks()
         "five storytellers have a personality, and it is in the rules");
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + EventProtocol.SchemaWithCustom).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
-    string me = Environment.ProcessPath, folder = Path.Combine(Path.GetTempPath(), "rimslop-test", "offline");
+    string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     Directory.CreateDirectory(folder);
     Environment.SetEnvironmentVariable("RIMSLOP_FAKE", folder);
     int count = 0;
+    int Running() => Process.GetProcessesByName("FakeClaude").Count(each => // Those of other tests don't count.
+    {
+        try { return each.MainModule.FileName == me; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } // Just ended.
+    });
     void Next(string mode, string answer = "null") => File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), $$"""{"mode":"{{mode}}","answer":{{answer}}}""");
     Task<AiReply> Ask(double seconds = 20, CancellationToken cancel = default) => AskAs("claude", "claude-haiku-5-5", "max", seconds, cancel);
     Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, "Héllo \"wörld\" \ud83d\ude00\nline 2", TimeSpan.FromSeconds(seconds), cancel);
@@ -178,7 +186,7 @@ static async Task<int> Checks()
     using var stop = new CancellationTokenSource(500);
     Check((await Ask(20, stop.Token)).Error == "Cancelled.", "a talk can be cancelled");
     await Task.Delay(300);
-    Check(Process.GetProcessesByName("FakeClaude").Length <= 1, "no process is left running");
+    Check(Running() <= 1, "no process is left running");
     Check((await Programs.Ask(Service.All[0], Path.Combine(folder, "nothing.exe"), "haiku", "low", "", "", "", TimeSpan.FromSeconds(2), default)).Error.StartsWith("Could not run"), "a missing program is reported");
     Check(Programs.Find("claude", @"C:\Windows\System32\cmd.exe") != null && Programs.Find("claude", Path.Combine(folder, "x.cmd")) == null, "scripts are refused");
 
@@ -254,12 +262,14 @@ static async Task<int> Checks()
     clock.Restart();
     Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
     Environment.SetEnvironmentVariable("RIMSLOP_LOGIN", null);
-    Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Process.GetProcessesByName("FakeClaude").Length <= 1, "reading them asks nothing and leaves no process running");
+    Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Running() <= 1, "reading them asks nothing and leaves no process running");
 
     // The web services, played by a small server of our own.
     const string Key = "sk-secret-0123456789";
     using var server = new HttpListener();
-    string address = "http://localhost:47831/v1";
+    int port;
+    using (var any = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0)) { any.Start(); port = ((IPEndPoint)any.LocalEndpoint).Port; }
+    string address = $"http://localhost:{port}/v1";
     server.Prefixes.Add(address + "/");
     server.Start();
     async Task<(AiReply reply, JsonObject[] sent, string auth)> Web(string effort, string key, double seconds, params (int code, string body)[] answers)

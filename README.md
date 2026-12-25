@@ -266,9 +266,11 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 | `./test.ps1 -Custom` | About four minutes: a custom event from idea to event, with a real rehearsal. Then the same colony without the add-on, and with it again |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
 | `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
-| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `RIMSLOP_PERSONALITY` to a name such as `RimSlop_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
+| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `RIMSLOP_PERSONALITY` to a name such as `RimSlop_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\<your checkout>\test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
 
-If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` and `Mods\RimSlopCustomEvents` to your checkout, so move copied folders with these names away first.
+Several `./test.ps1` can run at once, up to three games at a time. Just start them in separate terminals. They wait while you play the game yourself.
+
+If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` and `Mods\RimSlopCustomEvents` to your checkout for your own game. Folders you copied there yourself are left alone.
 
 ### Add something
 

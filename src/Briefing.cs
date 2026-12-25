@@ -67,9 +67,12 @@ public static class Briefing
         text.Append($"\n=== YOUR TURN ===\nPlan the next {settings.planDays * 24:0} hours; in_hours may be at most {Conversation.Horizon:0}. The player chose the difficulty \"{Difficulty}\" and {master.Backup.LabelCap}'s rhythm, see THREATS. ")
             .Append(Find.Storyteller.difficulty.allowBigThreats ? bigThreat > 0 ? $"The next big threat may come {Conversation.Hours(bigThreat)} hours from now at the earliest. " : "A big threat is allowed, but not required. " : "Big threats are switched off. ")
             .Append(settlement > 0 ? $"The next settlement change may come {Conversation.Hours(settlement)} hours from now at the earliest. " : "A settlement change is allowed, but not required. ")
-            .Append($"Gifts in one event may be worth up to {Steps.GiftLimit(map):0} silver.");
+            .Append($"Gifts in one event may be worth up to {Steps.GiftLimit(map):0} silver. {Language}");
         return text.ToString();
     }
+
+    // See LANGUAGE in the rules.
+    internal static string Language => $"The player's language is {Text.Clean(LanguageDatabase.activeLanguage.FriendlyNameEnglish, 40)}.";
 
     internal static void People(StringBuilder text) =>
         Part(text, Character.LineTitle, Late(Character.Lines), Math.Max(6000, 300 * Settings.Current.peopleListed), count: Settings.Current.peopleListed);
