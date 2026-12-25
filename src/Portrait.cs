@@ -8,26 +8,26 @@ using Verse;
 using Waylith;
 using Waylith.Windowing;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // The player's own picture for the storyteller whose personality they can write.
 // A copy cut to the game's portrait size stays in the save data folder, so the original may be moved or deleted. A colony saves only the copy's name.
 public static class Portrait
 {
-    private static string Folder => Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlopPortraits");
+    private static string Folder => Path.Combine(GenFilePaths.SaveDataFolderPath, "UnwrittenPortraits");
 
     private static (Texture2D large, Texture2D tiny)? normal; // From Storyteller.xml.
     private static (Texture2D large, Texture2D tiny)? loaded; // The player's.
     private static (string, bool) shown = ("", false);
 
-    // The game draws what the def holds, but each colony has its own picture. Without one, a storyteller the player wrote (written) is a plain figure and not Rim Slop.
+    // The game draws what the def holds, but each colony has its own picture. Without one, a storyteller the player wrote (written) is a plain figure and not the muffalo.
     public static void Show(string name, bool written)
     {
         if ((name, written) == shown) return;
         shown = (name, written);
         var def = Catalog.Ours;
         normal ??= (def.portraitLargeTex, def.portraitTinyTex);
-        var placeholder = ContentFinder<Texture2D>.Get("RimSlop/Placeholder");
+        var placeholder = ContentFinder<Texture2D>.Get("Unwritten/Placeholder");
         (def.portraitLargeTex, def.portraitTinyTex) = written ? (placeholder, placeholder) : normal.Value;
         if (loaded is { } old)
         {
@@ -58,7 +58,7 @@ public static class Portrait
             }
             catch (Exception e)
             {
-                Log.Warning("[Rim Slop] The portrait could not be used. " + e);
+                Log.Warning("[Unwritten] The portrait could not be used. " + e);
                 Messages.Message("This picture can't be used. Choose another PNG or JPG.", MessageTypeDefOf.RejectInput, false);
             }
         }));

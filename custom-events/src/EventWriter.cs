@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Has one custom event written: idea -> code -> compile and check -> rehearse in a hidden copy of the game. Mistakes go back to the AI until it works.
 public sealed class EventWriter
@@ -84,7 +84,7 @@ public sealed class EventWriter
     private void Wait(string why, Action then)
     {
         (next, waitWhy, waitUntil) = (then, why, Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
-        Log.Message($"[Rim Slop] The custom event \"{title}\" waits: {why}");
+        Log.Message($"[Unwritten] The custom event \"{title}\" waits: {why}");
     }
 
     public void Click() => clicked = true;
@@ -102,7 +102,7 @@ public sealed class EventWriter
         try { return Step(); }
         catch (Exception e)
         {
-            Log.Warning("[Rim Slop] Preparing a custom event failed. " + e);
+            Log.Warning("[Unwritten] Preparing a custom event failed. " + e);
             Cancel();
             Problem = "something went wrong while preparing it";
             return true;
@@ -195,7 +195,7 @@ public sealed class EventWriter
 
     private void SendBack(string what, List<string> problems)
     {
-        Log.Message($"[Rim Slop] Custom event \"{title}\": {what.ToLowerInvariant()}: {string.Join(" | ", problems.Take(6))}");
+        Log.Message($"[Unwritten] Custom event \"{title}\": {what.ToLowerInvariant()}: {string.Join(" | ", problems.Take(6))}");
         if (fixes++ >= MaxFixes) { Problem = "it never got through the checks"; return; }
         message.Append("\n\n=== YOUR CODE ===\n").Append(Source).Append($"\n\n=== {what} ===\n- ").Append(string.Join("\n- ", problems.Take(20)));
         // Most mistakes are about something that this version of the game calls differently, so show that right away.

@@ -8,7 +8,7 @@ using RimWorld;
 using Verse;
 using Verse.AI.Group;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // The AI chooses who raids, visits and trades. No time passes in here.
 public partial class SelfTest

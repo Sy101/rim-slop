@@ -7,7 +7,7 @@ using HarmonyLib;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Every event and quest the AI may start, read from whatever is loaded. No event is named here, so other mods' events just work.
 public static class Catalog
@@ -25,7 +25,7 @@ public static class Catalog
     public static readonly HashSet<Def> Broken = [];
 
     // The one whose personality the player can write. All of ours run the same parts, so it also stands for the others.
-    public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("RimSlop");
+    public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("Unwritten_Muffalo");
 
     // The AI plays these.
     public static bool IsOurs(StorytellerDef def) => def.HasModExtension<Personality>();
@@ -79,7 +79,7 @@ public static class Catalog
             try { return !Broken.Contains(def) && (started.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null || def.Worker.BaseChanceThisGame > 0); }
             catch (Exception e)
             {
-                Log.WarningOnce($"[Rim Slop] Skipping the event {def.defName}: {e.Message}", def.shortHash ^ 0x51A9);
+                Log.WarningOnce($"[Unwritten] Skipping the event {def.defName}: {e.Message}", def.shortHash ^ 0x51A9);
                 return false;
             }
         }).ToList();
@@ -98,7 +98,7 @@ public static class Catalog
             }
             catch (Exception e)
             {
-                Log.Warning($"[Rim Slop] Skipping the event {def.defName}: {e.Message}");
+                Log.Warning($"[Unwritten] Skipping the event {def.defName}: {e.Message}");
                 return false;
             }
         }).ToList();
@@ -120,7 +120,7 @@ public static class Catalog
         var worker = def.Worker.GetType();
         if (takesFaction.TryGetValue(worker, out bool takes)) return takes;
         try { takes = KeepsFaction(worker); }
-        catch (Exception e) { Log.Warning($"[Rim Slop] Could not read who comes with {def.defName}, so the AI can't choose: {e.Message}"); }
+        catch (Exception e) { Log.Warning($"[Unwritten] Could not read who comes with {def.defName}, so the AI can't choose: {e.Message}"); }
         return takesFaction[worker] = takes;
     }
 
@@ -213,7 +213,7 @@ public sealed class Scan
             }
             catch (Exception e)
             {
-                Log.WarningOnce($"[Rim Slop] {def.defName} failed while checking if it can happen, skipping it: {e.Message}", def.shortHash ^ 0x51A0);
+                Log.WarningOnce($"[Unwritten] {def.defName} failed while checking if it can happen, skipping it: {e.Message}", def.shortHash ^ 0x51A0);
             }
         }
         return left.Count == 0;

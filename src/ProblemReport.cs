@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // One request to the AI and what came back.
 public sealed class Exchange(string about, string program, string request)
@@ -51,10 +51,10 @@ public static class ProblemReport
     {
         // A lookup or a correction repeats all that was said before, so one request holds the whole talk.
         var exchanges = new[] { last, failed }.Where(each => each != null).Distinct().ToList();
-        var text = new StringBuilder("Rim Slop problem report\n``````\n"); // As code, or GitHub would turn every #12 into a link.
+        var text = new StringBuilder("Unwritten problem report\n``````\n"); // As code, or GitHub would turn every #12 into a link.
         Part("STATE", State, 4000);
         Part("AI DECISIONS, newest first", () => string.Join("\n", GameMaster.Current.Decisions.Reverse().Take(10).Select(line => $"- {(Find.TickManager.TicksGame - line.tick) / GenDate.TicksPerHour} hours ago: {line.text}")), 5000);
-        Part("LOG OF THE MOD, newest last", () => string.Join("\n", Log.Messages.Where(line => line.text.Contains("Rim Slop") || line.text.Contains("RimSlop")).TakeLast(20).Select(line => $"- {line.type}: {Middle(WithoutPrivate(line.text), 1000)}")), 8000);
+        Part("LOG OF THE MOD, newest last", () => string.Join("\n", Log.Messages.Where(line => line.text.Contains("Unwritten")).TakeLast(20).Select(line => $"- {line.type}: {Middle(WithoutPrivate(line.text), 1000)}")), 8000);
         foreach (var each in exchanges) Part("ANSWER TO: " + each.About, () => Answer(each), 12_000 / exchanges.Count);
         // The shorter one first, so the other gets the room it leaves. 300 are for the title and the line about what is left out.
         int left = exchanges.Count;
@@ -75,7 +75,7 @@ public static class ProblemReport
     {
         var (master, settings) = (GameMaster.Current, Settings.Current);
         return $"""
-            Rim Slop {typeof(ProblemReport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}, RimWorld {VersionControl.CurrentVersionStringWithRev}, {RuntimeInformation.OSDescription}
+            Unwritten {typeof(ProblemReport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}, RimWorld {VersionControl.CurrentVersionStringWithRev}, {RuntimeInformation.OSDescription}
             Storyteller {Find.Storyteller.def.LabelCap}, backup {master.Backup.LabelCap}, difficulty {Find.Storyteller.difficultyDef.LabelCap}, day {GenDate.DaysPassed}
             AI {(settings.aiOn ? "on" : "off")}, {(master.AiInCharge ? "in charge" : "not in charge")}. {settings.Service.Label}, model {settings.Model}. {settings.Usage}
             Problem: {(settings.Missing ?? master.Problem) switch { "" => "none", var problem => problem }}

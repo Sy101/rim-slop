@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // What another mod can add to the storyteller. This one adds nothing. A mod that does sets Make while mods load, before there is a game.
 public class AddOn
@@ -44,12 +44,12 @@ internal static class LostLetters
     [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(nameof(BackCompatibility.GetBackCompatibleType))]
     private static void Class(string providedClassName, ref Type __result)
     {
-        if (__result == null && providedClassName == "RimSlop.ChoiceLetter_Custom") __result = typeof(StandardLetter);
+        if (__result == null && providedClassName == "Unwritten.ChoiceLetter_Custom") __result = typeof(StandardLetter);
     }
 
     [HarmonyLib.HarmonyPostfix, HarmonyLib.HarmonyPatch(nameof(BackCompatibility.BackCompatibleDefName))]
     private static void Definition(ref string __result)
     {
-        if (__result == "RimSlop_CustomChoice" && DefDatabase<LetterDef>.GetNamedSilentFail(__result) == null) __result = "NeutralEvent";
+        if (__result == "Unwritten_CustomChoice" && DefDatabase<LetterDef>.GetNamedSilentFail(__result) == null) __result = "NeutralEvent";
     }
 }

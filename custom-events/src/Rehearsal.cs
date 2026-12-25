@@ -13,12 +13,12 @@ using HarmonyLib;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Starts a second, hidden copy of the game with a copy of the colony, and waits for its verdict on one custom event.
 public sealed class RehearsalRun : IDisposable
 {
-    private const string Prefix = "RimSlop-rehearsal-";
+    private const string Prefix = "Unwritten-rehearsal-";
     private static readonly TimeSpan MaxTime = TimeSpan.FromMinutes(30);
     private static readonly HashSet<Process> Processes = [];
 
@@ -136,8 +136,8 @@ public sealed class RehearsalRun : IDisposable
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath),
             RedirectStandardOutput = true, RedirectStandardError = true, // Otherwise it opens a console window.
         };
-        foreach (string argument in (string[])["-headless", "-NoFileLog", "-NoCrashDialog", "-rimsloprehearse", "-savedatafolder=" + folder]) start.ArgumentList.Add(argument);
-        start.Environment["RIMSLOP_PARENT"] = Environment.ProcessId.ToString();
+        foreach (string argument in (string[])["-headless", "-NoFileLog", "-NoCrashDialog", "-unwrittenrehearse", "-savedatafolder=" + folder]) start.ArgumentList.Add(argument);
+        start.Environment["UNWRITTEN_PARENT"] = Environment.ProcessId.ToString();
         lock (Processes)
         {
             if (disposed) return;
@@ -166,7 +166,7 @@ public sealed class RehearsalRun : IDisposable
         var report = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) as JsonObject : null;
         string stage = report == null ? "" : Json.Str(report, "stage");
         Threat = report != null && Json.Bool(report, "threat");
-        if (report != null) Log.Message($"[Rim Slop] Rehearsal of \"{title}\" took {clock.Elapsed.TotalSeconds:0} s:\n{Json.Str(report, "story")}");
+        if (report != null) Log.Message($"[Unwritten] Rehearsal of \"{title}\" took {clock.Elapsed.TotalSeconds:0} s:\n{Json.Str(report, "story")}");
         if (report?["problems"] is JsonArray problems) Problems = problems.Select(problem => (string)problem).ToList();
         if (stage == "done" || Problems.Count > 0) return;
         if (stage is "" or "before" or "slow") Broken = "the hidden copy of the game did not work" + (late || stage == "slow" ? " in time" : "");
@@ -207,7 +207,7 @@ public static class Rehearsal
     private const int WarmUpTicks = 6 * GenDate.TicksPerHour;
     private const double MaxMinutes = 20;
 
-    public static readonly bool On = GenCommandLine.CommandLineArgPassed("rimsloprehearse");
+    public static readonly bool On = GenCommandLine.CommandLineArgPassed("unwrittenrehearse");
 
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static readonly HashSet<string> KnownErrors = [];
@@ -231,7 +231,7 @@ public static class Rehearsal
     // Called once, when the mod loads. Never outlives the player's game, not even if this copy hangs.
     public static void Watchdog()
     {
-        if (!int.TryParse(Environment.GetEnvironmentVariable("RIMSLOP_PARENT"), out int parent)) return;
+        if (!int.TryParse(Environment.GetEnvironmentVariable("UNWRITTEN_PARENT"), out int parent)) return;
         new Thread(() =>
         {
             while (Clock.Elapsed.TotalMinutes < 35)

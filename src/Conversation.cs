@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 public sealed record PlannedEvent(string Title, float InHours, JsonArray Steps, string Why);
 public sealed record WeatherChoice(string Name, float Hours);
@@ -102,13 +102,13 @@ public sealed class Conversation
         }
         catch (Exception e)
         {
-            Log.Warning("[Rim Slop] Could not use the AI's answer. " + e);
+            Log.Warning("[Unwritten] Could not use the AI's answer. " + e);
             Problem = "The AI's answer could not be used: " + Text.Clean(e.GetBaseException().Message, 120);
         }
         if (Problem != null && asked != null) asked.Problem = Problem;
         if (Problem != null && firstAnswer != null && Read(firstAnswer, [], replaceBroken: true) is { Empty: false } rest)
         {
-            Log.Message("[Rim Slop] No correction, so only the good parts of the plan are used: " + Problem);
+            Log.Message("[Unwritten] No correction, so only the good parts of the plan are used: " + Problem);
             (Problem, HitLimit, Result) = (null, false, rest);
         }
         return Problem != null || Result != null;
@@ -161,7 +161,7 @@ public sealed class Conversation
             SendNext();
             return;
         }
-        foreach (string error in errors) Log.Message("[Rim Slop] Left out of the plan: " + error);
+        foreach (string error in errors) Log.Message("[Unwritten] Left out of the plan: " + error);
         if (plan.Empty) Problem = "The AI's plan was empty.";
         else Result = plan;
     }
@@ -215,7 +215,7 @@ public sealed class Conversation
 
         foreach (var entry in Json.List(answer, "weather").Take(5))
         {
-            var found = Colony.Match(Json.Str(entry, "name"), RimSlop.Rolls.PossibleWeather(map), out string hint);
+            var found = Colony.Match(Json.Str(entry, "name"), Unwritten.Rolls.PossibleWeather(map), out string hint);
             if (found != null) plan.Weather.Add(new WeatherChoice(found.defName, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 72)));
             else errors.Add($"weather: \"{Text.Clean(Json.Str(entry, "name"), 40)}\" does not fit this place and season.{hint}");
         }

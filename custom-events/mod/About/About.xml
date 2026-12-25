@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
-  <name>Rim Slop: Custom Events (experimental)</name>
+  <name>Unwritten: Custom Events (experimental)</name>
   <author>Sy101</author>
-  <packageId>Sy101.RimSlop.CustomEvents</packageId>
+  <packageId>Sy101.Unwritten.CustomEvents</packageId>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
   <modDependencies>
     <li>
-      <packageId>Sy101.RimSlop</packageId>
-      <displayName>Rim Slop</displayName>
-      <downloadUrl>https://github.com/Sy101/rim-slop</downloadUrl>
+      <packageId>Sy101.Unwritten</packageId>
+      <displayName>Unwritten: AI Storyteller</displayName>
+      <downloadUrl>https://github.com/Sy101/unwritten</downloadUrl>
     </li>
   </modDependencies>
   <loadAfter>
-    <li>Sy101.RimSlop</li>
+    <li>Sy101.Unwritten</li>
   </loadAfter>
   <description>EXPERIMENTAL. READ THIS FIRST: this add-on runs program code written by an AI on your computer.
 
@@ -22,13 +22,13 @@
 - It starts a second, hidden copy of RimWorld. That copy plays the event through with a copy of your colony. It has no window, needs extra memory, and closes when the test is over.
 - It then runs that code in your own game.
 
-The code may only use an approved part of the game: no files, no internet and no other programs. It is checked for that each time before it runs. No check is perfect, so only use this add-on if you are comfortable with it. The full source code is at https://github.com/Sy101/rim-slop
+The code may only use an approved part of the game: no files, no internet and no other programs. It is checked for that each time before it runs. No check is perfect, so only use this add-on if you are comfortable with it. The full source code is at https://github.com/Sy101/unwritten
 
-What you get: Rim Slop's AI storyteller normally picks from the game's events and mixes its own from tested building blocks. With this add-on it may also invent a completely new event, as a last resort, when nothing else can do what the story needs.
+What you get: Unwritten's AI storyteller normally picks from the game's events and mixes its own from tested building blocks. With this add-on it may also invent a completely new event, as a last resort, when nothing else can do what the story needs.
 
-It is off until you switch it on under Options > Mod options > Rim Slop > Advanced. Each event takes several requests to your AI service.
+It is off until you switch it on under Options > Mod options > Unwritten > Advanced. Each event takes several requests to your AI service.
 
-You can remove this add-on from a running colony. What it had planned or going on is then dropped. Rim Slop works fully without it.
+You can remove this add-on from a running colony. What it had planned or going on is then dropped. Unwritten works fully without it.
 
 Includes the .NET Compiler Platform ("Roslyn"), copyright (c) .NET Foundation and Contributors, under the MIT licence. The licence texts are in the Compiler folder.
 

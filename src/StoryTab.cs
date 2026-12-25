@@ -6,7 +6,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 public class MainButtonWorker_Story : MainButtonWorker_ToggleTab
 {
@@ -41,7 +41,7 @@ public class MainTabWindow_Story : MainTabWindow
 
     public override void DoWindowContents(Rect inRect)
     {
-        preventCameraMotion = page == Page.Talk && GUI.GetNameOfFocusedControl() == "RimSlopTalk"; // Or W, A, S and D would move the map too.
+        preventCameraMotion = page == Page.Talk && GUI.GetNameOfFocusedControl() == "UnwrittenTalk"; // Or W, A, S and D would move the map too.
         if (GameMaster.Current is not { } master) return;
         var settings = Settings.Current;
         bool away = settings.aiOn && !master.Thinking && !master.AiInCharge && master.Problem != "";
@@ -51,7 +51,7 @@ public class MainTabWindow_Story : MainTabWindow
         GUI.color = Color.white;
         Verse.Text.Font = GameFont.Small;
 
-        if (Widgets.ButtonText(new Rect(inRect.width - 125, 0, 125, 32), "Settings")) Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        if (Widgets.ButtonText(new Rect(inRect.width - 125, 0, 125, 32), "Settings")) Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         bool send = master.AwaitsClick;
         string whyNot = send ? null : !settings.aiOn ? "The AI is off." : master.Thinking ? "The AI is already planning." : settings.AtLimit ? GameMaster.LimitText : null;
         var planNow = new Rect(inRect.width - 260, 0, 125, 32);
@@ -143,9 +143,9 @@ public class MainTabWindow_Story : MainTabWindow
     private void WriteMessage(Rect row, GameMaster master)
     {
         string whyNot = !Settings.Current.aiOn ? "The AI is off." : master.Prayers.Waiting.Any(plea => plea.Direct) ? $"{Prayers.Name} has not answered yet. Time has to run for that." : Settings.Current.AtLimit ? GameMaster.LimitText : null;
-        bool enter = Event.current.type == EventType.KeyDown && Event.current.keyCode is KeyCode.Return or KeyCode.KeypadEnter && GUI.GetNameOfFocusedControl() == "RimSlopTalk";
+        bool enter = Event.current.type == EventType.KeyDown && Event.current.keyCode is KeyCode.Return or KeyCode.KeypadEnter && GUI.GetNameOfFocusedControl() == "UnwrittenTalk";
         if (enter) Event.current.Use();
-        GUI.SetNextControlName("RimSlopTalk");
+        GUI.SetNextControlName("UnwrittenTalk");
         message = Widgets.TextField(row.LeftPartPixels(row.width - 110), message, Prayers.MaxWords);
         var send = row.RightPartPixels(100);
         if (whyNot != null) TooltipHandler.TipRegion(send, whyNot);
@@ -205,6 +205,7 @@ public class MainTabWindow_Story : MainTabWindow
         for (int i = 0; i < lines.Count; i++)
         {
             float rowHeight = Mathf.Max(28, Verse.Text.CalcHeight(lines[i].text, view.width - WhenWidth) + 8);
+            if (lines[i].when is { } who) rowHeight = Mathf.Max(rowHeight, Verse.Text.CalcHeight(who, WhenWidth - 8) + 8); // A storyteller's name can need several lines.
             var row = new Rect(0, y, view.width, rowHeight);
             y += rowHeight;
             // Out of view. Not to the pixel, because a long date can be taller than its row.
@@ -290,5 +291,5 @@ public class Alert_StandIn : Alert
 
     public override AlertReport GetReport() => GameMaster.Current is { Active: true, AiInCharge: false, Problem: not "" } && Settings.Current.aiOn;
 
-    protected override void OnClick() => Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+    protected override void OnClick() => Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
 }

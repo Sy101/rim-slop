@@ -7,7 +7,7 @@ using HarmonyLib;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Lets the code of other mods work with our storyteller as it would with the game's own. No mod is named here: what a mod needs is read from its content and its code.
 [StaticConstructorOnStartup]
@@ -17,24 +17,24 @@ public static class OtherMods
 
     static OtherMods()
     {
-        var harmony = new Harmony("Sy101.RimSlop.OtherMods");
+        var harmony = new Harmony("Sy101.Unwritten.OtherMods");
         var readers = Found("the rules of other storytellers", StorytellerReaders);
         var raids = Found("the raids of other mods", RaidPoints);
         foreach (var method in readers) Patch(method, () => harmony.Patch(method, transpiler: new HarmonyMethod(typeof(OtherMods), nameof(SeeBackup))));
         foreach (var method in raids) Patch(method, () => harmony.Patch(method, postfix: new HarmonyMethod(typeof(OtherMods), nameof(LimitPoints))));
-        if (Prefs.DevMode) Log.Message($"[Rim Slop] Adapted {readers.Count} methods to the backup storyteller, and {raids.Count} kinds of raids.");
+        if (Prefs.DevMode) Log.Message($"[Unwritten] Adapted {readers.Count} methods to the backup storyteller, and {raids.Count} kinds of raids.");
     }
 
     private static List<MethodBase> Found(string what, Func<IEnumerable<MethodBase>> search)
     {
         try { return search().ToList(); }
-        catch (Exception e) { Log.Warning($"[Rim Slop] Could not look for {what}. {e}"); return []; }
+        catch (Exception e) { Log.Warning($"[Unwritten] Could not look for {what}. {e}"); return []; }
     }
 
     private static void Patch(MethodBase method, Action patch)
     {
         try { patch(); }
-        catch (Exception e) { Log.Warning($"[Rim Slop] {method.DeclaringType?.FullName}.{method.Name} could not be adapted, it works as if there were no Rim Slop. {e.GetBaseException().Message}"); }
+        catch (Exception e) { Log.Warning($"[Unwritten] {method.DeclaringType?.FullName}.{method.Name} could not be adapted, it works as if there were no Unwritten. {e.GetBaseException().Message}"); }
     }
 
     // ---- The rules of the backup storyteller ----

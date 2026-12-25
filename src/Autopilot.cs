@@ -9,7 +9,7 @@ using UnityEngine;
 using Verse;
 using Verse.AI;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // The colony of a long run (LongRun.cs) and the simple player who runs it.
 public partial class SelfTest

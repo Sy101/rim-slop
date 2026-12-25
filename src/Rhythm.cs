@@ -5,7 +5,7 @@ using HarmonyLib;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // How a normal storyteller sends threats to a colony. Read from its def, so storytellers of other mods work too.
 // The backup storyteller's is the reference for the AI: a few hard limits, and the usual pace, which it may leave for the story.

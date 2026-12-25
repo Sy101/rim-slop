@@ -4,7 +4,7 @@ using System.Linq;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // How well a colony can defend itself, for the report and the lookup. Only runs when one of them is written.
 public static class Defences

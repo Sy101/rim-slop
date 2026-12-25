@@ -11,17 +11,17 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // test.ps1 -Mods -WorkshopMods ...: what the AI can do with the content of the mods that are loaded. Every event, item and storyteller of theirs is really tried, and mods.txt says how it went.
 public partial class SelfTest
 {
-    private static readonly bool Mods = Environment.GetCommandLineArgs().Contains("-rimslopmods");
+    private static readonly bool Mods = Environment.GetCommandLineArgs().Contains("-unwrittenmods");
     private static readonly StringBuilder Found = new();
     private static readonly List<string> Errors = [];
 
     private static void NoteError(string text) => Errors.Add(Text.Clean(text.Split('\n')[0], 260));
-    private static void NoteWarning(string text) { if (text.Contains("Rim Slop")) Errors.Add("(warning) " + Text.Clean(text.Split('\n')[0], 260)); }
+    private static void NoteWarning(string text) { if (text.Contains("Unwritten")) Errors.Add("(warning) " + Text.Clean(text.Split('\n')[0], 260)); }
 
     // What went wrong since the last time this was asked.
     private static string NewErrors()
@@ -32,7 +32,7 @@ public partial class SelfTest
     }
 
     private static void Say(string line) => Found.AppendLine(line);
-    private static bool OfMod(Def def) => !Catalog.FromTheGame(def) && def.modContentPack != RimSlopMod.Instance.Content;
+    private static bool OfMod(Def def) => !Catalog.FromTheGame(def) && def.modContentPack != UnwrittenMod.Instance.Content;
     private static List<T> OfMods<T>() where T : Def => DefDatabase<T>.AllDefs.Where(OfMod).ToList();
     private static string From(Def def) => Text.Clean(def.modContentPack.Name, 30);
     private static string Short(Exception e) => $"{e.GetBaseException().GetType().Name}: {Text.Clean(e.GetBaseException().Message, 120)}";
@@ -63,10 +63,10 @@ public partial class SelfTest
 
     private static IEnumerable<int> ModScript()
     {
-        var harmony = new Harmony("Sy101.RimSlop.ModTest");
+        var harmony = new Harmony("Sy101.Unwritten.ModTest");
         harmony.Patch(AccessTools.Method(typeof(Log), nameof(Log.Error), [typeof(string)]), prefix: new HarmonyMethod(typeof(SelfTest), nameof(NoteError)));
         harmony.Patch(AccessTools.Method(typeof(Log), nameof(Log.Warning), [typeof(string)]), prefix: new HarmonyMethod(typeof(SelfTest), nameof(NoteWarning)));
-        Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         Set.callLimit = 1000;
         Set.aiOn = false; // Nothing happens but what the test does.
         Say("LOADED: " + string.Join(", ", LoadedModManager.RunningMods.Select(mod => mod.Name)));
@@ -112,7 +112,7 @@ public partial class SelfTest
 
     private static IEnumerable<int> OddEvents()
     {
-        var odd = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Odd");
+        var odd = DefDatabase<IncidentDef>.GetNamed("UnwrittenTest_Odd");
         int tick = Find.TickManager.TicksGame;
         bool Known(float chance)
         {
@@ -122,7 +122,7 @@ public partial class SelfTest
         }
         bool[] known = [Known(0), Known(1), Known(0), Known(1)];
         Check(known is [false, true, false, true], "an event is there for the AI as long as its mod gives it a chance: " + string.Join(", ", known));
-        Check(!Catalog.Events.Any(def => def.defName == "RimSlopTest_AnyQuest"), "an event that brings just any quest is not for the AI, which picks quests by name");
+        Check(!Catalog.Events.Any(def => def.defName == "UnwrittenTest_AnyQuest"), "an event that brings just any quest is not for the AI, which picks quests by name");
 
         void Run(string name, float strength = 1) => Steps.RunList([new JsonObject { ["do"] = "event", ["name"] = name, ["target"] = "home", ["strength"] = strength, ["title"] = "Odd title", ["text"] = "Odd text." }],
             new Scene(Master, Map, new Planned { title = "Odd", promised = true, giveUpTick = Find.TickManager.TicksGame }));
@@ -132,21 +132,21 @@ public partial class SelfTest
         // Says it happened, and did nothing.
         IncidentWorker_Odd.Does = null;
         Run(odd.defName);
-        Check(Told() == 0 && Master.Decisions[^1].text.Contains("nothing came of it") && !Master.Log.TakeLast(3).Any(line => line.text.Contains("[RimSlopTest_Odd")), "an event that did nothing is not told as if it had happened: " + Master.Decisions[^1].text);
+        Check(Told() == 0 && Master.Decisions[^1].text.Contains("nothing came of it") && !Master.Log.TakeLast(3).Any(line => line.text.Contains("[UnwrittenTest_Odd")), "an event that did nothing is not told as if it had happened: " + Master.Decisions[^1].text);
         IncidentWorker_Odd.Does = _ => GenSpawn.Spawn(ThingDefOf.Steel, Map.Center, Map);
         Run(odd.defName);
         Check(Told() == 1, "one that does something without a letter still is");
         Forget();
 
         // Breaks. The game's log is off meanwhile, because the test wants no errors in it.
-        int Written() => Master.Log.Count(line => line.text.StartsWith("[RimSlopTest_Odd, "));
+        int Written() => Master.Log.Count(line => line.text.StartsWith("[UnwrittenTest_Odd, "));
         void Break(Action<IncidentParms> does)
         {
             IncidentWorker_Odd.Does = does;
             using (Log.LockMessages()) Run(odd.defName);
         }
-        var script = new QuestScriptDef { defName = "RimSlopTest_Quest", root = new QuestNode_Broken(), autoAccept = true };
-        odd.modContentPack = RimSlopMod.Instance.Content; // As an event of a mod.
+        var script = new QuestScriptDef { defName = "UnwrittenTest_Quest", root = new QuestNode_Broken(), autoAccept = true };
+        odd.modContentPack = UnwrittenMod.Instance.Content; // As an event of a mod.
         foreach (bool throws in (bool[])[true, false])
         {
             QuestNode_Broken.Throws = throws;
@@ -206,7 +206,7 @@ public partial class SelfTest
 
         // Nothing else comes in between, and a window over something that has already happened, as with caravans that meet, is no question.
         IncidentWorker_Odd.Does = _ => Find.WindowStack.Add(new Dialog_NodeTree(new DiaNode("May they come?") { options = { new DiaOption("No") { resolveTree = true } } }));
-        Steps.RunList([JsonNode.Parse("{\"do\":\"event\",\"name\":\"RimSlopTest_Odd\",\"target\":\"home\",\"title\":\"Odd title\",\"text\":\"Odd text.\"}"), JsonNode.Parse("{\"do\":\"letter\",\"title\":\"Odd rest\",\"text\":\"The rest.\"}")],
+        Steps.RunList([JsonNode.Parse("{\"do\":\"event\",\"name\":\"UnwrittenTest_Odd\",\"target\":\"home\",\"title\":\"Odd title\",\"text\":\"Odd text.\"}"), JsonNode.Parse("{\"do\":\"letter\",\"title\":\"Odd rest\",\"text\":\"The rest.\"}")],
             new Scene(Master, Map, new Planned { title = "Odd", promised = true, giveUpTick = Find.TickManager.TicksGame }));
         Find.LetterStack.ReceiveLetter("Other letter", "Other facts.", LetterDefOf.NeutralEvent);
         foreach (int _ in Frames(2)) yield return 0;
@@ -229,9 +229,9 @@ public partial class SelfTest
         IncidentWorker_Odd.Does = _ => { came = StorytellerUtility.DefaultThreatPointsNow(Map); Find.UniqueIDsManager.GetNextSignalTagID(); };
         Run(odd.defName, 0.5f);
         Check(Math.Abs(came / usual - 0.5f) < 0.05f && StorytellerUtility.DefaultThreatPointsNow(Map) > usual * 0.9f, $"an event that measures the colony itself still comes at the AI's strength: {came:0} of {usual:0}");
-        Run("RimSlopTest_OddRaid", 0.5f);
+        Run("UnwrittenTest_OddRaid", 0.5f);
         Check(Math.Abs(IncidentWorker_OddRaid.Came / usual - 0.5f) < 0.05f, $"so does a raid that sets its own points: {IncidentWorker_OddRaid.Came:0} of {usual:0}");
-        DefDatabase<IncidentDef>.GetNamed("RimSlopTest_OddRaid").Worker.TryExecute(new IncidentParms { target = Map, points = 100 });
+        DefDatabase<IncidentDef>.GetNamed("UnwrittenTest_OddRaid").Worker.TryExecute(new IncidentParms { target = Map, points = 100 });
         Check(IncidentWorker_OddRaid.Came > usual * 2.7f, $"but not when the AI didn't send it: {IncidentWorker_OddRaid.Came:0}");
         Find.Storyteller.difficulty.threatScale = scale;
         Forget();
@@ -240,7 +240,7 @@ public partial class SelfTest
         var one = Map.mapPawns.FreeColonistsSpawned.First();
         var skill = one.skills.skills.First(skill => !skill.TotallyDisabled);
         var before = skill.passion;
-        var harmony = new Harmony("Sy101.RimSlop.OddTest");
+        var harmony = new Harmony("Sy101.Unwritten.OddTest");
         harmony.Patch(AccessTools.Method(typeof(SkillUI), nameof(SkillUI.GetLabel)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(OddLabel)));
         harmony.Patch(AccessTools.Method(typeof(SkillUI), nameof(SkillUI.GetLearningFactor)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(OddFactor)));
         skill.passion = (Passion)7;
@@ -250,7 +250,7 @@ public partial class SelfTest
         Check(skills.Contains("(dread, learns at 20% speed)"), "a passion of a mod is described as the mod does: " + skills);
 
         // The rules of a storyteller of a mod.
-        var (backup, own) = (Master.Backup, new StorytellerDef { defName = "RimSlopTest_Teller", label = "test", listVisible = false, comps = [], modContentPack = RimSlopMod.Instance.Content });
+        var (backup, own) = (Master.Backup, new StorytellerDef { defName = "UnwrittenTest_Teller", label = "test", listVisible = false, comps = [], modContentPack = UnwrittenMod.Instance.Content });
         DefDatabase<StorytellerDef>.Add(own);
         Check(OtherMods.DefOf(Find.Storyteller) == Find.Storyteller.def, "with a backup of the game, mods see our storyteller");
         Master.Backup = own;
@@ -579,7 +579,7 @@ public partial class SelfTest
         Say("Offered: " + string.Join(", ", options.Select(def => $"{def.label} ({(OfMod(def) ? From(def) : "game")})")));
         Check(tellers.All(def => options.Contains(def) || !def.listVisible), $"every visible mod storyteller can be chosen as the backup: {tellers.Count(options.Contains)} of {tellers.Count}. Not: {string.Join(", ", tellers.Where(def => !options.Contains(def)).Select(def => $"{def.defName} (visible: {def.listVisible})"))}");
         foreach (int _ in Quiet()) yield return 0;
-        var harmony = new Harmony("Sy101.RimSlop.ModTest.Count");
+        var harmony = new Harmony("Sy101.Unwritten.ModTest.Count");
         harmony.Patch(AccessTools.Method(typeof(Storyteller), nameof(Storyteller.TryFire)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(OnlyCount)) { priority = Priority.First });
         int now = Find.TickManager.TicksGame;
         foreach (var def in options)
@@ -605,7 +605,7 @@ public partial class SelfTest
         harmony.UnpatchAll(harmony.Id);
 
         // Their rules: what the code of mods that asks for the storyteller says, with each of them.
-        var readers = Harmony.GetAllPatchedMethods().Where(method => Harmony.GetPatchInfo(method).Transpilers.Any(patch => patch.owner == "Sy101.RimSlop.OtherMods")).ToList();
+        var readers = Harmony.GetAllPatchedMethods().Where(method => Harmony.GetPatchInfo(method).Transpilers.Any(patch => patch.owner == "Sy101.Unwritten.OtherMods")).ToList();
         Say($"Code that sees the backup storyteller: {string.Join(", ", readers.Select(method => method.DeclaringType.Name + "." + method.Name))}");
         foreach (var method in readers.OfType<System.Reflection.MethodInfo>().Where(method => method.IsStatic && method.GetParameters().Length == 0 && method.ReturnType != typeof(void)))
             Say($"{method.DeclaringType.Name}.{method.Name}: {string.Join(", ", options.Select(def => { Master.Backup = def; return $"{def.label} = {method.Invoke(null, null) ?? "nothing"}"; }))}");
@@ -627,9 +627,9 @@ public partial class SelfTest
             foreach (int _ in Frames(20)) yield return 0;
             Find.WindowStack.TryRemove(typeof(FloatMenu), false);
             Find.WindowStack.TryRemove(typeof(Page_SelectStorytellerInGame), false);
-            GameDataSaveLoader.SaveGame("rimslop-mods");
+            GameDataSaveLoader.SaveGame("unwritten-mods");
             Master.Backup = StorytellerDefOf.Cassandra;
-            GameDataSaveLoader.LoadGame("rimslop-mods");
+            GameDataSaveLoader.LoadGame("unwritten-mods");
             yield return 0;
             while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
             foreach (int _ in Frames(5)) yield return 0;

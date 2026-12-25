@@ -8,7 +8,7 @@ using Verse;
 using Verse.AI;
 using Verse.AI.Group;
 
-namespace RimSlop;
+namespace Unwritten;
 
 public enum Fate { Fighting, Downed, Killed, Captured, Fled, Left, Calmed }
 
@@ -425,7 +425,7 @@ public class Fights : IExposable
                 if (__instance is Building_Turret) fight.turrets++;
                 fight.worth += __instance.GetStatValue(StatDefOf.MarketValueIgnoreHp);
             }
-            catch (Exception e) { Log.WarningOnce("[Rim Slop] Could not count a lost building. " + e, 0x51A6); }
+            catch (Exception e) { Log.WarningOnce("[Unwritten] Could not count a lost building. " + e, 0x51A6); }
         }
     }
 

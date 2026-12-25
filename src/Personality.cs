@@ -3,7 +3,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Makes a storyteller one that the AI plays, and says who the AI is then. Storytellers with their own are in Storyteller.xml, and other mods can add more.
 public class Personality : DefModExtension
@@ -42,7 +42,7 @@ public class Dialog_Personality : Window
         var box = new Rect(0, y, inRect.width, inRect.height - y - 74);
         var view = new Rect(0, 0, box.width - 20, Mathf.Max(box.height, Verse.Text.CalcHeight(text, box.width - 30) + 30));
         Widgets.BeginScrollView(box, ref scroll, view);
-        GUI.SetNextControlName("RimSlopPersonality"); // Without a name it loses the focus whenever the text outgrows the box.
+        GUI.SetNextControlName("UnwrittenPersonality"); // Without a name it loses the focus whenever the text outgrows the box.
         text = Widgets.TextArea(view, text);
         Widgets.EndScrollView();
         if (text.Length > Personality.MaxLength) text = text[..Personality.MaxLength];

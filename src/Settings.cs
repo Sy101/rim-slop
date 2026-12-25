@@ -8,7 +8,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 public enum Period { Hour, Day, Week }
 
@@ -210,9 +210,9 @@ public class Settings : ModSettings
     }
 }
 
-public class RimSlopMod : Mod
+public class UnwrittenMod : Mod
 {
-    public static RimSlopMod Instance { get; private set; }
+    public static UnwrittenMod Instance { get; private set; }
     internal enum Page { AI, Story, Advanced }
 
     internal Page page;
@@ -237,16 +237,16 @@ public class RimSlopMod : Mod
     private float lookAgain;
     private bool lookedOnce;
 
-    public RimSlopMod(ModContentPack content) : base(content)
+    public UnwrittenMod(ModContentPack content) : base(content)
     {
         Instance = this;
         foreach (var each in Enum.GetValues<Page>())
             tabs.Add(new TabRecord(each.ToString(), () => { page = each; scroll = Vector2.zero; }, () => page == each));
         Settings.Current = GetSettings<Settings>();
-        Rolls.PatchAll("Sy101.RimSlop", GetType().Assembly);
+        Rolls.PatchAll("Sy101.Unwritten", GetType().Assembly);
     }
 
-    public override string SettingsCategory() => "Rim Slop";
+    public override string SettingsCategory() => "Unwritten";
 
     // The game calls this when the window closes.
     public override void WriteSettings()

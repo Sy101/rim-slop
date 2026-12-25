@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Everything that comes from the AI, from mods or from player-chosen names passes through Clean first.
 public static class Text

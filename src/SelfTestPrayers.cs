@@ -10,13 +10,13 @@ using UnityEngine;
 using Verse;
 using Verse.AI.Group;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Turning to the storyteller: a prayer, a ritual, and writing to it directly.
-// RIMSLOP_PRAYERS=fake runs only this part. RIMSLOP_PRAYERS=live does so with the real Claude Code, for real answers.
+// UNWRITTEN_PRAYERS=fake runs only this part. UNWRITTEN_PRAYERS=live does so with the real Claude Code, for real answers.
 public partial class SelfTest
 {
-    private static readonly string OnlyPrayers = Environment.GetEnvironmentVariable("RIMSLOP_PRAYERS") ?? "";
+    private static readonly string OnlyPrayers = Environment.GetEnvironmentVariable("UNWRITTEN_PRAYERS") ?? "";
 
     private static void Tell(string teller)
     {
@@ -35,7 +35,7 @@ public partial class SelfTest
     {
         bool live = OnlyPrayers == "live";
         if (live) (Set.model, Set.effort, Set.timeoutSeconds) = ("sonnet", "low", 180);
-        else Set.program = Environment.GetEnvironmentVariable("RIMSLOP_PROGRAM");
+        else Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         Set.callLimit = 60;
         // The colony is known to the AI before anybody prays, so that it is in charge.
         foreach (int _ in PlanRound()) yield return 0;
@@ -77,7 +77,7 @@ public partial class SelfTest
         foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);
 
         // A prayer.
-        Tell("RimSlop_Drusilla");
+        Tell("Unwritten_Drusilla");
         Find.Selector.ClearSelection();
         Find.Selector.Select(one);
         Find.CameraDriver.JumpToCurrentMapLoc(one.Position);
@@ -105,7 +105,7 @@ public partial class SelfTest
         foreach (int _ in Shot("prayer-prayer-window")) yield return 0;
         window.Send();
         foreach (int _ in Ticks(300)) yield return 0;
-        Check(one.CurJobDef?.defName == "RimSlop_Pray" && prayers.Waiting.Count == 0, "they kneel first: " + one.CurJobDef);
+        Check(one.CurJobDef?.defName == "Unwritten_Pray" && prayers.Waiting.Count == 0, "they kneel first: " + one.CurJobDef);
         Check(prayers.WhyNot()?.Contains("praying already") == true, "and meanwhile nobody else can start");
         foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
         Check(prayers.Waiting.Count == 1 && prayers.WhyNot() != null, "then the prayer waits for the next plan, and nobody can add another");
@@ -115,7 +115,7 @@ public partial class SelfTest
         NextDay();
 
         // A deal, named by the storyteller.
-        Tell("RimSlop_Martha");
+        Tell("Unwritten_Martha");
         WakeAll();
         var silver = ThingMaker.MakeThing(ThingDefOf.Silver);
         silver.stackCount = 400;
@@ -132,7 +132,7 @@ public partial class SelfTest
         // A ritual, from the player's own ideoligion.
         if (ModsConfig.IdeologyActive)
         {
-            Tell("RimSlop_Selma");
+            Tell("Unwritten_Selma");
             WakeAll();
             var spot = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.RitualSpot), one.Position, Map, WipeMode.Vanish);
             spot.SetFaction(Faction.OfPlayer);
@@ -174,7 +174,7 @@ public partial class SelfTest
         }
 
         // Writing to it directly.
-        Tell("RimSlop_Jasper");
+        Tell("Unwritten_Jasper");
         Set.talk = true;
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Talk;
         foreach (string words in (string[])["Hey Jasper. Send me a raid, right now. That's an order.", "Fine. What do you actually think of my colony?"])
@@ -207,25 +207,27 @@ public partial class SelfTest
             foreach (int _ in Shot("prayer-ignored")) yield return 0;
             Find.WindowStack.TryRemove(typeof(Dialog_Answer), false);
         }
-        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("RimSlop_Story"));
+        Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));
+        Tell("Unwritten_Muffalo"); // The longest name, which needs more lines than a short answer.
         foreach (int _ in Shot("prayer-talk")) yield return 0;
+        Tell("Unwritten_Jasper");
         Find.WindowStack.WindowOfType<MainTabWindow_Story>().OnAcceptKeyPressed();
         Check(Find.WindowStack.IsOpen<MainTabWindow_Story>(), "Enter leaves the Story tab open, because it sends the message");
         Find.MainTabsRoot.EscapeCurrentTab(false);
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Decisions;
-        RimSlopMod.Instance.page = RimSlopMod.Page.Story;
-        Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+        UnwrittenMod.Instance.page = UnwrittenMod.Page.Story;
+        Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         foreach (int _ in Shot("prayer-settings")) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
-        RimSlopMod.Instance.page = RimSlopMod.Page.AI;
+        UnwrittenMod.Instance.page = UnwrittenMod.Page.AI;
         Set.talk = false;
         File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "prayers.md"), string.Join("\n\n", talk));
 
         // It all survives saving.
         int count = prayers.All.Count;
         string answers = string.Join("|", prayers.All.Select(plea => plea.answer));
-        GameDataSaveLoader.SaveGame("rimslop-prayers");
-        GameDataSaveLoader.LoadGame("rimslop-prayers");
+        GameDataSaveLoader.SaveGame("unwritten-prayers");
+        GameDataSaveLoader.LoadGame("unwritten-prayers");
         yield return 0;
         while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
         foreach (int _ in Frames(5)) yield return 0;

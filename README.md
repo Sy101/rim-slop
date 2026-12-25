@@ -1,4 +1,4 @@
-# Rim Slop
+# Unwritten: AI Storyteller
 
 A RimWorld 1.7 mod that makes an AI the storyteller. It reads what is going on in your colony and decides what happens next: raids, traders, quests, weather, breakdowns, and events it makes up itself. It runs on your own AI plan, a free model on your computer, or an API key.
 
@@ -22,8 +22,8 @@ There is no ready-made download yet, so you build it once:
    dotnet build src -c Release
    ```
    If RimWorld is not in Steam's default folder, see [Build](#build).
-3. Copy the `mod` folder into RimWorld's `Mods` folder and name it `RimSlop`.
-4. Turn on Harmony and Rim Slop in the game's mod list.
+3. Copy the `mod` folder into RimWorld's `Mods` folder and name it `Unwritten`.
+4. Turn on Harmony and Unwritten in the game's mod list.
 
 ### Choose an AI
 
@@ -33,7 +33,7 @@ A small window comes up in the first colony you play with the mod.
 2. Click **Test the connection**. For a plan or Claude Code it only checks that you are signed in, which costs nothing. If you are not, it gives you the command to sign in and says where to paste it. For the others it sends one very short request.
 3. Close the settings, and pick an AI storyteller if you haven't yet.
 
-You find the same page later under **Options > Mod options > Rim Slop**. What you chose yourself is never changed.
+You find the same page later under **Options > Mod options > Unwritten**. What you chose yourself is never changed.
 
 | Service | What you need |
 |---|---|
@@ -65,7 +65,7 @@ It is always the AI you chose in the settings, but with a different personality:
 
 | Storyteller | What they want | What to expect |
 |---|---|---|
-| Rim Slop | A fair story | Balanced. Or write a **personality of your own**: click **Personality** on the storyteller screen, and **Portrait** to give it your own picture (PNG or JPG). Until then it is a plain hooded figure |
+| Large Language Muffalo | A fair story | Balanced. Or write a **personality of your own**: click **Personality** on the storyteller screen, and **Portrait** to give it your own picture (PNG or JPG). Until then it is a plain hooded figure |
 | Martha Mercy | You to feel at home | Guests, gifts and small worries. Few and weak big threats, and help when things go wrong |
 | Selma Saga | A tale worth telling | Few events, linked into threads that build up to a climax. Old enemies come back |
 | Jasper Jest | To laugh | Gifts with a catch, odd things at odd times, luck as absurd as the disasters |
@@ -133,7 +133,7 @@ If you pay with a key, the settings and the **Story** tab show the tokens used s
 
 ### Custom events (experimental add-on)
 
-**Rim Slop: Custom Events** is a separate mod, in the folder `custom-events`. Rim Slop is complete without it, and has no compiler and no way to run code from the AI.
+**Unwritten: Custom Events** is a separate mod, in the folder `custom-events`. Unwritten is complete without it, and has no compiler and no way to run code from the AI.
 
 **Know what it does before you turn it on:** it compiles and runs program code written by an AI on your computer, and it starts a second, hidden copy of RimWorld to test that code. It is experimental, and no check is perfect.
 
@@ -141,16 +141,16 @@ As a last resort, when neither the game's events nor the AI's own mix of buildin
 
 Each one takes several requests and memory for the second copy. The game is saved as "Before a custom event" just before one starts, except in commitment mode. Only Claude has written real ones so far, and big modded colonies are not tested.
 
-To install it, run this too, copy `custom-events/mod` into RimWorld's `Mods` folder as `RimSlopCustomEvents`, and turn it on below Rim Slop in the mod list:
+To install it, run this too, copy `custom-events/mod` into RimWorld's `Mods` folder as `UnwrittenCustomEvents`, and turn it on below Unwritten in the mod list:
 
 ```
 dotnet build custom-events/compiler -c Release
 dotnet build custom-events/src -c Release
 ```
 
-Then switch it on under **Options > Mod options > Rim Slop > Advanced**, where the add-on puts its part. A window reminds you of it once, after the welcome. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
+Then switch it on under **Options > Mod options > Unwritten > Advanced**, where the add-on puts its part. A window reminds you of it once, after the welcome. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
 
-Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Rim Slop, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
+Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Unwritten, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
 
 You can add or remove it in a running colony. Without it, custom events that were planned or going on are dropped, and a question that is still open becomes an ordinary letter.
 
@@ -168,7 +168,7 @@ The AI service gets a report on your colony: people with their past, health, moo
 | "The request limit per ... is reached" | Wait, or raise the request limit |
 | "... did not answer within ..." | Choose a smaller model or a lower reasoning level |
 | "... read only part of the report" | Raise the context length in Ollama or LM Studio |
-| Anything else | Click **Copy problem report** in the **Story** tab and paste it into [a new issue](https://github.com/Sy101/rim-slop/issues). It has the last request to the AI and its answer. API keys and your user name are left out, but your colony and spoilers are in it, so read it before you post it. If the game itself shows errors, add your `Player.log` too (that one can contain your user name), from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
+| Anything else | Click **Copy problem report** in the **Story** tab and paste it into [a new issue](https://github.com/Sy101/unwritten/issues). It has the last request to the AI and its answer. API keys and your user name are left out, but your colony and spoilers are in it, so read it before you post it. If the game itself shows errors, add your `Player.log` too (that one can contain your user name), from `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Logs` |
 
 ### Uninstalling
 
@@ -250,7 +250,7 @@ The add-on for custom events is a mod of its own in `custom-events/`:
 
 | File in `custom-events/` | Job |
 |---|---|
-| `src/CustomEventsMod.cs` | Its settings, and how it joins Rim Slop |
+| `src/CustomEventsMod.cs` | Its settings, and how it joins Unwritten |
 | `src/Workshop.cs` | From an idea to an event that runs. What is saved |
 | `src/EventWriter.cs`, `src/EventProtocol.cs`, `src/EventReference.cs` | Having the code written: the talk, its rules, and what the game offers |
 | `src/EventBuilder.cs`, `src/Allowed.cs`, `compiler/` | Compiling the code and checking what it may use |
@@ -262,7 +262,7 @@ The add-on for custom events is a mod of its own in `custom-events/`:
 
 ## For modders
 
-### Make your mod work with Rim Slop
+### Make your mod work with Unwritten
 
 Mostly, you do nothing. The AI picks from what is loaded:
 
@@ -276,7 +276,7 @@ Any other event with a base chance of 0 is left out, because its mod normally st
 
 ### Add a storyteller
 
-A personality is plain text in a `StorytellerDef`, so a mod needs no code for it. Copy one from [`Storyteller.xml`](mod/Defs/Storyteller.xml), with `ParentName="RimSlopStoryteller"`, make your mod load after Rim Slop, and change the `defName`, the name, the description, the two portraits and the text, which may have up to 1,500 characters. Say what the storyteller sends, how it leans on threats, what it does with a struggling and a thriving colony, and how it sounds.
+A personality is plain text in a `StorytellerDef`, so a mod needs no code for it. Copy one from [`Storyteller.xml`](mod/Defs/Storyteller.xml), with `ParentName="UnwrittenStoryteller"`, make your mod load after Unwritten, and change the `defName`, the name, the description, the two portraits and the text, which may have up to 1,500 characters. Say what the storyteller sends, how it leans on threats, what it does with a struggling and a thriving colony, and how it sounds.
 
 ### Add building blocks
 
@@ -297,15 +297,15 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 | Command | What it does |
 |---|---|
 | `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers, and what custom events may do. Build both mods first |
-| `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder. Rim Slop alone, without the add-on |
+| `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder. Unwritten alone, without the add-on |
 | `./test.ps1 -Custom` | About four minutes: a custom event from idea to event, with a real rehearsal. Then the same colony without the add-on, and with it again |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
 | `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
-| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `RIMSLOP_PERSONALITY` to a name such as `RimSlop_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\rimslop-test\<your checkout>\test\fake\prompt-*.txt`. An API key goes in `RIMSLOP_KEY` |
+| `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `UNWRITTEN_PERSONALITY` to a name such as `Unwritten_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\unwritten-test\<your checkout>\test\fake\prompt-*.txt`. An API key goes in `UNWRITTEN_KEY` |
 
 Several `./test.ps1` can run at once, up to three games at a time. Just start them in separate terminals. They wait while you play the game yourself.
 
-If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\RimSlop` and `Mods\RimSlopCustomEvents` to your checkout for your own game. Folders you copied there yourself are left alone.
+If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test.ps1`. It needs Harmony and [Leo - Events](https://steamcommunity.com/sharedfiles/filedetails/?id=3730168769) from the Steam Workshop. It takes `-RimWorldDir` and links `Mods\Unwritten` and `Mods\UnwrittenCustomEvents` to your checkout for your own game. Folders you copied there yourself are left alone.
 
 ### Add something
 

@@ -2,7 +2,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Comes up once, in the first colony that is started or loaded with the mod: the two things to set up, and how far they are.
 public class Dialog_Welcome : Window
@@ -18,10 +18,10 @@ public class Dialog_Welcome : Window
     internal static string Status(Settings settings)
     {
         var service = settings.Service;
-        if (RimSlopMod.Instance.Works) return RimSlopMod.Worked(service);
-        if (RimSlopMod.Instance.Looking) return "Looking for an AI on this computer...";
-        if (RimSlopMod.Instance.Failed) return "The test found a problem. The settings show what to do.";
-        if (settings.MissingWith(RimSlopMod.ShownPath(settings)) is { } missing)
+        if (UnwrittenMod.Instance.Works) return UnwrittenMod.Worked(service);
+        if (UnwrittenMod.Instance.Looking) return "Looking for an AI on this computer...";
+        if (UnwrittenMod.Instance.Failed) return "The test found a problem. The settings show what to do.";
+        if (settings.MissingWith(UnwrittenMod.ShownPath(settings)) is { } missing)
             return settings.Untouched ? "With a Claude, ChatGPT or Google AI plan,\na free model on your own computer, or an API key." : missing;
         return service.Program == null ? $"{service.Label} is chosen, but not tested yet."
             : $"{service.Label} was found, but not tested yet." + (service.Id == "antigravity" ? "\nAt your own risk: Google may ban you for this." : service.OnPlan ? "\nUsing a plan is at your own risk." : "");
@@ -30,19 +30,19 @@ public class Dialog_Welcome : Window
     public override void DoWindowContents(Rect inRect)
     {
         var settings = Settings.Current;
-        RimSlopMod.Instance.LookAround(settings);
+        UnwrittenMod.Instance.LookAround(settings);
         Verse.Text.Font = GameFont.Medium;
-        Widgets.Label(new Rect(0, 0, inRect.width, 34), "Welcome to Rim Slop");
+        Widgets.Label(new Rect(0, 0, inRect.width, 34), "Welcome to Unwritten");
         Verse.Text.Font = GameFont.Small;
         Widgets.Label(new Rect(0, 40, inRect.width, 24), "Thank you for downloading this mod! An AI can now tell the story of your colony.");
 
         // This window stays open below the other two, to come back to.
         height = 76;
-        bool works = RimSlopMod.Instance.Works;
+        bool works = UnwrittenMod.Instance.Works;
         if (Step(ref height, inRect.width, "Your AI", Status(settings), works, works ? "AI settings" : "Connect your AI"))
         {
-            RimSlopMod.Instance.page = RimSlopMod.Page.AI;
-            Find.WindowStack.Add(new Dialog_ModSettings(RimSlopMod.Instance));
+            UnwrittenMod.Instance.page = UnwrittenMod.Page.AI;
+            Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         }
         height += 10;
         var teller = Find.Storyteller.def;
@@ -51,7 +51,7 @@ public class Dialog_Welcome : Window
             Find.WindowStack.Add(new Page_SelectStorytellerInGame());
 
         var start = new Rect(inRect.center.x - ButtonSize.x / 2, inRect.height - ButtonSize.y, ButtonSize.x, ButtonSize.y);
-        TooltipHandler.TipRegion(start, "You can change all of this later: the settings are under Options > Mod options > Rim Slop.");
+        TooltipHandler.TipRegion(start, "You can change all of this later: the settings are under Options > Mod options > Unwritten.");
         if (Widgets.ButtonText(start, "Start playing")) Close();
     }
 
@@ -78,7 +78,7 @@ public class Dialog_Welcome : Window
     public override void PostClose()
     {
         base.PostClose();
-        RimSlopMod.Instance.test = null; // Kept until now, to show it here.
+        UnwrittenMod.Instance.test = null; // Kept until now, to show it here.
         Settings.Current.welcomed = true;
         Settings.Current.Write();
     }

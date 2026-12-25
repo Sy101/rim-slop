@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Text;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // Shows the AI what the game really offers, read from the game that is running. What it remembers from training is often an older version.
 public static class EventReference

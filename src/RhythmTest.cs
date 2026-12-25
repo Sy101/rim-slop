@@ -10,7 +10,7 @@ using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // The backup storyteller, its rhythm as the reference, and how big threats keep their distance from each other.
 public partial class SelfTest
@@ -112,13 +112,13 @@ public partial class SelfTest
         File.WriteAllText(broken, "no picture");
         Master.Portrait = Portrait.Add(pictures);
         string portrait = Master.Portrait;
-        GameDataSaveLoader.SaveGame("rimslop-backup");
+        GameDataSaveLoader.SaveGame("unwritten-backup");
         Check(Find.Storyteller.def == Catalog.Ours, "saving leaves the AI in charge: " + Find.Storyteller.def);
         Master.Backup = Named("Randy");
         Master.OwnPersonality = Protocol.Balanced;
         Master.Portrait = "";
         Check(Master.OwnPersonality == "" && Master.Personality == Protocol.Balanced, "the balanced personality doesn't count as one of the player's own");
-        var restarted = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        var restarted = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check(restarted.backup == "Randy", "the last choice is remembered");
         var ours = Master;
         var instance = AccessTools.Field(typeof(GameMaster), "instance");
@@ -133,14 +133,14 @@ public partial class SelfTest
             foreach (int _ in Frames(5)) yield return 0;
             Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
         }
-        foreach (int _ in Load("rimslop-backup")) yield return 0;
+        foreach (int _ in Load("unwritten-backup")) yield return 0;
         Check(OursTells(), "and so does loading: " + Find.Storyteller.def);
         Check(Master.Backup.defName == "Phoebe" && Master.Threats is [{ what: "RaidEnemy", by: "you", place: "home" }] && Master.ThreatsInAll == 1, $"the colony keeps its own backup storyteller and its threats: {Master.Backup.defName}, {Master.Threats.Count}");
         Check(Master.Personality.ReplaceLineEndings("\n") == "You are Bo.\n- Voice: \"dry\" (0)", "and the personality the player wrote: " + Master.Personality);
         var (normal, small) = (Catalog.Ours.portraitLargeTex, Catalog.Ours.portraitTinyTex);
         Portrait.Show(Master.Portrait, true);
         var cut = new Texture2D(2, 2);
-        cut.LoadImage(File.ReadAllBytes(Path.Combine(GenFilePaths.SaveDataFolderPath, "RimSlopPortraits", portrait)));
+        cut.LoadImage(File.ReadAllBytes(Path.Combine(GenFilePaths.SaveDataFolderPath, "UnwrittenPortraits", portrait)));
         Color32 upper = cut.GetPixel(290, 600), lower = cut.GetPixel(290, 20), side = cut.GetPixel(3, 20);
         bool Near(Color32 a, Color32 b) => Math.Abs(a.r - b.r) + Math.Abs(a.g - b.g) + Math.Abs(a.b - b.b) + Math.Abs(a.a - b.a) < 12;
         Check(Master.Portrait == portrait && (cut.width, cut.height) == (580, 620) && Near(upper, new Color32(230, 190, 90, 128)) && Near(lower, new Color32(20, 60, 140, 255)) && Near(side, lower), $"and the portrait, cut to size with its colours: {Master.Portrait}, {cut.width} x {cut.height}, {upper}, {lower}, {side}");
@@ -148,7 +148,7 @@ public partial class SelfTest
         Color32 faded = Catalog.Ours.portraitLargeTex.GetPixel(40, 20), kept = Catalog.Ours.portraitLargeTex.GetPixel(290, 20), whole = Catalog.Ours.portraitTinyTex.GetPixel(40, 20);
         Check(faded.a == 0 && kept.a == 255 && whole.a == 255, $"only the large one is clear where the game writes its text: {faded}, {kept}, {whole}");
         Portrait.Show("gone.png", true);
-        var plain = ContentFinder<Texture2D>.Get("RimSlop/Placeholder");
+        var plain = ContentFinder<Texture2D>.Get("Unwritten/Placeholder");
         Check(plain != normal && Catalog.Ours.portraitLargeTex == plain && Catalog.Ours.portraitTinyTex == plain, "without a picture, a storyteller the player wrote has the placeholder");
         Portrait.Show("", false);
         Check(Catalog.Ours.portraitLargeTex == normal && Catalog.Ours.portraitTinyTex == small, "and the balanced one its normal portraits");
@@ -157,25 +157,25 @@ public partial class SelfTest
         Check(refused != "", "a file that is no picture is refused: " + refused);
 
         // A save and settings from before all this.
-        string save = GenFilePaths.FilePathForSavedGame("rimslop-backup"), text = File.ReadAllText(save);
+        string save = GenFilePaths.FilePathForSavedGame("unwritten-backup"), text = File.ReadAllText(save);
         Check(text.Contains("<backup>Phoebe</backup>"), "the save holds the choice");
         var teller = System.Xml.Linq.XDocument.Parse(text).Descendants("storyteller").Single();
-        Check(teller.Element("def")?.Value == "Phoebe" && teller.Element("rimSlopStoryteller")?.Value == "RimSlop", "without the mod, the game would find the backup storyteller in it");
-        text = text.Replace("<def>Phoebe</def>", "<def>RimSlop</def>");
-        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<rimSlopStoryteller>\w+</rimSlopStoryteller>|<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
-        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*_RimSlopMod.xml").Single(), own = File.ReadAllText(file);
+        Check(teller.Element("def")?.Value == "Phoebe" && teller.Element("unwrittenStoryteller")?.Value == "Unwritten_Muffalo", "without the mod, the game would find the backup storyteller in it");
+        text = text.Replace("<def>Phoebe</def>", "<def>Unwritten_Muffalo</def>");
+        File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<unwrittenStoryteller>\w+</unwrittenStoryteller>|<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
+        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*_UnwrittenMod.xml").Single(), own = File.ReadAllText(file);
         File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
-        var old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+        var old = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check(old.backup == "Randy" && old.callLimit == Set.callLimit, "old settings with a harshness still load");
         foreach (var (written, limit, period) in new[] { ("", 40, Period.Hour), ("<callPeriod>Day</callPeriod>", 20, Period.Day), ("<callLimit>35</callLimit>", 35, Period.Hour), ("<callLimit>40</callLimit><callPeriod>Week</callPeriod>", 40, Period.Week) })
         {
             File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<callLimit>\d+</callLimit>|<callPeriod>\w+</callPeriod>", "").Replace("<standIn>", written + "<standIn>"));
-            old = LoadedModManager.ReadModSettings<Settings>(RimSlopMod.Instance.Content.FolderName, nameof(RimSlopMod));
+            old = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
             Check((old.callLimit, old.callPeriod) == (limit, period), $"settings with \"{written}\" give {limit} requests per {period}: {old.callLimit} per {old.callPeriod}");
         }
         File.WriteAllText(file, own);
         Find.StoryWatcher.statsRecord.numThreatBigs = 7;
-        foreach (int _ in Load("rimslop-backup")) yield return 0;
+        foreach (int _ in Load("unwritten-backup")) yield return 0;
         Check(OursTells(), "a save from before still loads our storyteller: " + Find.Storyteller.def);
         Check(Master.Backup.defName == "Randy" && Master.Threats.Count == 0 && Master.ThreatsInAll == Find.StoryWatcher.statsRecord.numThreatBigs, $"an old save takes over the value of the settings, and the game's own count: {Master.Backup.defName}, {Master.ThreatsInAll}");
         Check(Master.Personality == Protocol.Balanced, "and an old colony stays with the balanced personality");
@@ -185,7 +185,7 @@ public partial class SelfTest
         (plans, past) = ((List<Planned>)Master.Plans, (List<PastThreat>)Master.Threats);
         Master.Backup = Named("Cassandra");
         NoThreats();
-        var picky = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Picky");
+        var picky = DefDatabase<IncidentDef>.GetNamed("UnwrittenTest_Picky");
         var category = picky.category;
         picky.category = IncidentCategoryDefOf.ThreatBig;
         IncidentWorker_Picky.Needs = 0;
@@ -194,10 +194,10 @@ public partial class SelfTest
         var caravan = CaravanMaker.MakeCaravan([traveller], Faction.OfPlayer, Map.Tile, true);
         picky.Worker.TryExecute(new IncidentParms { target = caravan, points = 100, forced = true });
         string ambushed = ThreatsPart(Map);
-        Check(past is [{ place: "a caravan" }] && Master.AllowedTick(Map, Rare.BigThreat) == now + GameMaster.Gap(Rare.BigThreat) && ambushed.Contains("0 days ago: RimSlopTest_Picky, a caravan, sent by the game") && ambushed.Contains($"{Conversation.Hours(GameMaster.Gap(Rare.BigThreat))} hours from now"), "an ambush on a caravan counts for the gap: " + ambushed.Split('\n').Last());
+        Check(past is [{ place: "a caravan" }] && Master.AllowedTick(Map, Rare.BigThreat) == now + GameMaster.Gap(Rare.BigThreat) && ambushed.Contains("0 days ago: UnwrittenTest_Picky, a caravan, sent by the game") && ambushed.Contains($"{Conversation.Hours(GameMaster.Gap(Rare.BigThreat))} hours from now"), "an ambush on a caravan counts for the gap: " + ambushed.Split('\n').Last());
 
         // So a planned one has to wait, unless the player chose it.
-        const string Steps1 = """[{"do":"event","name":"RimSlopTest_Picky","target":"home"}]""";
+        const string Steps1 = """[{"do":"event","name":"UnwrittenTest_Picky","target":"home"}]""";
         Planned Due(bool promised) => new() { title = "Due", steps = Steps1, tick = now, giveUpTick = now + GenDate.TicksPerDay / 2, promised = promised };
         void Run(Planned item) => Steps.RunList(Json.Array(item.steps), new Scene(Master, Map, item));
         IncidentWorker_Picky.Fired.Clear();
@@ -211,7 +211,7 @@ public partial class SelfTest
         Check(IncidentWorker_Picky.Fired.Count == 2 && !Master.Plans.Any(item => item.title == "Due"), "and once the gap is over, planned ones do too");
 
         // The backup storyteller keeps away from the AI's threats, but not from its own.
-        var eager = new StorytellerDef { defName = "RimSlopTest_Eager", label = "eager", comps = [new StorytellerCompProperties_CategoryMTB { category = IncidentCategoryDefOf.ThreatBig, mtbDays = 0.0001f, allowedTargetTags = [IncidentTargetTagDefOf.Map_PlayerHome] }] };
+        var eager = new StorytellerDef { defName = "UnwrittenTest_Eager", label = "eager", comps = [new StorytellerCompProperties_CategoryMTB { category = IncidentCategoryDefOf.ThreatBig, mtbDays = 0.0001f, allowedTargetTags = [IncidentTargetTagDefOf.Map_PlayerHome] }] };
         DefDatabase<StorytellerDef>.Add(eager);
         var before = Master.Backup;
         Master.Backup = eager;

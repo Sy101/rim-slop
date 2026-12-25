@@ -7,7 +7,7 @@ using System.Xml;
 using RimWorld;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // What a custom event written by the AI builds on. Everything public or protected here can be used by that code, so it must stay harmless.
 // The AI's own class never ends up in a save: only the texts in Memory do.
@@ -37,7 +37,7 @@ public abstract class StoryEvent
     {
         var usable = options.Select(RunningEvent.Savable).Where(option => Text.Clean(option, 120) != "").Take(4).ToList();
         if (usable.Count == 0) throw new ArgumentException("Ask needs at least one option with a text.");
-        var letter = (ChoiceLetter_Custom)LetterMaker.MakeLetter(Colony.ForPlayer(Text.Clean(title, 60)), Colony.ForPlayer(Text.Clean(text, 900, lines: true)), DefDatabase<LetterDef>.GetNamed("RimSlop_CustomChoice"));
+        var letter = (ChoiceLetter_Custom)LetterMaker.MakeLetter(Colony.ForPlayer(Text.Clean(title, 60)), Colony.ForPlayer(Text.Clean(text, 900, lines: true)), DefDatabase<LetterDef>.GetNamed("Unwritten_CustomChoice"));
         letter.title = Colony.ForPlayer(Text.Clean(title, 60));
         letter.run = run.id;
         letter.options = usable;
@@ -168,9 +168,9 @@ public class ChoiceLetter_Custom : ChoiceLetter
         get
         {
             if (ArchivedOnly) { yield return Option_Close; yield break; }
-            foreach (string option in options) yield return new DiaOption(Colony.ForPlayer(RimSlop.Text.Clean(option, 120))) { resolveTree = true, action = () => Pick(option) };
+            foreach (string option in options) yield return new DiaOption(Colony.ForPlayer(Unwritten.Text.Clean(option, 120))) { resolveTree = true, action = () => Pick(option) };
             yield return Option_Postpone;
-            if (options.All(option => RimSlop.Text.Clean(option, 120) == "")) yield return Option_Close; // Or the player would be stuck with it when its time runs out.
+            if (options.All(option => Unwritten.Text.Clean(option, 120) == "")) yield return Option_Close; // Or the player would be stuck with it when its time runs out.
         }
     }
 

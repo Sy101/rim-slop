@@ -8,7 +8,7 @@ using RimWorld;
 using UnityEngine;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // The choice of the backup storyteller, and the player's own personality and portrait, on the game's own storyteller screen, below the description of ours.
 // The same screen is used for a new colony and in a running game. The colony exists before the first of them, so the choice always has a place.
@@ -25,7 +25,7 @@ public static class StorytellerScreen
     private static void Prefix()
     {
         try { Portrait.Show(GameMaster.Current?.Portrait ?? "", GameMaster.Current is { OwnPersonality: not "" }); }
-        catch (Exception e) { Log.WarningOnce("[Rim Slop] The portrait could not be shown. " + e, 0x51A8); }
+        catch (Exception e) { Log.WarningOnce("[Unwritten] The portrait could not be shown. " + e, 0x51A8); }
     }
 
     // Swaps the one call that writes the description, so everything below it moves down by itself.
@@ -53,7 +53,7 @@ public static class StorytellerScreen
         var place = list.Label(text, maxHeight, tip);
         if (!Catalog.IsOurs(chosen) || GameMaster.Current is not { } master) return place;
         try { Choose(list, master, chosen); }
-        catch (Exception e) { Log.WarningOnce("[Rim Slop] The choices for our storyteller could not be shown. " + e, 0x51A7); }
+        catch (Exception e) { Log.WarningOnce("[Unwritten] The choices for our storyteller could not be shown. " + e, 0x51A7); }
         finally { (GUI.color, Verse.Text.Anchor, Verse.Text.Font) = (Color.white, TextAnchor.UpperLeft, GameFont.Small); }
         return place;
     }

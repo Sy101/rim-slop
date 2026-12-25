@@ -9,7 +9,7 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
-namespace RimSlop;
+namespace Unwritten;
 
 // What the AI knows: people, its own plans, what came of them, and every place of the player.
 public partial class SelfTest
@@ -167,7 +167,7 @@ public partial class SelfTest
         Check(bareLine.Contains("male 50") && bareFile.Contains("50 years old") && bareFile.Contains("Wears: "), "somebody without a past, skills, needs and genes: " + bareLine);
 
         // A broken mod costs what it breaks and no more.
-        var harmony = new Harmony("Sy101.RimSlop.Broken");
+        var harmony = new Harmony("Sy101.Unwritten.Broken");
         var label = AccessTools.PropertyGetter(typeof(Trait), nameof(Trait.LabelCap));
         harmony.Patch(label, new HarmonyMethod(typeof(SelfTest), nameof(ThrowsForOne)));
         unlucky = rich;
