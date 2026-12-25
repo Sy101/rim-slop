@@ -85,11 +85,11 @@ public class MainTabWindow_Story : MainTabWindow
             string noChapter = master.WritesChapter ? "The chapter is being written." : ChapterWriter.WhyNot(master);
             var write = new Rect(body.xMax - 270, body.y, 135, 28);
             TooltipHandler.TipRegion(write, noChapter ?? $"Let {Find.Storyteller.def.LabelCap} write a short chapter about what happened since the last one. This sends one request to {settings.Service.Label}.");
-            if (Widgets.ButtonText(write, master.WritesChapter ? "Writing..." : "Write a chapter", active: noChapter == null)) master.WriteChapter();
+            if (Button(write, master.WritesChapter ? "Writing..." : "Write a chapter", noChapter == null)) master.WriteChapter();
 
             var copy = new Rect(body.xMax - 125, body.y, 125, 28);
             TooltipHandler.TipRegion(copy, "Copy the history as text, from the first day on, to keep or share it. To copy a chapter, open it.");
-            if (Widgets.ButtonText(copy, "Copy history", active: master.Chronicle.Count > 0))
+            if (Button(copy, "Copy history", master.Chronicle.Count > 0))
             {
                 GUIUtility.systemCopyBuffer = History(master);
                 Messages.Message("The colony history is on your clipboard.", MessageTypeDefOf.NeutralEvent, historical: false);
@@ -109,6 +109,15 @@ public class MainTabWindow_Story : MainTabWindow
     // The same as the page shows, but without the chapters, and the oldest first, so that it reads as a story.
     internal static string History(GameMaster master) =>
         $"{Faction.OfPlayer.Name}: colony history\n\n" + string.Join("\n", master.Chronicle.Select(line => $"{When(line.tick)}: {Text.ForPlayer(line.text)}"));
+
+    // The game's own looks the same whether it can be clicked or not.
+    private static bool Button(Rect rect, string label, bool active)
+    {
+        GUI.color = active ? Color.white : Color.gray;
+        bool clicked = Widgets.ButtonText(rect, label, active: active);
+        GUI.color = Color.white;
+        return clicked;
+    }
 
     private static string Details(GameMaster master)
     {
