@@ -129,6 +129,9 @@ public class GameMaster : GameComponent
     private bool fighting;
     private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
     private bool planAgainSoon;
+    private bool readyToPlan, clicked; // Only when the player sends every request.
+    private object told = new(); // The service that the letter about it names. At first none of them, so that a letter from the save is taken away.
+    private float clickedAt = -1;
 
     public GameMaster(Game game)
     {
@@ -145,7 +148,7 @@ public class GameMaster : GameComponent
     private static int Now => Find.TickManager.TicksGame;
 
     // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
-    public bool AiInCharge => Active && Settings.Current.aiOn && (Now < coveredUntil || (failures == 0 && Thinking));
+    public bool AiInCharge => Active && Settings.Current.aiOn && (Now < coveredUntil || (failures == 0 && Thinking && talk?.AwaitsClick != true));
 
     // The normal storyteller that stands in, and whose rhythm is the AI's reference. If its mod is gone, Cassandra.
     public StorytellerDef Backup
@@ -161,6 +164,7 @@ public class GameMaster : GameComponent
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
     public bool Thinking => talk != null || scan != null;
+    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.askFirst && (readyToPlan || talk?.AwaitsClick == true || workshop.AwaitsClick);
     public string Problem => problem;
     public string Notes => notes;
     public int NextPlanTick => nextPlanTick;
@@ -195,9 +199,30 @@ public class GameMaster : GameComponent
     public override void GameComponentUpdate()
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
+        Work();
+        object asks = AwaitsClick ? Settings.Current.Service : null;
+        if (told == asks) return;
+        TakeLetter();
+        if (asks != null)
+        {
+            told = asks;
+            Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("RimSlop_Send")));
+        }
+    }
+
+    // Also out of the game's list of old letters, or every request would leave one there.
+    private void TakeLetter()
+    {
+        told = null;
+        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.LetterStack.RemoveLetter(letter);
+        foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
+    }
+
+    private void Work()
+    {
         if (Active) workshop.Update();
         else workshop.Stop();
-        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; return; }
+        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; scan = null; readyToPlan = clicked = false; return; }
         if (talk == null || !talk.Poll()) return;
         var done = talk;
         talk = null;
@@ -208,9 +233,12 @@ public class GameMaster : GameComponent
     private void StartPlanning()
     {
         if (Thinking || !Settings.Current.aiOn || Now < nextPlanTick) return;
+        readyToPlan = false;
         if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
+        if (Settings.Current.askFirst && !clicked) { readyToPlan = true; return; }
+        clicked = false;
         try { scan = new Scan(); }
         catch (Exception e) { ReportFailed(e); }
     }
@@ -241,7 +269,22 @@ public class GameMaster : GameComponent
 
     public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
-    public void PlanNow() => nextPlanTick = Now;
+    // By the player: that is the click for its first request too.
+    public void PlanNow(bool byPlayer = false) => (nextPlanTick, clicked) = (Now, clicked || byPlayer);
+
+    // The second half of a double click is not meant for the next request, nor for "Plan now".
+    public bool JustClicked => UnityEngine.Time.realtimeSinceStartup < clickedAt + 0.5f;
+
+    // The player sends what is ready: one click, one request. Does nothing if nothing waits, because the alert can still be clicked for a moment after that.
+    public void Click()
+    {
+        if (!AwaitsClick || JustClicked) return;
+        clickedAt = UnityEngine.Time.realtimeSinceStartup;
+        if (talk?.AwaitsClick == true) talk.Click();
+        else if (readyToPlan) (clicked, readyToPlan) = (true, false);
+        else workshop.Click();
+        TakeLetter(); // If something else is waiting too, it gets its own.
+    }
 
     // The player may just have fixed what was wrong.
     public void TryAgain()
@@ -259,6 +302,7 @@ public class GameMaster : GameComponent
 
     private void PlanningFailed(string why, bool limit = false, bool unsent = false)
     {
+        clicked = false; // It was for this try.
         bool known = (limit || unsent) && why == problem;
         problem = why;
         if (unsent) failures = Math.Max(failures, 1); // Trying again costs nothing, so the wait doesn't grow.

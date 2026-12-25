@@ -23,6 +23,7 @@ public class Settings : ModSettings
     public static readonly Regex ModelName = new(@"^[A-Za-z0-9~][\w.:/@\[\]-]{0,99}$"); // Never starts with a dash, so it can't be read as an option.
 
     public bool aiOn = true;
+    public bool askFirst; // Every request waits for the player's click.
     public string service = "claude";
     public string model = "sonnet";
     public string address = Service.LocalAddress; // Only for a local model.
@@ -115,6 +116,7 @@ public class Settings : ModSettings
     public override void ExposeData()
     {
         Scribe_Values.Look(ref aiOn, "aiOn", true);
+        Scribe_Values.Look(ref askFirst, "askFirst");
         Scribe_Values.Look(ref service, "service", "claude");
         Scribe_Values.Look(ref model, "model", "sonnet");
         Scribe_Values.Look(ref address, "address", Service.LocalAddress);
@@ -263,6 +265,8 @@ public class RimSlopMod : Mod
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
         var service = settings.Service;
         if (settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, service.Program == null ? missing : $"{missing} Install it and sign in, or enter where it is under Advanced.");
+        if (service.OnPlan) Warn(list, "Use at your own risk: " + (service.Id == "antigravity" ? "Google may ban you from Antigravity for using it through another app, like this mod."
+            : "using your plan through a mod is probably fine, but you never know, and a ban is possible.") + " An API key or a local model is safer. You can also choose to send each request yourself, under Advanced.");
 
         if (service.Local)
         {
@@ -293,6 +297,7 @@ public class RimSlopMod : Mod
         var (service, program) = (settings.Service, ShownPath(settings));
         if (program == null) return;
         if (service.Id == "antigravity") { Hint(list, "To see how much of your plan is used, run \"agy usage\" in a terminal."); return; }
+        if (!service.OnPlan) return;
         if (plan == null || planOf != (service, program)) (planOf, plan) = ((service, program), Task.Run(() => Programs.PlanLimits(service, program, default)));
         if (!plan.IsCompleted)
         {
@@ -404,10 +409,10 @@ public class RimSlopMod : Mod
         if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
         if (service.Program != null && settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, missing);
         if (service.Local) ApiKey(list, settings);
+        list.CheckboxLabeled("Ask me before each request", ref settings.askFirst, "Nothing is sent to the AI until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. If you don't click, your backup storyteller takes over once the last plan has run out.");
         list.GapLine();
 
-        list.Label("The most the AI is told about your colony");
-        Hint(list, "More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : "."));
+        list.Label("The most the AI is told about your colony", -1, new TipSignal("More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : ".")));
         settings.peopleListed = Slide(list, "People", settings.peopleListed, 5, 100, tooltip: "Colonists come first, then prisoners. The AI can still look up someone who is left out.");
         settings.factionsListed = Slide(list, "Factions", settings.factionsListed, 5, 60);
         settings.settlementsListed = Slide(list, "Settlements nearby", settings.settlementsListed, 3, 40, tooltip: "The nearest ones of other factions come first.");
