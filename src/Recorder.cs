@@ -52,9 +52,12 @@ public static class Recorder
     [HarmonyPatch(typeof(IncidentWorker), nameof(IncidentWorker.TryExecute))]
     private static class EventHook
     {
-        private static void Postfix(IncidentWorker __instance, IncidentParms parms, bool __result)
+        // Asked before it runs, because the event itself may take the last one away.
+        private static void Prefix(IncidentWorker __instance, IncidentParms parms, out bool __state) => __state = Catalog.NobodyThere(__instance.def, parms.target);
+
+        private static void Postfix(IncidentWorker __instance, IncidentParms parms, bool __result, bool __state)
         {
-            if (!__result || Current.ProgramState != ProgramState.Playing) return;
+            if (!__result || __state || Current.ProgramState != ProgramState.Playing) return;
             Safely(master =>
             {
                 string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };

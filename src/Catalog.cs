@@ -84,6 +84,9 @@ public static class Catalog
     // Never pile a big threat on top of a fight that is still going on, or on that siege.
     public static bool NoBigThreatNow(IIncidentTarget target) => target is Map map && (map.dangerWatcher.DangerRating == StoryDanger.High || ShipSiege(map));
 
+    // With none of the player's free people on the map, the game says yes to some events and then does nothing (IncidentWorker.TryExecute).
+    public static bool NobodyThere(IncidentDef def, IIncidentTarget target) => def.requireColonistsPresent && target is Map map && map.mapPawns.FreeColonistsSpawnedCount == 0;
+
     public static string Describe(Def def)
     {
         string line = def.defName;
@@ -108,6 +111,7 @@ public sealed class Scan
 {
     private const double MillisecondsPerTick = 1.0;
 
+    public readonly Map Map = Colony.Home; // The "home" in Events.
     public readonly List<(string place, IncidentDef def)> Events = [];
     public readonly List<QuestScriptDef> Quests = [];
     private readonly Queue<(string place, IIncidentTarget target, Def def)> left = new();
@@ -116,7 +120,7 @@ public sealed class Scan
     public Scan()
     {
         // One place after the other: the game remembers an event's last answer for the rest of the tick, whatever the place.
-        foreach (var (key, target) in Colony.Places())
+        foreach (var (key, target) in Colony.Places(Map))
         {
             points[target] = StorytellerUtility.DefaultThreatPointsNow(target);
             foreach (var def in Catalog.Events.Where(def => def.TargetAllowed(target))) left.Enqueue((key, target, def));
@@ -152,6 +156,7 @@ public sealed class Scan
 
     private bool CanHappen(IncidentDef incident, IIncidentTarget target)
     {
+        if (Catalog.NobodyThere(incident, target)) return false;
         if (incident.diseaseIncident != null)
         {
             var biome = target is Map map ? map.Biome : Find.WorldGrid[target.Tile]?.PrimaryBiome;

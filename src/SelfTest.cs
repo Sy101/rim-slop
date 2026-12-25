@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using HarmonyLib;
@@ -493,7 +494,12 @@ public partial class SelfTest(Game game) : GameComponent
         Set.program = typed;
         Check(RimSlopMod.ShownPath(Set) == typed, "and a typed location counts at once");
 
+        foreach (int _ in BrokenReports()) yield return 0;
+
         foreach (int _ in EveryBlock()) yield return 0;
+
+        foreach (int _ in TwoColonies()) yield return 0;
+        three = Map.mapPawns.FreeColonistsSpawned.First(pawn => pawn.thingIDNumber == three.thingIDNumber); // The game was loaded again.
 
         foreach (int _ in WebService()) yield return 0;
 
@@ -577,6 +583,166 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Asked == asked && Master.Problem == "" && Master.Plans.Any(item => item.title == "From the web"), "a web service makes the plan, without Claude Code: " + Master.Problem);
         Check(body.IsCompletedSuccessfully && JsonNode.Parse(body.Result) is { } request && (string)request["model"] == "qwen3:8b" && ((string)request["messages"][1]["content"]).Contains("CAN HAPPEN NOW"), "it got the model name and the report");
         (Set.service, Set.model) = ("claude", "sonnet");
+    }
+
+    private static int tried, stoodIn;
+    private static void Break() => throw new InvalidOperationException($"broken report {++tried}");
+    private static bool StandInstead() { stoodIn++; return false; }
+
+    // Whatever breaks before the AI is asked, the player hears of it and the stand-in takes over.
+    private static IEnumerable<int> BrokenReports()
+    {
+        void Put(string name, object value) => AccessTools.Field(typeof(GameMaster), name).SetValue(Master, value);
+        var harmony = new Harmony("Sy101.RimSlop.Broken");
+        var breaks = new HarmonyMethod(typeof(SelfTest), nameof(Break));
+        harmony.Patch(AccessTools.Method(typeof(StandIn), nameof(StandIn.Run)), new HarmonyMethod(typeof(SelfTest), nameof(StandInstead))); // Only counted, so that no raid spoils the rest.
+        foreach (var part in (MethodBase[])[AccessTools.Constructor(typeof(Scan)), AccessTools.Method(typeof(Scan), nameof(Scan.Tick)), AccessTools.Method(typeof(Briefing), nameof(Briefing.Write))])
+        {
+            Put("failures", 0);
+            Put("problem", "");
+            Put("coveredUntil", 0);
+            tried = 0;
+            int asked = Asked;
+            harmony.Patch(part, breaks);
+            Master.PlanNow();
+            for (int i = 0; i < 6000 && tried == 0; i++) Find.TickManager.DoSingleTick();
+            int next = Master.NextPlanTick - Find.TickManager.TicksGame;
+            stoodIn = 0;
+            foreach (int _ in Ticks(Storyteller.CheckInterval + 10)) yield return 0;
+            harmony.Unpatch(part, HarmonyPatchType.Prefix, harmony.Id);
+            Check(tried == 1 && Asked == asked && next >= GenDate.TicksPerHour && Master.Problem.Contains("broken report 1"), $"when {part.DeclaringType.Name}{part.Name} breaks, the player is told and it is not tried again at once: {tried} times, next in {next} ticks. {Master.Problem}");
+            Check(!Master.Thinking && !Master.AiInCharge && stoodIn > 0 && new Alert_StandIn().GetReport().active, $"and the stand-in runs, with an alert: {stoodIn}");
+        }
+        harmony.UnpatchAll(harmony.Id);
+        Say(Answer());
+        foreach (int _ in PlanRound()) yield return 0;
+        Check(Master.Problem == "" && Master.AiInCharge, "once the report works again, the AI is back: " + Master.Problem);
+
+        harmony.Patch(AccessTools.Method(typeof(Briefing), nameof(Briefing.ForWriter)), breaks);
+        Set.customEvents = true;
+        Workshop.Add(new Draft { id = -4, title = "Never begun", idea = "x", due = Find.TickManager.TicksGame + 3 * GenDate.TicksPerDay });
+        Workshop.Update();
+        Set.customEvents = false;
+        harmony.UnpatchAll(harmony.Id);
+        Check(Workshop.Drafts.Count == 0 && Master.Decisions[^1].text.Contains("Never begun"), "a custom event that breaks before it is written is given up: " + Master.Decisions[^1].text);
+    }
+
+    private static (Settlement place, Map map) SecondColony()
+    {
+        TileFinder.TryFindNewSiteTile(out var tile, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
+        var place = SettleUtility.AddNewHome(tile, Faction.OfPlayer);
+        return (place, GetOrGenerateMapUtility.GetOrGenerateMap(tile, new IntVec3(100, 1, 100), null));
+    }
+
+    // Two colonies: first the second one has nobody in it, then it becomes the bigger one.
+    private static IEnumerable<int> TwoColonies()
+    {
+        var plans = (List<Planned>)Master.Plans;
+        plans.Clear();
+        var runDue = AccessTools.Method(typeof(GameMaster), "RunDue");
+        void Due(string title) // Without letting any time pass.
+        {
+            foreach (var item in Master.Plans.Where(item => item.title == title)) item.tick = Find.TickManager.TicksGame;
+            runDue.Invoke(Master, null);
+        }
+        var home = Map;
+        var (colony, away) = SecondColony();
+        yield return 0;
+        int homeId = home.uniqueID, awayId = away.uniqueID;
+
+        var picky = DefDatabase<IncidentDef>.GetNamed("RimSlopTest_Picky");
+        IncidentWorker_Picky.Needs = 0;
+        IncidentWorker_Picky.Fired.Clear();
+        picky.requireColonistsPresent = true;
+        const string Visit = """[{"do":"event","name":"RimSlopTest_Picky","target":"home","title":"Odd strangers","text":"They wave.","if_not":"They found nobody."}]""";
+        int Logged() => Master.Log.Count(line => line.text.Contains("RimSlopTest_Picky"));
+        int logged = Logged();
+        void Come(int giveUpTick) => Steps.RunList(Json.Array(Visit), new Scene(Master, away, new Planned { title = "Far guests", mapId = awayId, giveUpTick = giveUpTick }));
+        Come(Find.TickManager.TicksGame + 60_000);
+        Check(plans is [{ title: "Far guests" } waiting] && waiting.mapId == awayId && IncidentWorker_Picky.Fired.Count == 0 && Letter("Odd strangers") == null && Letter("Far guests") == null && Logged() == logged, "an event that needs people waits while nobody is there, and nothing is told");
+        plans.Clear();
+        Come(Find.TickManager.TicksGame);
+        Check(plans.Count == 0 && IncidentWorker_Picky.Fired.Count == 0 && Letter("Odd strangers") == null && Letter("Far guests") is ChoiceLetter { Text: var sorry } && sorry.Resolve() == "They found nobody." && Logged() == logged, "in the end the player hears why it never came");
+        bool saysYes = picky.Worker.TryExecute(StorytellerUtility.DefaultParmsNow(picky.category, away));
+        Check(saysYes && IncidentWorker_Picky.Fired.Count == 0 && Logged() == logged, "one that the game or a mod starts there is not written down either");
+        var scan = new Scan();
+        while (!scan.Tick()) yield return 0;
+        Check(scan.Events.Contains(("home", picky)) && !scan.Events.Contains(("map" + awayId, picky)), "and the AI is not told that it can happen there");
+        Pawn Settler() => (Pawn)GenSpawn.Spawn(PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer), CellFinder.RandomClosewalkCellNear(away.Center, away, 10), away);
+        var only = Settler();
+        IncidentWorker_Picky.Then = () => only.Destroy();
+        picky.Worker.TryExecute(StorytellerUtility.DefaultParmsNow(picky.category, away));
+        IncidentWorker_Picky.Then = null;
+        Check(only.Destroyed && IncidentWorker_Picky.Fired.Count == 1 && Logged() == logged + 1, "one that takes the last person away did happen");
+        picky.requireColonistsPresent = false;
+
+        // The second colony becomes the main one while the AI is still thinking about the first.
+        string sky = Rolls.PossibleWeather(home)[0].defName;
+        Say(Answer("""
+            [{"title":"Deal","in_hours":20,"steps":[{"do":"letter","title":"A deal","text":"Pay?","choices":[{"label":"Yes","steps":[{"do":"take_items","name":"Steel","amount":10},{"do":"delay","hours":20},{"do":"items","name":"Steel","amount":7}]},{"label":"No","steps":[]}]}]},
+             {"title":"Gift","in_hours":20,"steps":[{"do":"delay","hours":20},{"do":"items","name":"Steel","amount":3}]}]
+            """, ""","weather":[{"name":"SKY","hours":5},{"name":"SKY","hours":5}]""".Replace("SKY", sky)));
+        Master.PlanNow();
+        var talk = AccessTools.Field(typeof(GameMaster), "talk");
+        for (int i = 0; i < 6000 && talk.GetValue(Master) == null; i++) Find.TickManager.DoSingleTick();
+        int settlers = home.mapPawns.FreeColonistsSpawnedCount + 1;
+        for (int i = 0; i < settlers; i++) Settler();
+        while (Master.Thinking) yield return 0;
+        Check(Colony.Home == away && Master.Problem == "" && plans.Count == 2 && plans.All(item => item.mapId == homeId) && Master.Sky.Any(entry => entry.mapId == homeId) && Master.Sky.All(entry => entry.mapId != awayId), "a plan and its weather belong to the colony the report was about: " + Master.Problem);
+        int Steel(Map map) => Colony.Stock(map, ThingDefOf.Steel).Sum(thing => thing.stackCount) + map.listerThings.ThingsInGroup(ThingRequestGroup.ActiveTransporter).OfType<IThingHolder>().Sum(pod => ThingOwnerUtility.GetAllThingsRecursively(pod).Where(thing => thing.def == ThingDefOf.Steel).Sum(thing => thing.stackCount));
+        foreach (var thing in Colony.Stock(away, ThingDefOf.Steel).ToList()) thing.Destroy();
+        var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
+        bar.stackCount = 60;
+        GenPlace.TryPlaceThing(bar, home.mapPawns.FreeColonistsSpawned.First().Position, home, ThingPlaceMode.Near);
+        int had = Steel(home);
+        Due("Deal");
+        Due("Gift");
+
+        GameDataSaveLoader.SaveGame("rimslop-two");
+        GameDataSaveLoader.LoadGame("rimslop-two");
+        yield return 0;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        foreach (int _ in Frames(5)) yield return 0;
+        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        plans = (List<Planned>)Master.Plans;
+        (home, away) = (Find.Maps.Find(map => map.uniqueID == homeId), Find.Maps.Find(map => map.uniqueID == awayId));
+        colony = (Settlement)away.Parent;
+
+        var deal = (ChoiceLetter_Story)Letter("A deal");
+        Check(Colony.Home == away && deal.mapId == homeId && Steel(home) == had && Steel(away) == 0 && !deal.Choices.First().disabled, $"after loading, the letter still asks the first colony, which can pay: {deal.mapId}, steel {Steel(home)} and {Steel(away)}");
+        deal.Choices.First().action();
+        Check(Steel(home) == had - 10 && plans.Any(item => item.title == "Deal" && item.mapId == homeId && item.promised), $"it pays, and what it paid for is meant for it: steel {had} to {Steel(home)}");
+        Due("Deal");
+        Due("Deal"); // After the delay.
+        Due("Gift");
+        Check(plans.Count == 0 && Steel(home) == had && Steel(away) == 0, $"and the delayed gifts land there: steel {Steel(home)} and {Steel(away)}, still planned {plans.Count}");
+
+        IIncidentTarget Where(string target, Map map)
+        {
+            IncidentWorker_Picky.At = null;
+            Steps.RunList(Json.Array($$"""[{"do":"event","name":"RimSlopTest_Picky","target":"{{target}}"}]"""), new Scene(Master, map, new Planned { title = "Where", giveUpTick = Find.TickManager.TicksGame }));
+            return IncidentWorker_Picky.At;
+        }
+        Check(Where("home", home) == home && Where("home", away) == away && Where("map" + awayId, home) == away && Where("map" + homeId, away) == home, "events go to the colony the plan meant, whichever is the main one now");
+        var check = new Check(scan, home) { At = "test", InChoice = true };
+        Steps.CheckList(Json.Array($$"""[{"do":"event","name":"RimSlopTest_Picky","target":"map{{awayId}}"},{"do":"event","name":"RimSlopTest_Picky","target":"home"}]"""), check);
+        Check(check.Errors.Count == 0, "and are checked with the names from the report: " + string.Join("; ", check.Errors));
+
+        // A question to the second colony, which is then given up.
+        Steps.RunList(Json.Array("""[{"do":"letter","title":"Last deal","text":"Pay?","choices":[{"label":"Yes","steps":[{"do":"take_items","name":"Steel","amount":10},{"do":"items","name":"Steel","amount":4}]},{"label":"No","steps":[]}]}]"""), new Scene(Master, away, new Planned { title = "Last deal" }));
+        var last = (ChoiceLetter_Story)Letter("Last deal");
+        Check(last.mapId == awayId && last.Choices.First().disabled, "a colony can't pay with what another one has");
+        foreach (var pawn in away.mapPawns.FreeColonistsSpawned.ToList()) pawn.Destroy();
+        bool empty = Colony.HomeOf(awayId) == away; // Nobody there right now, but still the player's.
+        colony.SetFaction(Find.FactionManager.RandomEnemyFaction());
+        bool left = Colony.HomeOf(awayId) == home;
+        Current.Game.DeinitAndRemoveMap(away, false);
+        if (!colony.Destroyed) colony.Destroy();
+        Check(empty && left && Colony.HomeOf(awayId) == home && Colony.HomeOf(-1) == home, $"when a colony is gone, the main one takes its place, but not while it is only empty: {empty}, {left}");
+        last.Choices.First().action();
+        Due("Last deal");
+        Check(Steel(home) == had - 6 && plans.Count == 0, $"and pays and gets what was meant for it: steel {had} to {Steel(home)}");
+        Check(Map == home, "the test goes on at home");
     }
 
     // Every building block passes the check and does its thing in the game. Delay and chance are covered by the choice above.
@@ -964,10 +1130,8 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (var pawn in Map.mapPawns.FreeColonistsSpawned) pawn.mindState.mentalStateHandler.CurState?.RecoverFromState();
 
         // A second colony has its own machines, parties and raids.
-        TileFinder.TryFindNewSiteTile(out var elsewhere, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
-        var colony = SettleUtility.AddNewHome(elsewhere, Faction.OfPlayer);
         var home = Map;
-        var away = GetOrGenerateMapUtility.GetOrGenerateMap(elsewhere, new IntVec3(100, 1, 100), null);
+        var (colony, away) = SecondColony();
         yield return 0;
         var distant = (Building)GenSpawn.Spawn(ThingMaker.MakeThing(DefDatabase<ThingDef>.AllDefs.First(def => def.HasComp(typeof(CompBreakdownable)) && def.size.Area == 1 && !def.MadeFromStuff)), away.Center, away);
         distant.SetFaction(Faction.OfPlayer);
@@ -1562,6 +1726,8 @@ public class IncidentWorker_Picky : IncidentWorker
 {
     public static float Needs;
     public static readonly List<float> Dice = [], Fired = [];
+    public static IIncidentTarget At;
+    public static Action Then;
 
     protected override bool CanFireNowSub(IncidentParms parms)
     {
@@ -1572,6 +1738,8 @@ public class IncidentWorker_Picky : IncidentWorker
     protected override bool TryExecuteWorker(IncidentParms parms)
     {
         Fired.Add(parms.points);
+        At = parms.target;
+        Then?.Invoke();
         return true;
     }
 }
