@@ -164,7 +164,7 @@ static async Task<int> Checks()
     Check(Hide(Harmless) == Harmless, "the rest of a report stays as it is: " + Hide(Harmless));
     Check(Text.WithoutPrivate("昨晚小明死了, 昨晚Rose死了, Rosemary", [], ["小明", "Rose"]) == "昨晚(user)死了, 昨晚(user)死了, Rosemary", "private: a user name in a language without spaces");
     Check(Text.WithoutPrivate("пират Ира", [], ["Ира"]) == "пират (user)", "private: a user name is not looked for inside other words");
-    Check(Text.WithoutPrivate(@"C:\Users\Felix Smith\a C:\Users\felix.ACME\b C:\Users\Felix Old\c, no C:\Users\Felix here", [], ["Felix", "Felix Smith"]) == @"C:\Users\(user)\a C:\Users\(user)\b C:\Users\(user)\c, no C:\Users\(user) here", "private: a folder that is called more than the user");
+    Check(Text.WithoutPrivate(@"C:\Users\Felix Smith\a C:\Users\felix.ACME\b C:\Users\Felix Old\c, no C:\Users\Felix here, Felix Smith", [], ["Felix", "Felix Smith"]) == @"C:\Users\(user)\a C:\Users\(user)\b C:\Users\(user)\c, no C:\Users\(user) here, (user)", "private: a folder that is called more than the user");
     string tokens = Text.WithoutPrivate("abcdef-123456 AIzaSyA1b2C3 ya29.a0Ab12 AQ.Ab8RN6 org-ZyXwVuTs12345678 claude-code@2.1.0", ["abcdef", "abcdef-123456"], []);
     Check(tokens == "(key) (key) (key) (key) (key) claude-code@2.1.0", "private: the longest key first, Google's keys and OpenAI's accounts, but no version numbers: " + tokens);
     var quick = Stopwatch.StartNew();
