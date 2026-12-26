@@ -2,7 +2,7 @@
 <Defs>
   <!-- The AI plays every storyteller that has the Personality extension. README.md says how another mod adds one. -->
   <StorytellerDef Name="UnwrittenStoryteller" ParentName="BaseStoryteller" Abstract="True">
-    <!-- BaseStoryteller's list without everything on a random timer, because the AI starts those. -->
+    <!-- BaseStoryteller's list without everything on a random timer, because the AI starts those, plus what each of the game's own storytellers adds to it. -->
     <comps Inherit="False">
       <li Class="StorytellerCompProperties_SingleOnceFixed">
         <fireAfterDaysPassed>20</fireAfterDaysPassed>

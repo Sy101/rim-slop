@@ -369,6 +369,7 @@ public class GameMaster : GameComponent
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
         addOn.Cancel(plan.Cancel);
         plan.Extra?.Invoke();
+        // From now, not from the report: a long think at full speed can take a day, and everything would come at once.
         foreach (var item in plan.Events)
             Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours), mapId: plan.MapId).why = item.Why;
         if (plan.Weather.Count > 0 && Colony.HomeOf(plan.MapId) is { } map)

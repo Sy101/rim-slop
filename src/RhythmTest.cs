@@ -113,7 +113,7 @@ public partial class SelfTest
         Master.Portrait = "";
         Check(Master.OwnPersonality == "" && Master.Personality == Protocol.Balanced, "the balanced personality doesn't count as one of the player's own");
         var restarted = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
-        Check(restarted.backup == "Randy", "the last choice is remembered");
+        Check(restarted.backup == "Randy" && (restarted.callLimit, restarted.callPeriod) == (Set.callLimit, Set.callPeriod), "the last choice and the request limit are remembered");
         var ours = Master;
         var instance = AccessTools.Field(typeof(GameMaster), "instance");
         Check(new GameMaster(Current.Game).Backup.defName == "Randy", "and a new colony begins with it");

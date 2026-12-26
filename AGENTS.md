@@ -9,6 +9,7 @@ Write no comment by default. Add one only if a careful reader who knows C# and h
 Worth a comment:
 - behaviour of the game, another mod or an outside service that the code has to work around and doesn't show
 - an order, limit or odd-looking line that must stay as it is, and why
+- a security, privacy, cost or thread reason that the code doesn't show
 - the source of a number or format that was looked up somewhere
 - a known limit, as `shortcut: <the limit>, <when to change it>`
 
@@ -22,4 +23,4 @@ If code needs a comment to say what it does, use a better name instead. Keep a c
 
 ## Code
 
-Leave nothing behind that is no longer used: methods, parameters, fields, settings, usings, files, or handling for cases that can't happen.
+Leave nothing behind that is no longer used: methods, parameters, fields, settings, usings, files, or handling for cases that can't happen. Other mods and damaged saves cause many cases the plain game never has, so those guards stay.

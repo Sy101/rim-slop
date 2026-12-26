@@ -36,7 +36,7 @@ public static class OtherMods
         catch (Exception e) { Log.Warning($"[Unwritten] {method.DeclaringType?.FullName}.{method.Name} could not be adapted, it works as if there were no Unwritten. {e.GetBaseException().Message}"); }
     }
 
-    // Code that asks who tells the story is told the backup storyteller, so that one's rules hold. The storyteller screen still sees ours.
+    // Only the code a storyteller's own mod brings along, and the game's curves, are told it is the backup storyteller. All other code sees ours.
     private static IEnumerable<MethodBase> StorytellerReaders()
     {
         var tellers = StorytellerScreen.Options.Where(def => !Catalog.FromTheGame(def)).ToList();

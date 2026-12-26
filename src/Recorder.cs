@@ -29,6 +29,7 @@ public static class Recorder
 
     public static IDisposable Watch(string who, string title = "", string text = "")
     {
+        // First, because Seen can throw, and then nothing would clear the words set below.
         (seen, error, NothingCame) = (Seen(), null, false);
         (source, Recorder.title, Recorder.text) = (who, title == "" && text == "" ? null : title, text);
         halfBuilt.Clear();
@@ -228,7 +229,7 @@ public static class Recorder
         private static bool Prefix(Letter let)
         {
             if (IsOfHalfBuilt(let)) return false;
-            if (let is not ChoiceLetter letter || let is ChoiceLetter_Send) return true;
+            if (let is not ChoiceLetter letter) return true;
             if (!WordsLeft && !Asking && question is { } asked) (title, text, question) = (asked.title, asked.text, null);
             if (!WordsLeft) return true;
             if (title != "") letter.Label = Colony.ForPlayer(title);
@@ -239,7 +240,7 @@ public static class Recorder
 
         private static void Postfix(Letter let, int delayTicks)
         {
-            if (delayTicks > 0 || let is ChoiceLetter_Send || IsOfHalfBuilt(let)) return;
+            if (delayTicks > 0 || IsOfHalfBuilt(let)) return;
             Safely(master =>
             {
                 string label = let.Label.Resolve();

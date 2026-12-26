@@ -127,7 +127,7 @@ if ($free) {
             $modFolder = Join-Path $PSScriptRoot $pair[1]
             $old = Get-Item $link -Force -ErrorAction SilentlyContinue
             if (-not $old -or ($old.LinkType -eq 'Junction' -and $old.Target -ne $modFolder)) {
-                if ($old) { [IO.Directory]::Delete($link) }
+                if ($old) { [IO.Directory]::Delete($link) } # Deletes only the link, not the folder behind it.
                 New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
                 New-Item -ItemType Junction -Path $link -Target $modFolder | Out-Null
             }
@@ -145,7 +145,7 @@ try {
         else { Build src Debug $Bench }
         New-GameFolder
     }
-    finally { Build custom-events\src Release }
+    finally { Build custom-events\src Release } # The player's own game loads this checkout.
 }
 finally { $build.ReleaseMutex() }
 

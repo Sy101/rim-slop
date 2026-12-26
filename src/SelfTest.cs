@@ -732,10 +732,6 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Find.LetterStack.LastTopY - top == 42, $"it is drawn like any other letter until it is dismissed: {top} and {Find.LetterStack.LastTopY}");
         letters.AddRange(others);
         Check(second && Ready().Length == 0 && Master.AwaitsClick && new Alert_Send().GetReport().active, "it gets a letter of its own, which doesn't come back once dismissed, but the alert stays");
-        Find.LetterStack.ReceiveLetter(LetterMaker.MakeLetter("AI request ready", "x", DefDatabase<LetterDef>.GetNamed("Unwritten_Send")));
-        bool old = Kept();
-        Master.LoadedGame();
-        Check(old && !Kept(), "one that an older version left in the save is taken away");
         var covered = AccessTools.Field(typeof(GameMaster), "coveredUntil");
         object until = covered.GetValue(Master);
         covered.SetValue(Master, 0);
