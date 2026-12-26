@@ -1787,22 +1787,24 @@ public partial class SelfTest(Game game) : GameComponent
         Check(helped is > 60 and < 230 && (friendless, again, small) == (0, 0, 0) && possible, $"allies come in {helped} of 2000 moments of a fight. Without allies {friendless}, a day after the last time {again}, without high danger {small}, though the game would allow it: {possible}");
         foreach (var (faction, kind) in kinds) SetTie(faction, kind);
 
-        Say(Answer("""[{"title":"Good part","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Nothing moves."}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));
+        Say(Answer("""[{"title":"Good part","in_hours":30,"steps":[{"do":"letter","title":"Quiet","text":"Розы увяли."}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));
         Say(null, "crash");
         int before = Asked;
         foreach (int _ in PlanRound()) yield return 0;
         Check(Asked == before + 2 && Master.Problem == "" && Master.Plans.Any(item => item.title == "Good part") && !Master.Plans.Any(item => item.title == "Bad part"), "without a correction the good part of a plan is used: " + Master.Problem);
+        Check(LastReport.Contains("Розы увяли."), "a plan is sent back for correction in readable letters");
 
         int day = Find.TickManager.TicksGame + GenDate.TicksPerDay;
         var plans = (List<Planned>)Master.Plans;
         plans.Add(new Planned { id = -7, title = "Own idea", tick = day, giveUpTick = day, steps = """[{"do":"letter","title":"Idea","text":"x"}]""" });
+        plans.Add(new Planned { id = -8, title = "Other idea", tick = day, giveUpTick = day, steps = """[{"do":"letter","title":"Idea","text":"x"}]""" });
         Steps.RunList([JsonNode.Parse("""{"do":"letter","title":"Paid deal","text":"Pay?","choices":[{"label":"Yes","steps":[{"do":"delay","hours":30},{"do":"items","name":"Steel","amount":5}]},{"label":"No","steps":[]}]}""")], new Scene(Master, Map, new Planned { title = "Paid deal" }));
         ((ChoiceLetter_Story)Letter("Paid deal")).Choices.First().action();
         foreach (int _ in Ticks(120)) yield return 0;
         var deal = plans.Find(item => item.title == "Paid deal");
-        Say(Answer("[]", $",\"cancel\":[-7,{deal.id}]"));
+        Say(Answer("[]", $",\"cancel\":[\"-7\",-8.0,{deal.id}]"));
         foreach (int _ in PlanRound()) yield return 0;
-        Check(!plans.Any(item => item.id == -7) && deal.tick > Find.TickManager.TicksGame && plans.Remove(deal) && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
+        Check(!plans.Any(item => item.id is -7 or -8) && deal.tick > Find.TickManager.TicksGame && plans.Remove(deal) && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
 
         int gap = GameMaster.Gap(Rare.BigThreat);
         object realLastBig = LastBig.GetValue(Map.StoryState);
