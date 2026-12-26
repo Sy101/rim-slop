@@ -40,13 +40,16 @@ public static class Catalog
 
     public static List<QuestScriptDef> Quests => (quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList()).FindAll(quest => !Broken.Contains(quest));
 
+    private static IEnumerable<IncidentDef> HumanDiseases => DefDatabase<IncidentDef>.AllDefs.Where(def => def.diseaseIncident != null && def.category == IncidentCategoryDefOf.DiseaseHuman);
+    public static IEnumerable<IncidentDef> DiseasesWith(HediffDef illness) => HumanDiseases.Where(def => def.diseaseIncident == illness);
+
     public static Dictionary<HediffDef, List<BodyPartDef>> Illnesses
     {
         get
         {
             if (illnesses != null) return illnesses;
             illnesses = [];
-            foreach (var incident in DefDatabase<IncidentDef>.AllDefs.Where(def => def.diseaseIncident != null && def.category == IncidentCategoryDefOf.DiseaseHuman))
+            foreach (var incident in HumanDiseases)
                 illnesses[incident.diseaseIncident] = incident.diseasePartsToAffect;
             foreach (var (hediff, giver) in IllnessGivers) illnesses.TryAdd(hediff, giver.partsToAffect);
             return illnesses;
@@ -89,7 +92,8 @@ public static class Catalog
         {
             try
             {
-                return !kept.Contains(def) && def.category != null && !AnyQuest(def);
+                // Our storyteller's part for deep drills takes any event of this category, so it names none.
+                return !kept.Contains(def) && def.category != null && def.category != IncidentCategoryDefOf.DeepDrillInfestation && !AnyQuest(def);
             }
             catch (Exception e)
             {
