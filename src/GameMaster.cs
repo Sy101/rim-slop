@@ -96,6 +96,7 @@ public class GameMaster : GameComponent
     private const int MinTicksBeforeRollPlan = GenDate.TicksPerDay / 3;
     private const int MaxLogLines = 5000;
     private const int FullChronicle = 3000;
+    private const int MaxLastingChronicle = 1500; // With the AI's own lines, this has to fit into its part of the report.
     public const int MaxNotes = 2400; // The AI is asked to stay under 2,000.
 
     private static GameMaster instance;
@@ -105,7 +106,8 @@ public class GameMaster : GameComponent
     private List<HeldRoll> held = [];
     private List<SkyPlan> sky = [];
     private List<LogLine> log = [];
-    private List<LogLine> chronicle = [];
+    private List<LogLine> chronicle = []; // Only what the AI reads. The player's own is the history.
+    private List<LogLine> history = [];
     private List<LogLine> chapters = [];
     private List<LogLine> decisions = [];
     private Dictionary<int, int> breakHeldSince = [];
@@ -207,6 +209,7 @@ public class GameMaster : GameComponent
     public IReadOnlyList<HeldRoll> Held => held;
     public IReadOnlyList<LogLine> Log => log;
     public IReadOnlyList<LogLine> Chronicle => chronicle;
+    public IReadOnlyList<LogLine> History => history;
     public IReadOnlyList<LogLine> Chapters => chapters;
     public bool WritesChapter => writer != null;
     public IReadOnlyList<LogLine> Decisions => decisions;
@@ -216,16 +219,18 @@ public class GameMaster : GameComponent
     public Prayers Prayers => prayers;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
-    public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
+    public bool ChronicleFull => ChronicleLength(lasting: false) > FullChronicle;
+    private int ChronicleLength(bool lasting) => chronicle.Where(line => line.lasting == lasting).Sum(line => line.text.Length);
 
     public override void GameComponentTick()
     {
         if (Active || addOn.Alone) addOn.Tick();
-        if (!Active) return;
+        if (addOn.Alone) return;
         int now = Now;
-        if (scan != null) ScanTick();
         if (now % 60 == 7) RunDue();
-        if (now % 250 == 11) TendHeldRolls();
+        if (!Active) { LetRollsGo(); return; }
+        if (scan != null) ScanTick();
+        if (now % 250 == 11) { TendHeldRolls(); TendSky(); }
         if (now % 250 == 13) WatchFight();
         if (now % 250 == 17) StartPlanning();
         if (now % Storyteller.CheckInterval == 23 && !AiInCharge) StandIn.Run(this);
@@ -236,6 +241,7 @@ public class GameMaster : GameComponent
         if (addOn.Alone) { addOn.Update(); return; }
         // The scenario's own introduction, which pauses the game too, comes first.
         if (!Settings.Current.welcomed && !Find.WindowStack.WindowsForcePause) Find.WindowStack.Add(new Dialog_Welcome());
+        if (!Active && Find.WindowStack.IsOpen<Page_SelectStorytellerInGame>()) return; // There, a click to read about a storyteller already chooses it.
         Work();
         object asks = AwaitsClick ? Settings.Current.Service : null;
         if (told == asks) return;
@@ -395,10 +401,22 @@ public class GameMaster : GameComponent
             chronicle.RemoveAll(line => !line.lasting);
             chronicle.Add(new LogLine { tick = Now, text = plan.ChronicleRewrite });
         }
-        if (plan.ChronicleAdd != "") chronicle.Add(new LogLine { tick = Now, text = plan.ChronicleAdd });
+        if (plan.ChronicleAdd != "") Chronicled(new LogLine { tick = Now, text = plan.ChronicleAdd });
         condensedUntil = Math.Max(condensedUntil, plan.CondensedUntil);
-        while (chronicle.Sum(line => line.text.Length) > 2 * FullChronicle) chronicle.RemoveAt(0);
+        ShortenChronicle(lasting: false, 2 * FullChronicle);
+        ShortenChronicle(lasting: true, MaxLastingChronicle);
         if (Prefs.DevMode) Verse.Log.Message($"[Unwritten] New plan with {plan.Events.Count} events.");
+    }
+
+    private void Chronicled(LogLine line)
+    {
+        chronicle.Add(line);
+        history.Add(line);
+    }
+
+    private void ShortenChronicle(bool lasting, int most)
+    {
+        while (ChronicleLength(lasting) > most) chronicle.Remove(chronicle.Find(line => line.lasting == lasting));
     }
 
     public Planned Schedule(string title, JsonArray steps, int tick, int giveUpTick = 0, string rollKey = "", int mapId = -1)
@@ -414,7 +432,8 @@ public class GameMaster : GameComponent
 
     private void RunDue()
     {
-        foreach (var item in plans.Where(item => item.tick <= Now).ToList())
+        // The player may have paid for a promise, so it comes under any storyteller.
+        foreach (var item in plans.Where(item => item.tick <= Now && (Active || item.promised)).ToList())
         {
             if (Recorder.Asking) return;
             if (!plans.Remove(item)) continue; // Removed before it runs, so an event that breaks can't come back every tick.
@@ -448,7 +467,7 @@ public class GameMaster : GameComponent
             return;
         }
         var rest = Schedule(item.title, left, Now + ticks, retry ? item.giveUpTick : 0, item.rollKey, item.mapId);
-        (rest.why, rest.promised) = (why, item.promised);
+        (rest.id, rest.why, rest.promised) = (item.id, why, item.promised); // The AI may be about to cancel it by the id it was told.
     }
 
     public void Forget(Pawn gone)
@@ -540,6 +559,15 @@ public class GameMaster : GameComponent
         }
     }
 
+    private void LetRollsGo()
+    {
+        foreach (var roll in held) Record("Back to the game's dice, because another storyteller took over: " + roll.what);
+        held.Clear();
+        breakHeldSince.Clear();
+    }
+
+    private void TendSky() => sky.RemoveAll(entry => Settings.Current.leftToGame.Contains("weather") || !Find.Maps.Any(map => map.uniqueID == entry.mapId));
+
     public (WeatherDef def, int ticks) NextWeather(Map map)
     {
         while (sky.Find(entry => entry.mapId == map.uniqueID) is { } next)
@@ -560,7 +588,7 @@ public class GameMaster : GameComponent
     public void Milestone(string text)
     {
         Record(text, told: true);
-        chronicle.Add(new LogLine { tick = Now, text = Text.Clean(text, 120), lasting = true });
+        Chronicled(new LogLine { tick = Now, text = Text.Clean(text, 120), lasting = true });
     }
 
     public void Decide(string text, bool problem = false)
@@ -649,6 +677,7 @@ public class GameMaster : GameComponent
         Scribe_Collections.Look(ref sky, "sky", LookMode.Deep);
         Scribe_Collections.Look(ref log, "log", LookMode.Deep);
         Scribe_Collections.Look(ref chronicle, "chronicle", LookMode.Deep);
+        Scribe_Collections.Look(ref history, "history", LookMode.Deep);
         Scribe_Collections.Look(ref chapters, "chapters", LookMode.Deep);
         Scribe_Collections.Look(ref decisions, "decisions", LookMode.Deep);
         Scribe_Collections.Look(ref breakHeldSince, "breakHeldSince", LookMode.Value, LookMode.Value);
@@ -675,6 +704,7 @@ public class GameMaster : GameComponent
         sky = Whole(sky);
         log = Whole(log);
         chronicle = Whole(chronicle);
+        history = Whole(history ?? chronicle); // Older saves have only the chronicle.
         chapters = Whole(chapters);
         decisions = Whole(decisions);
         threats = Whole(threats);

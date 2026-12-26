@@ -69,7 +69,8 @@ public sealed class Conversation
 
     public Conversation(GameMaster master, Scan scan, Map map)
     {
-        (this.master, this.scan, this.map, rules, schema) = (master, scan, map, Protocol.RulesFor(master.Personality), Protocol.Schema);
+        bool weather = !Settings.Current.leftToGame.Contains("weather");
+        (this.master, this.scan, this.map, rules, schema) = (master, scan, map, Protocol.RulesFor(master.Personality, weather), Protocol.SchemaFor(weather));
         master.AddOn.Offer(ref rules, ref schema);
         if (heard.Count > 0) (rules, schema) = (rules + Protocol.AnswerRulesFor(heard.Any(plea => !plea.Direct), heard.Any(plea => plea.Direct)), Protocol.WithAnswer(schema));
         message.Append(Briefing.Write(master, scan, map, out condensedUntil)).Append(master.Prayers.Report(heard));
@@ -209,7 +210,7 @@ public sealed class Conversation
                 plan.Events.Add(new PlannedEvent(normal.LabelCap, Math.Clamp(hours, 0, horizon), [new JsonObject { ["do"] = "event", ["name"] = normal.defName, ["target"] = "home", ["strength"] = 1 }], ""));
         }
 
-        foreach (var entry in Json.List(answer, "weather").Take(5))
+        foreach (var entry in Settings.Current.leftToGame.Contains("weather") ? [] : Json.List(answer, "weather").Take(5))
         {
             var found = Colony.Match(Json.Str(entry, "name"), Unwritten.Rolls.PossibleWeather(map), out string hint);
             if (found != null) plan.Weather.Add(new WeatherChoice(found.defName, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 72)));

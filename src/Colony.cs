@@ -52,9 +52,9 @@ public static class Colony
         people.AddRange(Guests());
         var pawn = people.Concat(AllKnown).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
         string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
-        // Those in a grave are not in the game's lists, but the chronicle has them.
+        // Those in a grave are not in the game's lists, but the history has them.
         var names = pawn != null ? Regex.Split(pawn.Name?.ToStringFull ?? "", @"\W+").Append(name)
-            : GameMaster.Current?.Chronicle.Where(line => line.lasting).SelectMany(line => Regex.Matches(line.text, $@"\w+(?= {tag}(?!\d))")).Select(found => found.Value) ?? [];
+            : GameMaster.Current?.History.Where(line => line.lasting && line.text.Contains(tag)).SelectMany(line => Regex.Matches(line.text, $@"\w+(?= {tag}(?!\d))")).Select(found => found.Value) ?? [];
         if (names.Any(each => Text.EndsWithName(before, each))) return "";
         // Only our own people, because somebody far away may have a low number, such as the one of "room #5".
         return !people.Contains(pawn) ? match.Value : match.Value[0] == ' ' ? " " + name : name;

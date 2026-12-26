@@ -1,10 +1,16 @@
+using System.Text.RegularExpressions;
+
 namespace Unwritten;
 
 public static class Protocol
 {
     public static string InText(string rules, string schema) => $"{rules}\n\nAnswer with one JSON object and nothing else. It must fit this JSON schema:\n{schema}";
 
-    public static string RulesFor(string personality) => Rules.Replace("[PERSONALITY]", personality);
+    public static string RulesFor(string personality, bool weather = true) =>
+        (weather ? Rules : Regex.Replace(Rules, "(?m)^- weather: .*\n", "").Replace("quests, weather,", "quests,")).Replace("[PERSONALITY]", personality);
+
+    public static string SchemaFor(bool weather) => weather ? Schema : Regex.Replace(Schema, "(?m)^\"weather\":.*\n", "").Replace("\"weather\",", "");
+
     public static string AnswerRulesFor(bool prayed, bool written) => AnswerRules + (prayed ? PrayerRules : "") + (written ? TalkRules : "");
 
     public const string Balanced = """
