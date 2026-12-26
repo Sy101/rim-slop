@@ -19,7 +19,13 @@ public static class Portrait
     private static (string, bool) shown = ("", false);
 
     // The game draws what the def holds, but each colony has its own picture.
-    public static void Show(string name, bool written)
+    public static void Show()
+    {
+        try { Show(GameMaster.Current?.Portrait ?? "", GameMaster.Current is { OwnPersonality: not "" }); }
+        catch (Exception e) { Log.WarningOnce("[Unwritten] The portrait could not be shown. " + e, 0x51A8); }
+    }
+
+    internal static void Show(string name, bool written)
     {
         if ((name, written) == shown) return;
         shown = (name, written);
@@ -82,6 +88,7 @@ public static class Portrait
             string name = Convert.ToHexString(SHA256.HashData(copy))[..16] + ".png";
             Directory.CreateDirectory(Folder);
             File.WriteAllBytes(Path.Combine(Folder, name), copy);
+            shown = default; // The same picture may have been missing until now.
             return name;
         }
         finally

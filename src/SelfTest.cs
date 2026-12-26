@@ -835,6 +835,7 @@ public partial class SelfTest(Game game) : GameComponent
         three = Map.mapPawns.FreeColonistsSpawned.First(pawn => pawn.thingIDNumber == three.thingIDNumber); // TwoColonies loads a save, which makes new pawns.
 
         foreach (int _ in WebService()) yield return 0;
+        foreach (int _ in SettingsTest()) yield return 0;
 
         foreach (int _ in FightRecords()) yield return 0;
         three = Map.mapPawns.FreeColonistsSpawned.Find(pawn => pawn.thingIDNumber == three.thingIDNumber);
@@ -973,7 +974,6 @@ public partial class SelfTest(Game game) : GameComponent
         Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
         Check(Asked == asked + 3 && Set.Usage.EndsWith(" 38,400 tokens so far, about $0.10 (estimate).") && Set.UsageDetails.Contains(": 36,000 tokens sent and 2,400 written"), $"lookup, plan and correction all count: {Asked - asked} requests. {Set.Usage} {Set.UsageDetails}");
         Set.callLimit = new Settings().callLimit;
-        AccessTools.Field(typeof(UnwrittenMod), "limitText").SetValue(UnwrittenMod.Instance, null);
         times.RemoveRange(0, times.Count - 3);
         foreach (var window in Find.WindowStack.Windows.OfType<Dialog_GiveName>().ToList()) window.Close(false);
         Find.MainTabsRoot.SetCurrentTab(DefDatabase<MainButtonDef>.GetNamed("Unwritten_Story"));

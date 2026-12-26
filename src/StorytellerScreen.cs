@@ -20,11 +20,7 @@ public static class StorytellerScreen
     private static readonly FieldInfo Description = AccessTools.Field(typeof(Def), nameof(Def.description));
     private static readonly MethodInfo Label = AccessTools.Method(typeof(Listing_Standard), nameof(Listing_Standard.Label), [typeof(string), typeof(float), typeof(TipSignal?)]);
 
-    private static void Prefix()
-    {
-        try { Portrait.Show(GameMaster.Current?.Portrait ?? "", GameMaster.Current is { OwnPersonality: not "" }); }
-        catch (Exception e) { Log.WarningOnce("[Unwritten] The portrait could not be shown. " + e, 0x51A8); }
-    }
+    private static void Prefix() => Portrait.Show();
 
     // Not a postfix, because everything below the description has to move down.
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
