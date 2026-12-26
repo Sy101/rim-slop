@@ -87,15 +87,14 @@ public class CustomEventsMod : Mod
         list.GapLine();
         list.CheckboxLabeled("Custom events (experimental)", ref own.customEvents, "The last resort: when neither the game's events nor the AI's own mix of them can do what the story needs, it invents a new event, days ahead. Switching this off also ends one that is going on.");
         UnwrittenMod.Warn(list, "With this on, your computer runs program code written by an AI. This mod compiles it while you play, and first tests it in a second, hidden copy of RimWorld. The code can't use files, the internet or other programs, but no check is perfect.");
-        if (own.customEvents)
+        if (own.customEvents && !settings.Untouched)
         {
             UnwrittenMod.Hint(list, "Each one takes several requests. The hidden copy needs memory and may slow your game for a few minutes.",
                 "A custom event is only written while less than half of the request limit is used. Your game stops for a moment before each test, as when it saves.\n\n"
                 + "Just before the event, the game is saved as \"Before a custom event\", except in commitment mode. Load that if you don't like what happened: the event won't come again.");
-            // Whoever picks a model here has chosen its service too, so the first setup may not change it any more.
-            main.Job(list, settings, "Write custom events", own.customModel, own.Writing.model, value => (own.customModel, settings.serviceChosen) = (value, true), own.customEffort, value => own.customEffort = value, null,
+            main.Job(list, settings, "Write custom events", own.customModel, own.Writing.model, value => own.customModel = value, own.customEffort, value => own.customEffort = value, null,
                 "Writing code is harder than planning, so a stronger model gets there with fewer tries. Next to it is its reasoning level.");
-            main.Job(list, settings, "Fix custom events", own.repairModel, own.Repairing.model, value => (own.repairModel, settings.serviceChosen) = (value, true), own.repairEffort, value => own.repairEffort = value, "Same as writing",
+            main.Job(list, settings, "Fix custom events", own.repairModel, own.Repairing.model, value => own.repairModel = value, own.repairEffort, value => own.repairEffort = value, "Same as writing",
                 "A custom event that has mistakes or fails its test goes back up to six times. This model then corrects the code.");
         }
     }

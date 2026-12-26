@@ -113,7 +113,7 @@ public sealed class EventWriter
     {
         if (AwaitsClick)
         {
-            if (clicked || !Settings.Current.askFirst) Send();
+            if (clicked || !Settings.Current.AskFirst) Send();
         }
         else if (next != null)
         {
@@ -163,7 +163,7 @@ public sealed class EventWriter
         if (missing != null) { Problem = missing.TrimEnd('.'); return; }
         // The other half is for planning the days, which can't wait.
         bool room = Settings.Current.CallsUsed * 2 < Settings.Current.callLimit;
-        if (room && Settings.Current.askFirst && !clicked) { AwaitsClick = true; return; }
+        if (room && Settings.Current.AskFirst && !clicked) { AwaitsClick = true; return; }
         clicked = false;
         if (!room || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
         if (!counted) draft.tries++; // Only now, because waiting costs nothing and may go on over many saves and loads.

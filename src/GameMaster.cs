@@ -202,7 +202,7 @@ public class GameMaster : GameComponent
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
     public bool Thinking => talk != null || scan != null;
-    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.askFirst && (readyToPlan || talk?.AwaitsClick == true || addOn.AwaitsClick);
+    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.AskFirst && (readyToPlan || talk?.AwaitsClick == true || addOn.AwaitsClick);
     public string Problem => problem;
     public string Notes => notes;
     public int NextPlanTick => nextPlanTick;
@@ -286,7 +286,7 @@ public class GameMaster : GameComponent
         if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
-        if (Settings.Current.askFirst && !clicked) { readyToPlan = true; return; }
+        if (Settings.Current.AskFirst && !clicked) { readyToPlan = true; return; }
         clicked = false;
         try { scan = new Scan(); }
         catch (Exception e) { ReportFailed(e); }

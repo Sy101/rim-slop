@@ -86,7 +86,7 @@ public sealed class Conversation
         if (AwaitsClick)
         {
             string over = service != Settings.Current.Service ? "Another AI service was chosen." : !clicked && Find.TickManager.TicksGame > giveUpTick ? "The request was not sent in time." : null;
-            if (over == null && Settings.Current.askFirst && !clicked) return false;
+            if (over == null && Settings.Current.AskFirst && !clicked) return false;
             AwaitsClick = clicked = false;
             clock.Start();
             if (over != null) (Problem, Unsent) = (over, true);
@@ -117,7 +117,7 @@ public sealed class Conversation
     // The first request has had its click before the report was written, so that the report is fresh.
     private void SendNext()
     {
-        AwaitsClick = Settings.Current.askFirst;
+        AwaitsClick = Settings.Current.AskFirst;
         if (!AwaitsClick) { Send(); return; }
         clock.Stop();
         giveUpTick = Find.TickManager.TicksGame + MaxTicksForClick;

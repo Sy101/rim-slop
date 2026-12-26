@@ -15,17 +15,14 @@ public static class Costs
 
     // Dollars for a million tokens: read, read again from the service's cache, and written, thinking included. Looked up on the day above:
     //   OpenAI    https://developers.openai.com/api/docs/pricing
-    //   Google    https://aistudio.google.com/docs/pricing
     //   Qwen      https://www.alibabacloud.com/help/en/model-studio/model-pricing (Singapore, "International", without the discount that has no end date)
     //   Mistral   https://docs.mistral.ai/inference/pricing
     //   DeepSeek  https://api-docs.deepseek.com/quick_start/pricing (off-peak)
     // Claude Code and OpenRouter say themselves what a request cost.
     // shortcut: without the higher prices of OpenAI above 272,000 and Qwen 3.7 Plus above 256,000 tokens. A report has about 10,000. Add them if one ever gets that long.
-    // shortcut: from 12 January 2027 Google takes 1.25 times the price for what it puts in its cache. Counted only if it reports that, so look at a real answer then.
     private static readonly Dictionary<string, (double read, double cached, double written)> Prices = new()
     {
         ["gpt-6-luna"] = (0.10, 0.01, 0.50), ["gpt-6.1-terra"] = (1, 0.05, 5), ["gpt-6.2-sol"] = (2, 0.10, 10), ["gpt-6.3-astra"] = (8, 0.40, 40),
-        ["gemini-3.5-flash-lite"] = (0.30, 0.03, 2.50), ["gemini-helium"] = (1.50, 0.075, 7.50), ["gemini-4-hydrogen"] = (1.50, 0.075, 7.50), ["gemini-4-neon"] = (3, 0.15, 15), ["gemini-4-carbon"] = (4, 0.20, 20),
         // What Flash and Max take for cached tokens is only shown after signing in, so they count in full.
         ["qwen3.8-flash"] = (0.15, 0.15, 0.47), ["qwen3.7-plus"] = (0.40, 0.08, 1.60), ["qwen4-max"] = (1.50, 1.50, 4.50),
         ["mistral-5-nano"] = (0.105, 0.0125, 0.30), ["mistral-small-latest"] = (0.15, 0.15, 0.60), ["mistral-large-4-0"] = (0.70, 0.07, 2.10),
@@ -39,8 +36,7 @@ public static class Costs
     public static Used OfWeb(JsonObject answer, string model, DateTime utc)
     {
         if (answer?["usage"] is not JsonObject usage || Count(usage, "prompt_tokens") + Count(usage, "completion_tokens") == 0) return null;
-        // Google counts the thinking only in the total.
-        long read = Count(usage, "prompt_tokens"), written = Math.Max(Count(usage, "completion_tokens"), Count(usage, "total_tokens") - read);
+        long read = Count(usage, "prompt_tokens"), written = Count(usage, "completion_tokens");
         // OpenRouter. With the player's own key for a company, that company's price comes on top.
         if (Json.Num(usage, "cost") is { } cost)
             return new Used(read, written, cost + (Json.Bool(usage, "is_byok") && usage["cost_details"] is JsonObject more ? Json.Num(more, "upstream_inference_cost") ?? 0 : 0));
