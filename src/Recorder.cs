@@ -307,7 +307,11 @@ public static class Recorder
             if (pawn.HostFaction == Faction.OfPlayer && what != AdaptationEvent.Downed) master.Forget(pawn);
             return;
         }
-        if (what == AdaptationEvent.Downed) { master.Record(Colony.Tag(pawn) + " went down", told: true); return; }
+        if (what == AdaptationEvent.Downed)
+        {
+            if (Colony.WhyDown(pawn) == Colony.Downed) master.Record(Colony.Tag(pawn) + " went down", told: true);
+            return;
+        }
         master.Milestone(Colony.Tag(pawn) + (what == AdaptationEvent.Died ? " died" : what == AdaptationEvent.Kidnapped ? " was kidnapped" : " was left behind"));
         master.Forget(pawn);
         master.PlanSoon();

@@ -153,6 +153,114 @@ public partial class SelfTest
         guest.Kill(null);
         Check(Master.Plans.All(item => item.title != "Guest story") && Look("#" + guest.thingIDNumber).Contains("DEAD."), "what was planned about a guest who died is withdrawn, and the dead can still be looked up");
 
+        int alreadyMade = made.Count;
+        Pawn Young(DevelopmentalStage stage)
+        {
+            var pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true, canGeneratePawnRelations: false, allowDowned: true, developmentalStages: stage));
+            GenSpawn.Spawn(pawn, rich.Position, Map);
+            made.Add(pawn);
+            return pawn;
+        }
+        bool WentDown(Pawn pawn) => log.Any(entry => entry.text == Colony.Tag(pawn) + " went down");
+        string CanFight() => Defences.Report(Map).First();
+        Pawn baby = Young(DevelopmentalStage.Newborn), patient = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 30), wounded = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 31);
+        HealthUtility.TryAnesthetize(patient);
+        HealthUtility.DamageUntilDowned(wounded, false);
+        Check(baby.Downed && !WentDown(baby) && !LineOf(baby).Contains("downed", StringComparison.OrdinalIgnoreCase) && CanFight().Contains("still children"), $"a newborn did not collapse: {LineOf(baby)} / {CanFight()}");
+        Check(patient.Downed && !WentDown(patient) && LineOf(patient).Contains("; under anaesthetic") && !Look(Colony.Tag(patient)).Contains("downed", StringComparison.OrdinalIgnoreCase) && CanFight().Contains("1 under anaesthetic"), "nor did a patient: " + LineOf(patient));
+        Check(WentDown(wounded) && LineOf(wounded).Contains("; downed") && Look(Colony.Tag(wounded)).Contains("Downed.") && CanFight().Contains("1 downed"), "but somebody wounded did: " + LineOf(wounded));
+        var woozy = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 32);
+        woozy.health.AddHediff(HediffDefOf.Anesthetic).Severity = 0.7f;
+        HealthUtility.DamageUntilDowned(woozy, false);
+        Check(WentDown(woozy) && LineOf(woozy).Contains("; downed"), "also while an anaesthetic wears off: " + LineOf(woozy));
+        if (ModsConfig.BiotechActive)
+        {
+            Pawn Vampire()
+            {
+                var pawn = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Female, 33);
+                pawn.genes.SetXenotype(XenotypeDefOf.Sanguophage);
+                return pawn;
+            }
+            Pawn resting = Vampire(), slain = Vampire();
+            SanguophageUtility.TryStartDeathrest(resting, DeathrestStartReason.PlayerForced);
+            slain.TakeDamage(new DamageInfo(DamageDefOf.Bullet, 500, 999, -1, null, slain.RaceProps.body.corePart));
+            Check(resting.Downed && !WentDown(resting) && LineOf(resting).Contains("; in deathrest") && CanFight().Contains("1 in deathrest"), "deathrest is no collapse: " + LineOf(resting));
+            Check(slain.Deathresting && WentDown(slain) && LineOf(slain).Contains("; downed"), "unless a deadly wound forced it: " + LineOf(slain));
+        }
+
+        var worn = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 70);
+        foreach (var hediff in worn.health.hediffSet.hediffs.ToList()) worn.health.RemoveHediff(hediff);
+        foreach (string harmless in (string[])["BadBack", "Cataract", "HearingLoss", "Frail"]) worn.health.AddHediff(DefDatabase<HediffDef>.GetNamed(harmless));
+        worn.health.AddHediff(HediffDefOf.MissingBodyPart, worn.health.hediffSet.GetNotMissingParts().First(part => part.def == BodyPartDefOf.Leg));
+        worn.health.AddHediff(HediffDefOf.Plague).Severity = 0.85f;
+        Check(LineOf(worn).Contains("has " + HediffDefOf.Plague.label) && LineOf(worn).Contains("no left leg"), "the most dangerous illness comes first, and a missing leg still has room: " + LineOf(worn));
+
+        if (ModsConfig.BiotechActive)
+        {
+            var child = Young(DevelopmentalStage.Child);
+            child.ageTracker.AgeBiologicalTicks = 6L * GenDate.TicksPerYear - 2 * GenDate.TicksPerDay;
+            var difficulty = Find.Storyteller.difficulty;
+            float ageing = difficulty.childAgingRate;
+            difficulty.childAgingRate = 4;
+            string fast = Look(Colony.Tag(child)).Split('\n')[1];
+            difficulty.childAgingRate = 0;
+            string never = Look(Colony.Tag(child)).Split('\n')[1];
+            difficulty.childAgingRate = ageing;
+            Check(fast.Contains("birthday in 0.5 days") && never.Contains("5 years old") && !never.Contains("birthday"), $"a child's birthday comes as fast as children age: {fast} / {never}");
+        }
+
+        string Now() => PartOf(Report(), "COLONY NOW");
+        double Loose() => double.Parse(System.Text.RegularExpressions.Regex.Match(Now(), @"and ([\d.]+) more lying").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        while (Loose() < 20)
+        {
+            var meals = ThingMaker.MakeThing(ThingDefOf.MealSimple);
+            meals.stackCount = 10;
+            GenSpawn.Spawn(meals, DropCellFinder.RandomDropSpot(Map), Map);
+            meals.SetForbidden(false, false);
+        }
+        int eaters = Map.mapPawns.FreeColonistsAndPrisonersCount;
+        double lasts = Loose();
+        for (int i = 0; i < 4; i++) New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction(), Gender.Male, 28).guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner);
+        Check(Math.Abs(Loose() - lasts * eaters / (eaters + 4)) < 0.2, $"prisoners eat too: {lasts} days for {eaters}, {Loose()} for {eaters + 4}");
+
+        var slave = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction(), Gender.Male, 28);
+        slave.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave);
+        int slaves = Map.mapPawns.SlavesOfColonySpawned.Count;
+        Check(Now().Contains($" {Map.mapPawns.FreeColonistsCount - slaves} colonists, ") || Now().Contains($"\n{Map.mapPawns.FreeColonistsCount - slaves} colonists, "), $"slaves are not counted as colonists too, {slaves} of {Map.mapPawns.FreeColonistsCount}: {Now()}");
+        slave.mindState.mentalStateHandler.TryStartMentalState(DefDatabase<MentalStateDef>.GetNamed("Wander_Sad"), forced: true);
+        Check(slave.InMentalState && LineOf(slave).Contains("; slave; ") && LineOf(slave).Contains("having a breakdown") && !Colony.People().Contains(slave), "a slave in a breakdown is in the report, but no step can be about them: " + LineOf(slave));
+
+        // Anomaly may not be installed, so one of ours gets what makes the game treat them as a ghoul.
+        var ghoul = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 35);
+        ghoul.skills.GetSkill(SkillDefOf.Melee).Level = 20;
+        var anomaly = AccessTools.Field(typeof(ModsConfig), "anomalyActive");
+        bool installed = (bool)anomaly.GetValue(null);
+        string asColonist = CanFight();
+        ghoul.mutant = new Pawn_MutantTracker(ghoul, new MutantDef { defName = "Ghoul", label = "ghoul", consideredSubhuman = true, canBeDrafted = true }, RotStage.Fresh);
+        anomaly.SetValue(null, true);
+        try
+        {
+            Check(!ghoul.IsColonist && LineOf(ghoul).Contains("; ghoul") && Now().Contains(" slaves, 1 ghoul, ") && CanFight() == asColonist && Defences.Lookup(Colony.Tag(ghoul)).Contains("melee 20") && !Colony.People().Contains(ghoul),
+                $"so is a ghoul, who also fights: {LineOf(ghoul)} / {asColonist} / {CanFight()} / {Now()}");
+        }
+        finally
+        {
+            anomaly.SetValue(null, installed);
+            ghoul.mutant = null;
+        }
+
+        var flare = GameConditionMaker.MakeCondition(DefDatabase<GameConditionDef>.GetNamed("SolarFlare"), 60_000);
+        Find.World.gameConditionManager.RegisterCondition(flare);
+        var fire = AccessTools.Field(typeof(FireWatcher), "fireDanger");
+        object calm = fire.GetValue(Map.fireWatcher);
+        fire.SetValue(Map.fireWatcher, 100f);
+        string danger = Now();
+        fire.SetValue(Map.fireWatcher, calm);
+        flare.End();
+        Check(danger.Contains(flare.LabelCap) && danger.Contains("a large fire.") && !Now().Contains("a large fire"), "what goes on in the whole world is in the report, and so is a large fire: " + danger);
+        foreach (var pawn in made.Skip(alreadyMade)) if (pawn.Spawned) pawn.Destroy();
+        made.RemoveRange(alreadyMade, made.Count - alreadyMade);
+
         var bare = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Gender.Male, 50);
         bare.health.AddHediff(HediffMaker.MakeHediff(DefDatabase<HediffDef>.GetNamed("AlcoholAddiction"), bare)); // With this and without needs, the game can't tell what they are able to do.
         var (story, skills, needs, genes) = (bare.story, bare.skills, bare.needs, bare.genes);
@@ -219,13 +327,20 @@ public partial class SelfTest
         brother.DeSpawn();
         GenSpawn.Spawn(brother, away.Center, away);
         mother.DeSpawn();
-        var caravan = CaravanMaker.MakeCaravan([mother], Faction.OfPlayer, Find.WorldGrid.Surface.GetClosestTile_NewTemp(home.Tile), true);
+        prisoner.DeSpawn();
+        var infant = Young(DevelopmentalStage.Newborn);
+        infant.DeSpawn();
+        List<Pawn> travellers = [mother, prisoner, infant];
+        if (ModsConfig.BiotechActive) travellers.Add(PawnGenerator.GeneratePawn(PawnKindDef.Named("Mech_Militor"), Faction.OfPlayer));
+        var caravan = CaravanMaker.MakeCaravan(travellers, Faction.OfPlayer, Find.WorldGrid.Surface.GetClosestTile_NewTemp(home.Tile), true);
         var silver = ThingMaker.MakeThing(ThingDefOf.Silver);
         silver.stackCount = 77;
         CaravanInventoryUtility.GiveThing(caravan, silver);
         string places = PartOf(Report(), "OTHER PLACES WHERE THE PLAYER HAS PEOPLE");
         Check(places.Contains($"map{away.uniqueID}: ") && places.Contains("a colony. 1 colonists") && places.Contains($"caravan{caravan.ID}: ") && places.Contains(Colony.Tag(mother)) && places.Contains("Silver: 77") && places.Contains("Food for "), "every place with the player's people has its own line: " + places.Trim());
         Check(LineOf(brother).Contains($"at map{away.uniqueID}") && LineOf(mother).Contains($"with caravan{caravan.ID}") && !LineOf(wife).Contains("at home"), $"and the report says who is away: {LineOf(mother)}");
+        Check(places.Contains(Colony.Tag(prisoner) + " (prisoner)") && places.Contains(", 0 animals" + (ModsConfig.BiotechActive ? ", 1 mechs." : ".")) && !places.Contains("can't walk"), "with who is a prisoner and what is no animal, and a baby is not hurt: " + places.Trim());
+        Check(LineOf(prisoner).Contains($"with caravan{caravan.ID}") && Colony.Person("#" + prisoner.thingIDNumber) == prisoner, "a prisoner in a caravan is still one of the player's people: " + LineOf(prisoner));
         Check(Look(Colony.Tag(mother)).Contains("Daughter: " + Colony.Tag(rich)), "somebody in a caravan can be looked up");
         if (ModsConfig.OdysseyActive)
         {
@@ -235,7 +350,7 @@ public partial class SelfTest
             Check(PartOf(Report(), "OTHER PLACES").Contains("A gravship is here: fuel 0 of "), "a gravship with its fuel: " + PartOf(Report(), "OTHER PLACES").Trim());
         }
         caravan.Destroy();
-        Find.WorldPawns.RemoveAndDiscardPawnViaGC(mother); // The game sometimes fails on a pawn left alive without a caravan.
+        foreach (var pawn in travellers) Find.WorldPawns.RemoveAndDiscardPawnViaGC(pawn); // The game sometimes fails on a pawn left alive without a caravan.
         foreach (var pawn in made)
         {
             if (pawn.Corpse != null) pawn.Corpse.Destroy();

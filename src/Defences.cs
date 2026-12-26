@@ -12,7 +12,7 @@ public static class Defences
 
     // Null if they can fight, and also if a modded pawn can't be read.
     public static string WhyNot(Pawn pawn) => Briefing.Safely("who can fight", () =>
-        pawn.Downed ? "downed"
+        Colony.WhyDown(pawn) is { } down ? down
         : pawn.DevelopmentalStage.Juvenile() ? "a child"
         : pawn.WorkTagIsDisabled(WorkTags.Violent) ? "incapable of violence"
         : pawn.InMentalState ? "in a breakdown"
@@ -34,9 +34,11 @@ public static class Defences
 
     public static string Weapon(Pawn pawn) => pawn.equipment?.Primary is { } weapon ? Text.Clean(weapon.def.label, 30) : Unarmed;
 
+    private static List<Pawn> Here(Map map) => map.mapPawns.FreeColonistsSpawned.Concat(map.mapPawns.SpawnedColonySubhumansPlayerControlled).ToList();
+
     public static IEnumerable<string> Report(Map map)
     {
-        var here = map.mapPawns.FreeColonistsSpawned.ToList(); // The game uses its list again for the next caller.
+        var here = Here(map);
         var fighters = here.Where(pawn => WhyNot(pawn) == null).ToList();
         return ((Func<string>[])[
             () => Hands(here, fighters), () => Weapons(fighters), () => Armour(fighters), () => Best(fighters),
@@ -48,7 +50,7 @@ public static class Defences
 
     private static string Hands(List<Pawn> here, List<Pawn> fighters)
     {
-        int away = PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_Colonists.Count(pawn => !here.Contains(pawn));
+        int away = PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_Colonists.Concat(Colony.NotForSteps()).Count(pawn => !here.Contains(pawn));
         string cannot = Grouped(here.Select(WhyNot).Where(why => why != null).Select(why => why == "a child" ? "still children" : why), things: false);
         return $"{fighters.Count} of {here.Count} can fight{(cannot == "" ? "" : $" ({cannot})")}{(away > 0 ? $", {away} more are away" : "")}.";
     }
@@ -140,7 +142,7 @@ public static class Defences
     public static string Lookup(string query)
     {
         if (Colony.Home is not { } map) return "nobody is home";
-        var everyone = map.mapPawns.FreeColonistsSpawned.OrderBy(pawn => WhyNot(pawn) != null).ThenByDescending(Skill).Select(pawn => Safely(() => Fighter(pawn)));
+        var everyone = Here(map).OrderBy(pawn => WhyNot(pawn) != null).ThenByDescending(Skill).Select(pawn => Safely(() => Fighter(pawn)));
         return Fit(everyone.Concat(Report(map)).Where(line => line != "" && Has(line, query)));
     }
 

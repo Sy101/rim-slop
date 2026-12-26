@@ -35,10 +35,23 @@ public static class Colony
 
     public static List<Pawn> People() =>
         PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_Colonists
-            .Concat(Find.Maps.SelectMany(map => map.mapPawns.PrisonersOfColony).Where(pawn => !pawn.guest.Released)).Where(pawn => pawn.RaceProps.Humanlike).Distinct().ToList();
+            .Concat(PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_PrisonersOfColony.Where(pawn => !pawn.guest.Released)).Where(pawn => pawn.RaceProps.Humanlike).Distinct().ToList();
 
     public static List<Pawn> Guests() => Find.Maps.SelectMany(map => map.mapPawns.AllPawns)
         .Where(pawn => pawn.RaceProps.Humanlike && !pawn.Dead && pawn.HostFaction == RimWorld.Faction.OfPlayer && !pawn.IsPrisoner && !pawn.IsColonist).ToList();
+
+    // Slaves in a breakdown or on the run, and ghouls. The AI reads about them, but no step may be about them.
+    public static IEnumerable<Pawn> NotForSteps() => PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_OfPlayerFaction
+        .Where(pawn => pawn.RaceProps.Humanlike && !pawn.IsColonist && (pawn.IsSlave || pawn.IsColonySubhuman && pawn.mutant.Def.canBeDrafted));
+
+    public const string Downed = "downed";
+
+    // The game also counts babies as downed, and those in deathrest or under anaesthetic.
+    public static string WhyDown(Pawn pawn) =>
+        !pawn.Downed || pawn.DevelopmentalStage.Baby() ? null
+        : pawn.Deathresting && !SanguophageUtility.ShouldBeDeathrestingOrInComaInsteadOfDead(pawn) ? "in deathrest"
+        : pawn.health.hediffSet.GetFirstHediffOfDef(HediffDefOf.Anesthetic) is { } drug && drug.CurStageIndex == drug.def.stages.Count - 1 ? "under anaesthetic" // The stages before leave people awake.
+        : Downed;
 
     public static bool IsOurs(Pawn pawn) =>
         pawn != null && pawn.Spawned && !pawn.Dead && pawn.RaceProps.Humanlike && (pawn.IsColonist || pawn.IsPrisonerOfColony);
@@ -50,6 +63,7 @@ public static class Colony
         string tag = "#" + match.Groups["id"].Value, before = text[..match.Index];
         var people = People();
         people.AddRange(Guests());
+        people.AddRange(NotForSteps());
         var pawn = people.Concat(AllKnown).FirstOrDefault(pawn => pawn != null && "#" + pawn.thingIDNumber == tag);
         string name = pawn == null ? "" : Text.Clean(pawn.LabelShort, 30);
         // Those in a grave are not in the game's lists, but the chronicle has them.
