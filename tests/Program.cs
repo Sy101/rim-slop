@@ -95,7 +95,7 @@ static int FakeProgram(string[] args)
     File.WriteAllText(Path.Combine(folder, $"prompt-{number:00}.txt"), prompt);
     File.WriteAllText(Path.Combine(folder, $"parts-{number:00}.txt"), parts.Count.ToString());
     File.WriteAllLines(Path.Combine(folder, $"args-{number:00}.txt"), args);
-    File.WriteAllLines(Path.Combine(folder, $"env-{number:00}.txt"), Environment.GetEnvironmentVariables().Keys.Cast<string>());
+    File.WriteAllLines(Path.Combine(folder, $"env-{number:00}.txt"), Environment.GetEnvironmentVariables().Keys.Cast<string>().Append("TTL=" + Environment.GetEnvironmentVariable("CLAUDE_CODE_PROMPT_CACHE_TTL")));
 
     string next = Directory.GetFiles(folder, "answer-*.json").Order().FirstOrDefault();
     var script = next == null ? [] : JsonNode.Parse(File.ReadAllText(next)).AsObject();
@@ -259,7 +259,7 @@ static async Task<int> Checks()
         var passed = Sent("env").ReplaceLineEndings("\n").Split('\n');
         Check(reply.Error == null && !passed.Any(name => starts.Any(name.StartsWith)) && plan.All(passed.Contains), $"{id}: keys, cloud services and other addresses are not passed on, plan logins are {reply.Error}");
         Check(passed.Contains("CLAUDE_CODE_ENTRYPOINT") && passed.Contains("CODEX_INTERNAL_ORIGINATOR_OVERRIDE"), $"{id}: is told who asks");
-        Check(passed.Contains("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") && passed.Contains("CLAUDE_CODE_PROMPT_CACHE_TTL"), $"{id}: is told not to name the session, and how long to keep the report");
+        Check(passed.Contains("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") && passed.Contains("TTL=5m"), $"{id}: is told not to name the session, and how long to keep the report");
     }
     Next("answer", """{"reason":"x"}""");
     reply = await AskAs("claude-key", "x", "low");

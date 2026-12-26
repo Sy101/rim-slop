@@ -38,11 +38,11 @@ public static class Briefing
         condensedUntil = old.Count > 0 ? recentFrom : from;
         if (old.Count > 0)
         {
-            int shown = Part(text, "TO CONDENSE into chronicle_add", old, line => $"{Day(line.tick)}:\n{Text.Clean(line.text, 110)}", (int)(2500 * Math.Max(1, settings.planDays)));
+            int shown = Part(text, "TO CONDENSE into chronicle_add", old, line => $"{Day(line.tick)}:\t{Text.Clean(line.text, 110)}", (int)(2500 * Math.Max(1, settings.planDays)));
             // With fewer recent days, many lines become old at once. What does not fit comes next time. At least one tick on, so it can't get stuck.
             if (shown < old.Count) condensedUntil = Math.Max(from + 1, old[shown].tick);
         }
-        Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).ToList(), line => $"{Day(line.tick)}:\n{Hour(line.tick, map)}h {line.text}", Math.Max(5000, 720 * settings.recentDays), newest: true);
+        Part(text, "RECENT DAYS", master.Log.Where(line => line.tick >= recentFrom).ToList(), line => $"{Day(line.tick)}:\t{Hour(line.tick, map)}h {line.text}", Math.Max(5000, 720 * settings.recentDays), newest: true);
         Part(text, "YOUR NOTES", [master.Notes], GameMaster.MaxNotes + 100); // More than notes can be long, because a line that does not fit is left out as a whole.
         Part(text, "ALREADY PLANNED (id: hours from now, title: the steps still to come)", master.Plans.Where(item => item.rollKey == "").Select(item => $"{item.id}: {Conversation.Hours(item.tick - Find.TickManager.TicksGame)}h, {item.title}{(item.promised ? " (the player chose this, so it can't be cancelled)" : "")}: {Steps.Summary(Json.Array(item.steps))}"), 3600);
         var open = Lines("OPEN LETTERS", () => Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Story>().Where(letter => letter.choices != "[]").Select(OpenLetter).Concat(master.AddOn.OpenLetters));
@@ -126,7 +126,7 @@ public static class Briefing
         Part(text, title, Lines(title.Split(" (")[0], () => lines), line => line, max, newest, count);
 
     // Writes only the lines that fit. The log of an old colony has thousands, and writing them all would hold up the game.
-    // A line can begin with a heading and a line break. Those with the same heading go together and it is written once, but it counts for each of them, so that the room it leaves stays empty.
+    // A line can begin with a heading and a tab, which no other text here has (Text.Clean). Those with the same heading go together and it is written once, but it counts for each of them, so that the room it leaves stays empty.
     private static int Part<T>(StringBuilder text, string title, List<T> all, Func<T, string> write, int max, bool newest = false, int count = int.MaxValue)
     {
         var kept = new List<string>();
@@ -145,7 +145,7 @@ public static class Briefing
     }
 
     // Those without one come first, or they would seem to belong to the heading above them.
-    private static IEnumerable<string> UnderHeadings(List<string> lines) => lines.Select(line => line.Split('\n', 2)).GroupBy(line => line.Length > 1 ? line[0] : "").OrderBy(group => group.Key != "")
+    private static IEnumerable<string> UnderHeadings(List<string> lines) => lines.Select(line => line.Split('\t', 2)).GroupBy(line => line.Length > 1 ? line[0] : "").OrderBy(group => group.Key != "")
         .SelectMany(group => group.Key == "" ? group.Select(line => line[^1]) : group.Select(line => line[1]).Prepend(group.Key));
 
     internal static void Colonies(StringBuilder text, Map map)
@@ -283,7 +283,7 @@ public static class Briefing
             return from + Catalog.Describe(def) + (showPlaces && !(places.Count == 1 && places[0] == "home") ? $" (target: {string.Join(", ", places)})" : "") + (about == "" ? "" : ": " + about);
         });
 
-    private static string FromMod(Def def) => Catalog.FromTheGame(def) ? "" : $"From the mod {Text.Clean(def.modContentPack.Name, 40)}:\n";
+    private static string FromMod(Def def) => Catalog.FromTheGame(def) ? "" : $"From the mod {Text.Clean(def.modContentPack.Name, 40)}:\t";
 
     // With a huge mod list or a low setting not everything fits, so each report shows a different mix.
     private static IEnumerable<T> InFairOrder<T>(IEnumerable<T> defs) where T : Def => defs.OrderBy(def => Catalog.FromTheGame(def) ? 0f : Rand.Range(-0.5f, 1f)).ThenBy(_ => Rand.Value);
