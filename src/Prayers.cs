@@ -150,6 +150,7 @@ public class Prayers : IExposable
 
     private static Command Button(Pawn pawn)
     {
+        Portrait.Show();
         var button = new Command_Action
         {
             defaultLabel = "Pray",
@@ -287,7 +288,7 @@ public class Dialog_Plea : Window
 
     public static float DrawTeller(Rect inRect, StorytellerDef teller)
     {
-        if (teller == Catalog.Ours) Portrait.Show(GameMaster.Current?.Portrait ?? "", GameMaster.Current is { OwnPersonality: not "" });
+        if (teller == Catalog.Ours) Portrait.Show();
         const float Width = 250;
         float height = Width * 620 / 580;
         GUI.DrawTexture(new Rect(-10, inRect.height - height + 10, Width, height), teller.portraitLargeTex);

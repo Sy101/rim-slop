@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -141,6 +142,20 @@ public class Settings : ModSettings
         }
     }
 
+    // The game's own Write empties the file first, so a crash at that moment would lose the API keys.
+    public new void Write()
+    {
+        string folder = Mod.Content.FolderName, name = Mod.GetType().Name, unfinished = name + ".new";
+        try
+        {
+            LoadedModManager.WriteModSettings(folder, unfinished, this);
+            File.Move(PathOf(unfinished), PathOf(name), overwrite: true);
+        }
+        catch (Exception e) { Log.Warning("[Unwritten] The settings could not be saved. They still count, and are saved with the next request or change. " + e.Message); }
+
+        string PathOf(string file) => Path.Combine(GenFilePaths.ConfigFolderPath, GenText.SanitizeFilename($"Mod_{folder}_{file}.xml")); // As in LoadedModManager.GetSettingsFilename.
+    }
+
     public override void ExposeData()
     {
         Scribe_Values.Look(ref welcomed, "welcomed");
@@ -212,10 +227,12 @@ public class UnwrittenMod : Mod
     internal float height;
     private readonly List<TabRecord> tabs = [];
     private Vector2 scroll;
-    private string limitText;
+    private const string LimitBox = "UnwrittenLimit";
+    private string limitText, focused;
     private Task<List<string>> installed;
     private Action<List<string>> showInstalled;
     private string looking;
+    private (string address, string key) lookingAt;
     internal string typing;
     private static (Service service, string typed, string path, float until) found;
     internal Task<string> test;
@@ -242,9 +259,11 @@ public class UnwrittenMod : Mod
 
     public override void WriteSettings()
     {
-        base.WriteSettings();
+        if (focused == LimitBox) TakeLimit(Settings.Current, limitText);
+        focused = null;
+        Settings.Current.Write();
         SaveAddOn();
-        plan = null;
+        (plan, installed) = (null, null);
         if (!Find.WindowStack.IsOpen<Dialog_Welcome>()) test = null;
         typing = null;
         GameMaster.Current?.TryAgain();
@@ -252,6 +271,7 @@ public class UnwrittenMod : Mod
 
     public override void DoSettingsWindowContents(Rect inRect)
     {
+        if (lookingAt != (Settings.Current.Address, Settings.Current.Key)) installed = null;
         if (installed is { IsCompleted: true })
         {
             var names = installed.Result.Where(name => Settings.ModelName.IsMatch(name)).ToList();
@@ -326,7 +346,7 @@ public class UnwrittenMod : Mod
         if (service.Local)
         {
             settings.address = Field(list, "Address", settings.address, $"Ollama: {Service.LocalAddress}\nLM Studio: {Service.LmStudioAddress}").Trim();
-            if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.model == "" ? "Choose" : settings.model, 0.6f, TextAnchor.MiddleLeft, null, "Bigger models tell better stories, small ones make more mistakes.")) ModelMenu(settings, "Model", name => settings.model = name);
+            if (list.ButtonTextLabeledPct("Model", installed != null ? "Looking..." : settings.Model == "" ? "Choose" : settings.Model, 0.6f, TextAnchor.MiddleLeft, null, "Bigger models tell better stories, small ones make more mistakes.")) ModelMenu(settings, "Model", name => settings.model = name);
             if (settings.Model == "")
             {
                 Todo(list, "No local model is chosen yet.", null, ("Get Ollama", () => Application.OpenURL(service.Page)), ("Get LM Studio", () => Application.OpenURL(Service.LmStudioPage)));
@@ -341,7 +361,7 @@ public class UnwrittenMod : Mod
 
         if (!service.Local)
         {
-            Choose(list, "Model", ModelLabel(settings.model), service.Models.Select(each => each.id), ModelLabel, value => settings.model = value,
+            Choose(list, "Model", ModelLabel(settings.Model), service.Models.Select(each => each.id), ModelLabel, value => settings.model = value,
                 service.Id == "claude" ? "Haiku is fastest and uses the least of your plan, then Sonnet, then Opus. Fable is the most capable and uses the most. \"Newest\" moves on by itself when a new version comes out."
                 : "From small to large. Small models are faster and use less, large ones tell better stories. You can enter any other model under Advanced.");
             if (service.Program != null) PlanUsage(list, settings);
@@ -350,10 +370,16 @@ public class UnwrittenMod : Mod
 
         var limit = Row(list, "Request limit", "A plan usually takes one or two requests. When the limit is reached, your backup storyteller takes over until requests are free again.");
         var (number, period) = Halves(limit);
-        Widgets.TextFieldNumeric(number, ref settings.callLimit, ref limitText, 1, Settings.MaxCallLimit);
+        TakeLimit(settings, Widgets.DelayedTextField(number, settings.callLimit.ToString(), ref limitText, focused, LimitBox));
+        focused = GUI.GetNameOfFocusedControl();
         if (Widgets.ButtonText(period, PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
         Hint(list, settings.Usage, settings.UsageDetails);
+    }
+
+    private static void TakeLimit(Settings settings, string typed)
+    {
+        if (int.TryParse(typed, out int limit)) settings.callLimit = Mathf.Clamp(limit, 1, Settings.MaxCallLimit);
     }
 
     private static string Sending(bool asks) => asks ? "Nothing is sent to the AI on its own: the mod waits until you click \"Send\" (you get a notification on the right of the screen, where your events appear). You can change this under Advanced."
@@ -538,7 +564,7 @@ public class UnwrittenMod : Mod
     private void ModelMenu(Settings settings, string label, Action<string> pick, params FloatMenuOption[] more)
     {
         if (!settings.Service.Local) Show(settings.Service.Models.Select(each => each.id));
-        else if (installed == null) (installed, looking, showInstalled) = (WebAi.Models(settings.Address, settings.Key), label, Show);
+        else if (installed == null) (installed, looking, lookingAt, showInstalled) = (WebAi.Models(settings.Address, settings.Key), label, (settings.Address, settings.Key), Show);
 
         void Show(IEnumerable<string> names)
         {
