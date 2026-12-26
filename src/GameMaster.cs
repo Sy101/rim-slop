@@ -10,7 +10,6 @@ using Verse.Sound;
 
 namespace Unwritten;
 
-// An event waiting for its moment, or the rest of one that already started.
 public class Planned : IExposable
 {
     public int id;
@@ -18,10 +17,10 @@ public class Planned : IExposable
     public int giveUpTick;
     public string title = "";
     public string steps = "[]";
-    public string rollKey = ""; // Set when this began as one of the game's own dice rolls.
-    public string why = ""; // The AI's reason. Told to the player once it has happened.
-    public bool promised; // The player picked this, and may have paid for it, so the AI can't cancel it any more.
-    public int mapId = -1; // The colony it belongs to, even if another one becomes the main one meanwhile. -1 until it first runs, if nobody said which.
+    public string rollKey = "";
+    public string why = "";
+    public bool promised; // The player picked it and may have paid, so the AI can't cancel it.
+    public int mapId = -1;
 
     public void ExposeData()
     {
@@ -37,7 +36,6 @@ public class Planned : IExposable
     }
 }
 
-// A roll of the game's dice that waits for the AI's decision.
 public class HeldRoll : IExposable
 {
     public int id;
@@ -76,9 +74,9 @@ public class LogLine : IExposable
 {
     public int tick;
     public string text = "";
-    public bool lasting; // Written by the mod itself: deaths, births, marriages. The AI can't remove these.
-    public bool problem; // Why there was no plan. Shown quieter than the story.
-    public bool told; // The player saw it happen. Everything else in the log is only for the AI.
+    public bool lasting;
+    public bool problem;
+    public bool told; // The player saw it happen, so a chapter may tell it. The rest is only for the AI.
 
     public void ExposeData()
     {
@@ -90,13 +88,12 @@ public class LogLine : IExposable
     }
 }
 
-// Runs the story: when to plan, what is scheduled, who is in charge. Everything here happens on the game thread and is saved with the colony.
 public class GameMaster : GameComponent
 {
     public const int MaxHoldTicks = 2 * GenDate.TicksPerDay;
-    private const int GraceTicks = GenDate.TicksPerDay / 4; // How long a plan still counts after the next one was due.
+    private const int GraceTicks = GenDate.TicksPerDay / 4;
     private const int MinTicksBetweenPlans = GenDate.TicksPerDay / 4;
-    private const int MinTicksBeforeRollPlan = GenDate.TicksPerDay / 3; // Small rolls are common, so they may not ask as often as big moments.
+    private const int MinTicksBeforeRollPlan = GenDate.TicksPerDay / 3;
     private const int MaxLogLines = 5000;
     private const int FullChronicle = 3000;
     public const int MaxNotes = 2400; // The AI is asked to stay under 2,000.
@@ -109,8 +106,8 @@ public class GameMaster : GameComponent
     private List<SkyPlan> sky = [];
     private List<LogLine> log = [];
     private List<LogLine> chronicle = [];
-    private List<LogLine> chapters = []; // Written when the player asked for them.
-    private List<LogLine> decisions = []; // What the AI and the mod did, for the player to read.
+    private List<LogLine> chapters = [];
+    private List<LogLine> decisions = [];
     private Dictionary<int, int> breakHeldSince = [];
     private string notes = "";
     private string problem = "";
@@ -119,36 +116,35 @@ public class GameMaster : GameComponent
     private int lastPlanTick = -GenDate.TicksPerDay;
     private int coveredUntil;
     private int condensedUntil;
-    private int markedFrom; // The log lines before this tick are from a version that didn't mark what the player saw.
     private int failures;
     private readonly AddOn addOn = AddOn.Make();
     private Fights fights = new();
     private Prayers prayers = new();
-    public int lastSettlementTick = -1; // When the AI last changed a settlement on the world map.
+    public int lastSettlementTick = -1;
     private string backup = Settings.Current.backup;
     private string personality = Settings.Current.personality;
     private string portrait = Settings.Current.portrait;
-    private List<PastThreat> threats = []; // The latest ones.
-    private int threatsInAll = -1; // Not counted yet.
+    private List<PastThreat> threats = [];
+    private int threatsInAll = -1;
 
     private Scan scan;
     private Conversation talk;
     private ChapterWriter writer;
     public readonly StandIn StandIn = new();
     private Rhythm rhythm;
-    private StorytellerDef teller; // Who told the story last.
+    private StorytellerDef teller;
     private bool fighting;
-    private readonly List<Pawn> goneMeanwhile = []; // Since the AI got the report, so the coming plan may still speak of them.
+    private readonly List<Pawn> goneMeanwhile = [];
     private bool planAgainSoon;
-    private bool readyToPlan; // Only when the player sends every request.
-    private Service clickedFor; // Their click counts only for the service they had then.
+    private bool readyToPlan;
+    private Service clickedFor; // A click counts only for the service the player had then.
     private bool Clicked
     {
         get => clickedFor == Settings.Current.Service;
         set => clickedFor = value ? Settings.Current.Service : null;
     }
-    private object told; // The service that the letter about it names.
-    public ChoiceLetter_Send SendLetter; // Until it is dismissed. SendLetterHook shows it.
+    private object told;
+    public ChoiceLetter_Send SendLetter;
     private float clickedAt = -1;
 
     public GameMaster(Game game)
@@ -165,10 +161,8 @@ public class GameMaster : GameComponent
     public bool Active => !addOn.Alone && game.storyteller?.def is { } def && Catalog.IsOurs(def);
     private static int Now => Find.TickManager.TicksGame;
 
-    // The one rule for who runs the colony: the AI, as long as its last plan still covers now. A first plan being made counts too.
     public bool AiInCharge => Active && Settings.Current.aiOn && (Now < coveredUntil || (failures == 0 && Thinking && talk?.AwaitsClick != true));
 
-    // The normal storyteller that stands in, and whose rhythm is the AI's reference. If its mod is gone, Cassandra.
     public StorytellerDef Backup
     {
         get => DefDatabase<StorytellerDef>.GetNamedSilentFail(backup) is { } def && !Catalog.IsOurs(def) ? def : StorytellerDefOf.Cassandra;
@@ -179,7 +173,6 @@ public class GameMaster : GameComponent
         }
     }
 
-    // What the player wrote, for the storyteller without a personality of its own. Empty: the balanced one.
     public string OwnPersonality
     {
         get => personality;
@@ -191,7 +184,6 @@ public class GameMaster : GameComponent
         }
     }
 
-    // The player's own picture for the same storyteller. Empty: the normal one.
     public string Portrait
     {
         get => portrait;
@@ -202,7 +194,6 @@ public class GameMaster : GameComponent
         }
     }
 
-    // Who the AI is in this colony.
     public string Personality => Catalog.PersonalityOf(game.storyteller.def) is { Length: > 0 } own ? own : personality != "" ? personality : Protocol.Balanced;
 
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
@@ -225,10 +216,7 @@ public class GameMaster : GameComponent
     public Prayers Prayers => prayers;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
-    public int MarkedFrom => markedFrom;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
-
-    // ---- Clock ----
 
     public override void GameComponentTick()
     {
@@ -243,11 +231,10 @@ public class GameMaster : GameComponent
         if (now % Storyteller.CheckInterval == 23 && !AiInCharge) StandIn.Run(this);
     }
 
-    // Every frame, also while the game is paused, so an answer never waits.
     public override void GameComponentUpdate()
     {
         if (addOn.Alone) { addOn.Update(); return; }
-        // After the scenario's own introduction, which pauses the game too. With any storyteller, because the player may still have to pick one of ours.
+        // The scenario's own introduction, which pauses the game too, comes first.
         if (!Settings.Current.welcomed && !Find.WindowStack.WindowsForcePause) Find.WindowStack.Add(new Dialog_Welcome());
         Work();
         object asks = AwaitsClick ? Settings.Current.Service : null;
@@ -257,7 +244,7 @@ public class GameMaster : GameComponent
         {
             told = asks;
             SendLetter = (ChoiceLetter_Send)LetterMaker.MakeLetter("AI request ready", Alert_Send.What, DefDatabase<LetterDef>.GetNamed("Unwritten_Send"));
-            // What the game does when a letter comes.
+            // SendLetterHook shows it outside the letter stack, so what the game does when a letter comes is done here.
             SendLetter.arrivalTime = UnityEngine.Time.time;
             SendLetter.def.arriveSound.PlayOneShotOnCamera();
             if (Prefs.AutomaticPauseMode >= SendLetter.def.pauseMode) Find.TickManager.Pause();
@@ -281,7 +268,6 @@ public class GameMaster : GameComponent
 
     private void StartPlanning()
     {
-        // The player chose another of ours, who should not have to wait a day behind the plans of the one before.
         if (teller != game.storyteller.def)
         {
             if (teller != null) PlanSoon();
@@ -291,7 +277,7 @@ public class GameMaster : GameComponent
         readyToPlan = false;
         if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
-        if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; } // Everyone is travelling.
+        if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; }
         if (Settings.Current.AskFirst && !Clicked) { readyToPlan = true; return; }
         Clicked = false;
         try { scan = new Scan(); }
@@ -305,16 +291,15 @@ public class GameMaster : GameComponent
             if (!scan.Tick()) return;
             var done = scan;
             scan = null;
-            // Ticks run before GameComponentUpdate, so the switch has to count here too. With another main colony or AI service by now, it starts again for that one.
+            // Ticks run before GameComponentUpdate, so aiOn may be off already.
             if (done.Map == null || done.Map != Colony.Home || done.Service != Settings.Current.Service || !Settings.Current.aiOn) return;
             goneMeanwhile.Clear();
-            planAgainSoon = Clicked = false; // A message written since the click goes along with this one.
+            planAgainSoon = Clicked = false;
             talk = new Conversation(this, done, done.Map);
         }
         catch (Exception e) { ReportFailed(e); }
     }
 
-    // Without this, nobody would hear of it, and with the AI seemingly at work no other storyteller would step in.
     private void ReportFailed(Exception e)
     {
         Verse.Log.Warning("[Unwritten] Could not make the report for the AI. " + e);
@@ -324,13 +309,11 @@ public class GameMaster : GameComponent
 
     public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
-    // By the player: that is the click for its first request too.
     public void PlanNow(bool byPlayer = false) => (nextPlanTick, Clicked) = (Now, Clicked || byPlayer);
 
-    // The second half of a double click is not meant for the next request, nor for "Plan now".
+    // The second half of a double click is not meant for the next request.
     public bool JustClicked => UnityEngine.Time.realtimeSinceStartup < clickedAt + 0.5f;
 
-    // The player sends what is ready: one click, one request. Does nothing if nothing waits, because the alert can still be clicked for a moment after that.
     public void Click()
     {
         if (!AwaitsClick || JustClicked) return;
@@ -338,38 +321,32 @@ public class GameMaster : GameComponent
         if (talk?.AwaitsClick == true) talk.Click();
         else if (readyToPlan) (Clicked, readyToPlan) = (true, false);
         else addOn.Click();
-        TakeLetter(); // If something else is waiting too, it gets its own.
+        TakeLetter();
     }
 
-    // The player may just have fixed what was wrong.
     public void TryAgain()
     {
         if (problem != "") PlanNow();
     }
 
-    // After a big moment: soon, but never right after the last plan, so a bad day can't use up the player's calls.
     public void PlanSoon(int apart = MinTicksBetweenPlans)
     {
-        if (talk != null) planAgainSoon = true; // The plan being made knows nothing of this moment.
-        if (failures > 0) return; // After a failure the next try has its own time.
+        if (talk != null) planAgainSoon = true;
+        if (failures > 0) return;
         nextPlanTick = Math.Min(nextPlanTick, Math.Max(Now + GenDate.TicksPerHour, lastPlanTick + apart));
     }
 
     private void PlanningFailed(string why, bool limit = false, bool unsent = false)
     {
-        Clicked = false; // It was for this try.
+        Clicked = false;
         bool known = (limit || unsent) && why == problem;
         problem = why;
-        if (unsent) failures = Math.Max(failures, 1); // Trying again costs nothing, so the wait doesn't grow.
+        if (unsent) failures = Math.Max(failures, 1);
         else if (!limit) failures++;
         nextPlanTick = Now + (limit ? GenDate.TicksPerHour : unsent ? 4 * GenDate.TicksPerHour : Math.Min(GenDate.TicksPerDay, 4 * GenDate.TicksPerHour << Math.Min(failures - 1, 3)));
-        // Until the player does something, these come back every few hours of the game, and would push everything else out of the list.
         if (!known) Decide(limit ? why : "No new plan. " + why, problem: true);
     }
 
-    // ---- Chapters ----
-
-    // By the player's click, which counts for its one request.
     public void WriteChapter()
     {
         if (writer == null && ChapterWriter.WhyNot(this) == null) writer = new ChapterWriter(this);
@@ -383,8 +360,6 @@ public class GameMaster : GameComponent
         chapters.Add(done.Result);
         Messages.Message($"A new chapter is ready: \"{ChapterWriter.TitleOf(done.Result)}\". Read it in the Story tab, under Colony history.", MessageTypeDefOf.PositiveEvent, historical: false);
     }
-
-    // ---- Plans ----
 
     private void Accept(Plan plan)
     {
@@ -400,14 +375,14 @@ public class GameMaster : GameComponent
         plans.RemoveAll(item => plan.Cancel.Contains(item.id));
         addOn.Cancel(plan.Cancel);
         plan.Extra?.Invoke();
+        // From now, not from the report: a long think at full speed can take a day, and everything would come at once.
         foreach (var item in plan.Events)
-            // From now, not from when the AI was asked: a long think at full speed can take a day, and then everything would come at once.
             Schedule(item.Title, item.Steps, Now + Steps.Hours(item.InHours), mapId: plan.MapId).why = item.Why;
         if (plan.Weather.Count > 0 && Colony.HomeOf(plan.MapId) is { } map)
         {
             sky.RemoveAll(entry => entry.mapId == map.uniqueID);
             sky.AddRange(plan.Weather.Select(entry => new SkyPlan { mapId = map.uniqueID, weather = entry.Name, ticks = Steps.Hours(entry.Hours) }));
-            Rolls.StartPlannedWeather(map); // Not when the current one ends, because that can take days.
+            Rolls.StartPlannedWeather(map);
         }
         foreach (var choice in plan.Rolls) DecideRoll(choice);
         prayers.Answer(this, plan); // Before the next line, because its answer can be a letter about them.
@@ -422,7 +397,6 @@ public class GameMaster : GameComponent
         }
         if (plan.ChronicleAdd != "") chronicle.Add(new LogLine { tick = Now, text = plan.ChronicleAdd });
         condensedUntil = Math.Max(condensedUntil, plan.CondensedUntil);
-        // Still far too long, because the AI did not shorten it: the oldest lines go first.
         while (chronicle.Sum(line => line.text.Length) > 2 * FullChronicle) chronicle.RemoveAt(0);
         if (Prefs.DevMode) Verse.Log.Message($"[Unwritten] New plan with {plan.Events.Count} events.");
     }
@@ -442,9 +416,9 @@ public class GameMaster : GameComponent
     {
         foreach (var item in plans.Where(item => item.tick <= Now).ToList())
         {
-            if (Recorder.Asking) return; // A mod asks the player about the one before.
-            if (!plans.Remove(item)) continue; // First, so an event that breaks can never come back every tick. Gone already if it was about someone who just died.
-            if (Now <= item.giveUpTick) Run(item); // Otherwise it is stale, for example after playing with another storyteller for a while.
+            if (Recorder.Asking) return;
+            if (!plans.Remove(item)) continue; // Removed before it runs, so an event that breaks can't come back every tick.
+            if (Now <= item.giveUpTick) Run(item);
         }
     }
 
@@ -452,7 +426,7 @@ public class GameMaster : GameComponent
     {
         var map = Colony.HomeOf(item.mapId);
         if (map == null) { PlanAgain(item, Json.Array(item.steps), GenDate.TicksPerHour, retry: true); return; }
-        item.mapId = map.uniqueID; // What comes later stays there too.
+        item.mapId = map.uniqueID;
         Rolls.Releasing = true;
         try { Steps.RunList(Json.Array(item.steps), new Scene(this, map, item)); }
         catch (Exception e) { Verse.Log.Warning($"[Unwritten] \"{item.title}\" was stopped. {e}"); }
@@ -466,7 +440,7 @@ public class GameMaster : GameComponent
     private void PlanAgain(Planned item, JsonArray left, int ticks, bool retry)
     {
         string why = retry ? item.why : "";
-        if (retry) item.why = ""; // It has not happened yet.
+        if (retry) item.why = "";
         if (retry && Now + ticks > item.giveUpTick)
         {
             Note($"\"{item.title}\" was dropped: the right moment never came.");
@@ -477,7 +451,6 @@ public class GameMaster : GameComponent
         (rest.why, rest.promised) = (why, item.promised);
     }
 
-    // Someone died, was taken or had to leave. Withdraws what was planned about them.
     public void Forget(Pawn gone)
     {
         if (talk != null) goneMeanwhile.Add(gone);
@@ -496,15 +469,12 @@ public class GameMaster : GameComponent
             if (letter.Forget(gone)) Note($"The letter \"{letter.title}\" was withdrawn, because it was about {Colony.Tag(gone)}.");
     }
 
-    // The player picked something in one of our letters, or let it time out.
     public void Answered(string title, string choice, JsonArray steps, int mapId = -1)
     {
         Record($"The player answered \"{title}\" with: {choice}", told: true);
         if (steps is { Count: > 0 }) Schedule(title, steps, Now, mapId: mapId).promised = true;
         PlanSoon();
     }
-
-    // ---- The game's dice ----
 
     public bool Hold(string kind, string key, JsonObject step, string what)
     {
@@ -514,7 +484,7 @@ public class GameMaster : GameComponent
         {
             int pawn = int.Parse(key);
             if (!breakHeldSince.TryAdd(pawn, Now)) since = breakHeldSince[pawn];
-            if (Now - since >= MaxHoldTicks) return false; // Held long enough. From here the game's own dice decide.
+            if (Now - since >= MaxHoldTicks) return false;
         }
         if (held.Any(roll => roll.kind == kind && roll.key == key) || plans.Any(item => item.rollKey == rollKey)) return true;
         held.Add(new HeldRoll { id = nextId++, kind = kind, key = key, step = step.ToJsonString(), what = what, since = since });
@@ -522,10 +492,10 @@ public class GameMaster : GameComponent
         return true;
     }
 
-    public void ForgetHold(Pawn pawn)
+    public void ForgetHold(int pawnId)
     {
-        breakHeldSince.Remove(pawn.thingIDNumber);
-        held.RemoveAll(roll => roll.kind == "mental_break" && roll.key == pawn.thingIDNumber.ToString());
+        breakHeldSince.Remove(pawnId);
+        held.RemoveAll(roll => roll.kind == "mental_break" && roll.key == pawnId.ToString());
     }
 
     private void DecideRoll(RollChoice choice)
@@ -545,7 +515,6 @@ public class GameMaster : GameComponent
     private static string NewBreak(RollChoice choice) =>
         DefDatabase<MentalBreakDef>.GetNamedSilentFail(Json.Str(choice.Step, "name")) is { } def ? Colony.NameOf(def, def.mentalState) : "something else";
 
-    // A mental break ends with its two days. Anything else still gets the usual time to find its moment.
     private void Release(HeldRoll roll, int when) =>
         Schedule(roll.what, [JsonNode.Parse(roll.step)], when, Math.Max(roll.kind == "mental_break" ? when : when + GenDate.TicksPerDay / 2, roll.since + MaxHoldTicks), roll.kind + ":" + roll.key);
 
@@ -557,20 +526,17 @@ public class GameMaster : GameComponent
             bool tooLong = Now - roll.since >= MaxHoldTicks;
             if (inCharge && !tooLong && !Settings.Current.leftToGame.Contains(roll.kind)) continue;
             held.Remove(roll);
-            // A mental break that waited two days goes back to the game's dice. Anything else simply happens, as the game wanted.
             bool released = !tooLong || roll.kind != "mental_break";
             if (released) Release(roll, Now);
             Record((released ? "Went ahead without your decision: " : "Back to the game's dice, because it waited too long: ") + roll.what);
         }
-        // Nothing waits a whole day for its decision.
         if (inCharge && !Thinking && held.Any(roll => Now - roll.since >= GenDate.TicksPerHour)) PlanSoon(MinTicksBeforeRollPlan);
         if (breakHeldSince.Count == 0) return;
         var people = Colony.People().ToDictionary(pawn => pawn.thingIDNumber);
         foreach (int id in breakHeldSince.Keys.ToList())
         {
             if (people.TryGetValue(id, out var pawn) && Colony.MoodAllows(pawn) != MentalBreakIntensity.None) continue;
-            breakHeldSince.Remove(id);
-            held.RemoveAll(roll => roll.kind == "mental_break" && roll.key == id.ToString());
+            ForgetHold(id);
         }
     }
 
@@ -585,9 +551,6 @@ public class GameMaster : GameComponent
         return default;
     }
 
-    // ---- Memory ----
-
-    // "told" only for what the player saw too, because a chapter tells it.
     public void Record(string text, bool told = false)
     {
         log.Add(new LogLine { tick = Now, text = Text.Clean(text, 260), told = told });
@@ -606,7 +569,6 @@ public class GameMaster : GameComponent
         if (decisions.Count > 200) decisions.RemoveAt(0);
     }
 
-    // Something the player may want to see and the AI should know.
     public void Note(string text)
     {
         Decide(text);
@@ -625,12 +587,10 @@ public class GameMaster : GameComponent
         catch (Exception e) { Verse.Log.WarningOnce("[Unwritten] Could not follow a fight. " + e, 0x51A4); }
     }
 
-    // ---- Threats ----
-
     private const int MaxThreats = 50;
 
     public IReadOnlyList<PastThreat> Threats => threats;
-    // Those from before the mod wrote them down are only in the game's own statistics.
+    // Threats from before the mod are only in the game's own statistics.
     public int ThreatsInAll => threatsInAll >= 0 ? threatsInAll : threatsInAll = Find.StoryWatcher.statsRecord.numThreatBigs;
 
     public void RecordThreat(string what, string by, IIncidentTarget target)
@@ -644,7 +604,7 @@ public class GameMaster : GameComponent
         if (threats.Count > MaxThreats) threats.RemoveAt(0);
     }
 
-    // When big threats happened. The game itself remembers only the last one for each map, and none on a caravan, but it also knows those from before the mod.
+    // The game remembers only the last big threat of each map, and none on a caravan.
     public List<int> ThreatTicks(Map map) => Find.Maps.Where(other => other == map || other.IsPlayerHome).Select(other => other.StoryState.LastThreatBigTick).Where(tick => tick >= 0)
         .Concat(threats.Select(threat => threat.tick)).Distinct().ToList();
 
@@ -653,14 +613,11 @@ public class GameMaster : GameComponent
 
     public static int FirstBigThreatTick => Find.TickManager.SettleTick + (int)(Current.Rhythm.FirstDay * GenDate.TicksPerDay);
 
-    // At least what the backup storyteller keeps, and more on easier difficulties: Randy's own single day would allow a raid every day.
-    // 3 days at the game's standard strength, 5 on "adventure story", 6 on "community builder", 1.9 and 1.4 on the two hardest.
+    // Up to 6 days on easier difficulties, because Randy's own single day would allow a raid every day.
     public static float ThreatGapDays => Math.Max(Current.Rhythm.GapDays, Math.Clamp(3 / Math.Max(0.01f, Find.Storyteller.difficulty.threatScale), 1, 6));
 
-    // How far two of a kind must be apart.
     public static int Gap(Rare what) => (int)((what == Rare.BigThreat ? ThreatGapDays : 3) * GenDate.TicksPerDay);
 
-    // The big threats that happened, the last settlement change and the planned ones.
     public List<(Rare what, int tick)> RareTicks(Map map, HashSet<int> cancelled)
     {
         var found = new List<(Rare, int)>();
@@ -668,7 +625,7 @@ public class GameMaster : GameComponent
         found.AddRange(ThreatTicks(map).Select(tick => (Rare.BigThreat, tick)));
         foreach (var other in maps.Where(Catalog.ShipSiege))
         {
-            // Nothing fits in before the ship is ready.
+            // One for every day, so that nothing fits in before the ship is ready.
             int end = Math.Max(Now, Catalog.SiegeEnd(other));
             for (int tick = Now; tick < end; tick += GenDate.TicksPerDay) found.Add((Rare.BigThreat, tick));
             found.Add((Rare.BigThreat, end));
@@ -682,7 +639,6 @@ public class GameMaster : GameComponent
         return found;
     }
 
-    // From when on another one is fine, for the report.
     public int AllowedTick(Map map, Rare what) =>
         RareTicks(map, []).Where(rare => rare.what == what).Select(rare => rare.tick + Gap(what)).Append(what == Rare.BigThreat ? FirstBigThreatTick : 0).Max();
 
@@ -703,19 +659,17 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref lastPlanTick, "lastPlanTick", -GenDate.TicksPerDay);
         Scribe_Values.Look(ref coveredUntil, "coveredUntil");
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
-        Scribe_Values.Look(ref markedFrom, "markedFrom", -1);
         Scribe_Values.Look(ref failures, "failures");
         addOn.ExposeData();
         Scribe_Deep.Look(ref fights, "fights");
         Scribe_Deep.Look(ref prayers, "prayers");
         Scribe_Values.Look(ref lastSettlementTick, "lastSettlementTick", -1);
-        Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // A colony from before it was saved takes over the setting of that time.
+        Scribe_Values.Look(ref backup, "backup", Settings.Current.backup, forceSave: true); // forceSave, because the default is a setting that can change later.
         Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
         Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
-        if (markedFrom < 0) markedFrom = Now;
         plans = Whole(plans);
         held = Whole(held);
         sky = Whole(sky);
@@ -731,10 +685,6 @@ public class GameMaster : GameComponent
 
     public override void LoadedGame()
     {
-        // Older versions kept the letter about a request in the save.
-        Find.LetterStack.LettersListForReading.RemoveAll(letter => letter is ChoiceLetter_Send);
-        foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
-        // Planned by an add-on that is gone. The AI must not read of it, and it would seem to have happened.
         foreach (var item in plans.Where(item => !Steps.Known(item)).ToList())
         {
             plans.Remove(item);
@@ -746,7 +696,6 @@ public class GameMaster : GameComponent
     private static List<T> Whole<T>(List<T> list) => list?.Where(entry => entry != null).ToList() ?? [];
 }
 
-// Runs a normal storyteller's events while the AI is away.
 public sealed class StandIn
 {
     private StorytellerDef def;
@@ -768,7 +717,7 @@ public sealed class StandIn
             var found = new List<FiringIncident>();
             try
             {
-                // The game seeds each component's timing with its place in this list, so ours has to be swapped out meanwhile.
+                // The game seeds each component's timing with its place in this list, so ours is swapped out meanwhile.
                 storyteller.storytellerComps = comps;
                 found.AddRange(storyteller.MakeIncidentsForInterval(comp, storyteller.AllIncidentTargets.ToList()));
             }
@@ -777,7 +726,7 @@ public sealed class StandIn
 
             foreach (var incident in found)
             {
-                if (Catalog.IsBigThreat(incident.def) && master.TooSoonAfterAi) continue; // Otherwise it keeps its own rhythm.
+                if (Catalog.IsBigThreat(incident.def) && master.TooSoonAfterAi) continue;
                 try
                 {
                     using (Recorder.Watch("the backup storyteller " + def.label)) Recorder.Fire(incident, out _);
@@ -805,11 +754,11 @@ public sealed class StandIn
             .All(field => field.GetValue(a) == field.GetValue(b));
 }
 
-// A save names the backup storyteller, and ours beside it. Without the mod the game doesn't know ours and would have no storyteller at all, so it goes on with the backup.
+// Without the mod the game would load no storyteller at all, so a save names the backup, and ours beside it.
 [HarmonyPatch(typeof(Storyteller), nameof(Storyteller.ExposeData))]
 public static class SavedStoryteller
 {
-    private const string Ours = "unwrittenStoryteller"; // The game ignores what it doesn't know.
+    private const string Ours = "unwrittenStoryteller";
 
     private static void Prefix(Storyteller __instance, out StorytellerDef __state)
     {

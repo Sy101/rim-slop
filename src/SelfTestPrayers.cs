@@ -6,14 +6,12 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
-using UnityEngine;
 using Verse;
 using Verse.AI.Group;
 
 namespace Unwritten;
 
-// Turning to the storyteller: a prayer, a ritual, and writing to it directly.
-// UNWRITTEN_PRAYERS=fake runs only this part. UNWRITTEN_PRAYERS=live does so with the real Claude Code, for real answers.
+// UNWRITTEN_PRAYERS=fake runs only this part, =live does so with the real Claude Code.
 public partial class SelfTest
 {
     private static readonly string OnlyPrayers = Environment.GetEnvironmentVariable("UNWRITTEN_PRAYERS") ?? "";
@@ -37,7 +35,6 @@ public partial class SelfTest
         if (live) (Set.model, Set.effort, Set.timeoutSeconds) = ("sonnet", "low", 180);
         else Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         Set.callLimit = 60;
-        // The colony is known to the AI before anybody prays, so that it is in charge.
         foreach (int _ in PlanRound()) yield return 0;
         foreach (int _ in PrayersTest(live)) yield return 0;
     }
@@ -76,7 +73,6 @@ public partial class SelfTest
 
         foreach (var letter in Find.LetterStack.LettersListForReading.ToList()) Find.LetterStack.RemoveLetter(letter);
 
-        // A prayer.
         Tell("Unwritten_Drusilla");
         Find.Selector.ClearSelection();
         Find.Selector.Select(one);
@@ -114,7 +110,6 @@ public partial class SelfTest
         Check(prayers.WhyNot()?.Contains("once a day") == true, "only one prayer a day");
         NextDay();
 
-        // A deal, named by the storyteller.
         Tell("Unwritten_Martha");
         WakeAll();
         var silver = ThingMaker.MakeThing(ThingDefOf.Silver);
@@ -129,7 +124,6 @@ public partial class SelfTest
         foreach (int _ in Answered("deal")) yield return 0;
         NextDay();
 
-        // A ritual, from the player's own ideoligion.
         if (ModsConfig.IdeologyActive)
         {
             Tell("Unwritten_Selma");
@@ -173,7 +167,6 @@ public partial class SelfTest
             NextDay();
         }
 
-        // Writing to it directly.
         Tell("Unwritten_Jasper");
         Set.talk = true;
         MainTabWindow_Story.page = MainTabWindow_Story.Page.Talk;
@@ -223,14 +216,10 @@ public partial class SelfTest
         Set.talk = false;
         File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "prayers.md"), string.Join("\n\n", talk));
 
-        // It all survives saving.
         int count = prayers.All.Count;
         string answers = string.Join("|", prayers.All.Select(plea => plea.answer));
         GameDataSaveLoader.SaveGame("unwritten-prayers");
-        GameDataSaveLoader.LoadGame("unwritten-prayers");
-        yield return 0;
-        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-        foreach (int _ in Frames(5)) yield return 0;
+        foreach (int _ in Load("unwritten-prayers")) yield return 0;
         Check(Master.Prayers.All.Count == count && string.Join("|", Master.Prayers.All.Select(plea => plea.answer)).ReplaceLineEndings("") == answers.ReplaceLineEndings(""), "prayers and answers survive saving and loading");
         Tell(before.defName);
     }

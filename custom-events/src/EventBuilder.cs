@@ -12,10 +12,8 @@ using Verse;
 
 namespace Unwritten;
 
-// Broken: the compiler itself did not work, which says nothing about the code.
 public sealed record Built(Type Type, List<string> Problems, List<(string Type, string Name)> Names, string Broken = null);
 
-// Turns event code into something that can run. The checks are done again every time, also for code that was approved before.
 public static class EventBuilder
 {
     private delegate (byte[], List<string>, List<(string, string)>) Compiler(string source, string[] references, ISet<string> allowed);
@@ -24,7 +22,7 @@ public static class EventBuilder
     private static readonly Lazy<Compiler> Load = new(() =>
         Assembly.LoadFrom(Path.Combine(CustomEventsMod.Instance.Content.RootDir, "Compiler", "Unwritten.Compiler.dll")).GetType("Unwritten.EventCompiler").GetMethod("Build").CreateDelegate<Compiler>());
 
-    // Approved code is kept on this computer, never in the save: a save from someone else can't bring its own.
+    // Never in the save: one from someone else could bring its own code.
     private static string Folder => Path.Combine(GenFilePaths.ConfigFolderPath, "Unwritten", "Events");
 
     private static readonly string GameFolder = Path.GetDirectoryName(Environment.ProcessPath);
@@ -37,7 +35,6 @@ public static class EventBuilder
 
     public static string Fingerprint(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
 
-    // In the background, once per code.
     public static Task<Built> Build(string source) => Known.GetOrAdd(Fingerprint(source), _ => Task.Run(() =>
     {
         try
@@ -53,7 +50,7 @@ public static class EventBuilder
         }
     }));
 
-    // Names the code asks for that this game doesn't have. Game thread only.
+    // Game thread only.
     public static List<string> Missing(Built built)
     {
         var missing = new List<string>();
@@ -73,11 +70,10 @@ public static class EventBuilder
         File.WriteAllText(Path.Combine(Folder, Fingerprint(source) + ".cs"), source);
     }
 
-    // Null if this computer never approved it.
     public static Task<Built> Approved(string fingerprint)
     {
         if (fingerprint?.Length != 64 || !fingerprint.All(char.IsAsciiHexDigit)) return null; // It comes from a save, and becomes part of a path.
-        if (Rehearsal.On && Known.TryGetValue(fingerprint, out var trying)) return trying; // Not approved yet: that is what the rehearsal is for.
+        if (Rehearsal.On && Known.TryGetValue(fingerprint, out var trying)) return trying; // What is being rehearsed is not approved yet.
         string file = Path.Combine(Folder, fingerprint + ".cs");
         if (!File.Exists(file)) return null;
         string source = File.ReadAllText(file);

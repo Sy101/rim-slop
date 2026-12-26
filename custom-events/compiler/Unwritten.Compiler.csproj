@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Turns the AI's event code into a library, after checking it. On its own, because the C# compiler is big and only custom events need it. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputPath>..\mod\Compiler\</OutputPath>
@@ -8,14 +7,14 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>embedded</DebugType>
-    <!-- Nobody has to know in which folder this was built. Source Link would name it too. The doubled signs are for folders with = or , in their name. -->
+    <!-- Keeps the builder's folder and user name out of the DLL. Source Link would put them back. The doubled = and , are escapes. -->
     <PathMap>$(MSBuildProjectDirectory.Replace('=', '==').Replace(',', ',,'))=compiler</PathMap>
     <EnableSourceLink>false</EnableSourceLink>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" GeneratePathProperty="true" />
-    <!-- Its licence has to come with it. The notices come out of the package, so they always fit the version. -->
+    <!-- Roslyn's licence requires both. -->
     <None Include="Roslyn-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(PkgMicrosoft_CodeAnalysis_CSharp)\ThirdPartyNotices.rtf" Link="Roslyn-ThirdPartyNotices.rtf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

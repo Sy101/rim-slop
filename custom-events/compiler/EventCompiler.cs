@@ -11,8 +11,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Unwritten;
 
-// Compiles one custom event. What protects the player's computer is CheckReach: it reads the finished library and refuses everything
-// that is not on the list of allowed types. The rules about the source only give clearer messages and keep the event from hanging or spoiling a save.
+// CheckReach is what protects the player's computer. The rules about the source only give clearer messages and keep the event from hanging or spoiling a save.
 public static class EventCompiler
 {
     private const string ClassName = "Event", Base = "StoryEvent";
@@ -29,7 +28,6 @@ public static class EventCompiler
         global using Verse.AI.Group;
         """;
 
-    // Image is null when there are problems. Names are the game things the code asks for by name, so the caller can check that they exist.
     public static (byte[] Image, List<string> Problems, List<(string Type, string Name)> Names) Build(string source, string[] references, ISet<string> allowed)
     {
         var problems = new List<string>();
@@ -83,7 +81,7 @@ public static class EventCompiler
                 ConstructorDeclarationSyntax or DestructorDeclarationSyntax => "no constructors or destructors. Use Start",
                 TryStatementSyntax or ThrowStatementSyntax or ThrowExpressionSyntax => "no try or throw: check for null and for false instead",
                 GotoStatementSyntax => "no goto",
-                // The loop guard does not reach into these.
+                // The loop guard does not reach into the next three.
                 AnonymousMethodExpressionSyntax => "no delegate { }: write a lambda",
                 QueryExpressionSyntax => "no query syntax: use Where, Select and so on",
                 OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or IndexerDeclarationSyntax => "no operators or indexers of your own: write a method",
@@ -104,12 +102,11 @@ public static class EventCompiler
         "SortByDescending", "SortStable", "Reverse", "Shuffle", "SetOrAdd", "TryAdd", "UnionWith", "ExceptWith", "IntersectWith", "Enqueue", "Dequeue", "Push", "Pop",
         "AddUnique", "AddRangeUnique", "AddRangeFast", "PopFront", "SymmetricExceptWith", "Fill", "SetValue"];
 
-    // Game definitions are shared by everything of a kind, and changes to them and to the game's static fields are not undone by loading a save.
-    // shortcut: a variable is only followed to the value it is declared with. A list that gets into one later, or through a method, a foreach, a lambda, ?: or ??, gets past this, and so does copying into it with Array.Copy or CopyTo. It lasts until the game is restarted.
+    // Changes to definitions and static fields are not undone by loading a save.
+    // shortcut: a variable is only followed to its declared value: a list that gets into it later, or through a method, a foreach, a lambda, ?: or ??, gets past this, and so do Array.Copy and CopyTo.
     private static void CheckWrites(SyntaxNode root, SemanticModel model, List<string> problems)
     {
         static IEnumerable<ExpressionSyntax> Parts(ExpressionSyntax target) => target is TupleExpressionSyntax tuple ? tuple.Arguments.SelectMany(argument => Parts(argument.Expression)) : [target];
-        // What stands to the left of the last dot.
         static ExpressionSyntax Inner(ExpressionSyntax part) => part switch
         {
             MemberAccessExpressionSyntax member => member.Expression,
@@ -120,14 +117,12 @@ public static class EventCompiler
             ConditionalAccessExpressionSyntax access => access.WhenNotNull,
             _ => null,
         };
-        // The list a call would change: what stands before the dot, or the first argument in Array.Sort(list). LINQ only reads, also in its Reverse.
         ExpressionSyntax List(InvocationExpressionSyntax call) => model.GetSymbolInfo(call).Symbol switch
         {
             IMethodSymbol { ContainingType.Name: "Enumerable" } => null,
             IMethodSymbol { IsStatic: true } => call.ArgumentList.Arguments.FirstOrDefault()?.Expression,
             _ => Inner(call.Expression),
         };
-        // What a variable was declared with, unless that made a copy, as with an IntVec3.
         static ExpressionSyntax Source(ISymbol symbol) => symbol is ILocalSymbol { Type.IsReferenceType: true } && symbol.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax variable ? variable.Initializer?.Value : null;
         foreach (var node in root.DescendantNodes())
         {
@@ -151,14 +146,12 @@ public static class EventCompiler
                     return false;
                 }
                 var symbol = model.GetSymbolInfo(part).Symbol;
-                // Giving the variable itself another value changes nothing else.
                 var inner = Inner(part) ?? (part == target && node is not InvocationExpressionSyntax ? null : Source(symbol));
                 if (symbol is IFieldSymbol or IPropertySymbol && Shared(symbol.ContainingType) || inner != null && Shared(model.GetTypeInfo(inner).Type))
                 {
                     problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change a definition ({target}): it would change everything of that kind for good");
                     break;
                 }
-                // The event has none of its own: CheckSource refuses them.
                 if (symbol is IFieldSymbol { IsStatic: true, IsConst: false })
                 {
                     problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change the game's own static data ({part}): it would stay changed until the game is restarted. Use a variable of your own, for a list or array a copy made with ToList()");
@@ -171,7 +164,7 @@ public static class EventCompiler
 
     private static string Called(InvocationExpressionSyntax call) => (call.Expression as MemberAccessExpressionSyntax)?.Name.Identifier.ValueText ?? ((MemberBindingExpressionSyntax)call.Expression).Name.Identifier.ValueText;
 
-    // Everything the library uses from outside is in its reference tables, whatever the source looked like: also what the compiler adds by itself.
+    // The reference tables list everything the library uses from outside, also what the compiler adds by itself.
     private static void CheckReach(byte[] image, ISet<string> allowed, List<string> problems)
     {
         using var file = new PEReader(new MemoryStream(image));
@@ -182,7 +175,7 @@ public static class EventCompiler
         {
             var member = reader.GetMemberReference(handle);
             string type = Owner(reader, member.Parent), name = reader.GetString(member.Name);
-            if (type == "") continue; // One of its own.
+            if (type == "") continue;
             if (name == ".ctor" && type.EndsWith("Def")) { problems.Add($"no new definitions: {type}"); continue; }
             bool all = allowed.Contains(type) && !allowed.Contains($"-{type}.{name}") && !allowed.Contains("-*." + name);
             if (!all && !allowed.Contains($"{type}.{name}")) problems.Add($"{type}.{name} is not allowed. Use only the allowed types");
@@ -201,7 +194,7 @@ public static class EventCompiler
         }
     }
 
-    // The outside type a member belongs to, "" for the library's own, and a name that is never allowed for anything unusual.
+    // "" is the library's own and always allowed.
     private static string Owner(MetadataReader reader, EntityHandle parent)
     {
         switch (parent.Kind)
@@ -213,9 +206,9 @@ public static class EventCompiler
                 switch (blob.ReadSignatureTypeCode())
                 {
                     case SignatureTypeCode.GenericTypeInstance:
-                        blob.ReadCompressedInteger(); // Class or struct.
+                        blob.ReadCompressedInteger(); // Skips whether it is a class or a struct.
                         return Owner(reader, blob.ReadTypeHandle());
-                    case SignatureTypeCode.Array: return ""; // Reading and writing arrays with several dimensions.
+                    case SignatureTypeCode.Array: return ""; // The accessors of arrays with several dimensions.
                 }
                 break;
         }
@@ -230,7 +223,6 @@ public static class EventCompiler
         return space == "" ? name : space + "." + name;
     }
 
-    // Puts Guard.Tick() into every loop and every method, so code that never ends is stopped instead of freezing the game.
     private sealed class Guards(SemanticModel model) : CSharpSyntaxRewriter
     {
         private static readonly StatementSyntax Guard = SyntaxFactory.ParseStatement("global::Unwritten.Guard.Tick();");

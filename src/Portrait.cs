@@ -10,17 +10,15 @@ using Waylith.Windowing;
 
 namespace Unwritten;
 
-// The player's own picture for the storyteller whose personality they can write.
-// A copy cut to the game's portrait size stays in the save data folder, so the original may be moved or deleted. A colony saves only the copy's name.
 public static class Portrait
 {
     private static string Folder => Path.Combine(GenFilePaths.SaveDataFolderPath, "UnwrittenPortraits");
 
-    private static (Texture2D large, Texture2D tiny)? normal; // From Storyteller.xml.
-    private static (Texture2D large, Texture2D tiny)? loaded; // The player's.
+    private static (Texture2D large, Texture2D tiny)? normal;
+    private static (Texture2D large, Texture2D tiny)? loaded;
     private static (string, bool) shown = ("", false);
 
-    // The game draws what the def holds, but each colony has its own picture. Without one, a storyteller the player wrote (written) is a plain figure and not the muffalo.
+    // The game draws what the def holds, but each colony has its own picture.
     public static void Show(string name, bool written)
     {
         if ((name, written) == shown) return;
@@ -36,7 +34,7 @@ public static class Portrait
             loaded = null;
         }
         string path = Path.Combine(Folder, name);
-        if (name == "" || !File.Exists(path)) return; // It is gone when a save comes from another computer.
+        if (name == "" || !File.Exists(path)) return;
         var large = Texture2D.LoadFromFile(path);
         var pixels = large.GetPixels32();
         for (int i = 0; i < pixels.Length; i++) pixels[i].a = (byte)(pixels[i].a * Mathf.InverseLerp(55, 115, i % large.width)); // The game writes its text over the left edge.
@@ -64,7 +62,7 @@ public static class Portrait
         }));
     }
 
-    // Returns the name of the copy. What sticks out is cut off, but not at the top, where the face usually is.
+    // Cut off at the sides and the bottom, never at the top, where the face usually is.
     public static string Add(string path)
     {
         var picture = new Texture2D(2, 2, TextureFormat.RGBA32, mipChain: true);

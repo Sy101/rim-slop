@@ -6,38 +6,34 @@ using Verse;
 
 namespace Unwritten;
 
-// What another mod can add to the storyteller. This one adds nothing. A mod that does sets Make while mods load, before there is a game.
 public class AddOn
 {
-    public static Func<AddOn> Make = () => new AddOn(); // One for each game.
+    public static Func<AddOn> Make = () => new AddOn(); // Another mod sets this while mods load, before there is a game.
 
-    public virtual bool Alone => false; // True: only the add-on may run, nothing else of ours.
+    public virtual bool Alone => false; // Nothing of ours may run, only the add-on.
     public virtual void Tick() { }
-    public virtual void Update() { } // Every frame.
-    public virtual void Stop() { } // Whatever it does in the background.
+    public virtual void Update() { }
+    public virtual void Stop() { }
     public virtual void Loaded() { }
-    public virtual void ExposeData() { } // Among the data of GameMaster. Without the add-on nobody reads it there, so the colony still loads.
+    public virtual void ExposeData() { }
 
-    // When the player sends each request themselves.
     public virtual bool AwaitsClick => false;
     public virtual void Click() { }
 
-    // The planning talk. Read takes its part out of the AI's plan, and returns what to do once the plan counts, or null.
+    // What Read returns runs once the plan counts.
     public virtual void Offer(ref string rules, ref string schema) { }
     public virtual Action Read(JsonObject answer, int mapId) => null;
     public virtual void Cancel(HashSet<int> ids) { }
     public virtual void Forget(Pawn gone) { }
 
-    // For the report to the AI.
     public virtual IEnumerable<string> OpenLetters => [];
     public virtual void Report(StringBuilder text) { }
 
-    // For the Story tab.
     public virtual string Progress => "";
     public virtual IEnumerable<(string when, string text)> Upcoming => [];
 }
 
-// Letters of an add-on that is gone stay as ordinary ones, instead of an error for each. The game keeps old letters for a long time.
+// Letters of an add-on that is gone stay as ordinary ones, instead of an error for each.
 [HarmonyLib.HarmonyPatch(typeof(BackCompatibility))]
 internal static class LostLetters
 {

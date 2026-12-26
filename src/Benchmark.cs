@@ -7,12 +7,10 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
-using RimWorld.Planet;
 using Verse;
 
 namespace Unwritten;
 
-// test.ps1 -Bench: how long each part of the mod keeps the game waiting, in a colony with a long history. Measures only, never fails for being slow.
 public partial class SelfTest
 {
     private static readonly bool Bench = Environment.GetCommandLineArgs().Contains("-unwrittenbench");
@@ -40,10 +38,8 @@ public partial class SelfTest
         for (int i = 0; i < 600; i++) GenPlace.TryPlaceThing(ThingMaker.MakeThing(foods[i % foods.Count]), Map.Center, Map, ThingPlaceMode.Near);
         foreach (int _ in Ticks(200)) yield return 0;
 
-        // As after many years: full lists, with lines as long as real ones.
         string words = string.Join(" ", Enumerable.Repeat("Raiders came from the east, and Ann #123 held the door until help arrived.", 3));
         for (int i = 0; i < 5000; i++) Master.Record($"Line {i}: {words}", told: true);
-        // Fifty a day, and those older than a week still wait to be condensed.
         for (int i = 0; i < 5000; i++) Master.Log[i].tick -= (5000 - i) * GenDate.TicksPerDay / 50;
         AccessTools.Field(typeof(GameMaster), "condensedUntil").SetValue(Master, Master.Log[0].tick);
         for (int i = 0; i < 200; i++) Master.Decide($"Decision {i}: {words}");
@@ -107,7 +103,6 @@ public partial class SelfTest
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
 
-        // A raid of 80 on 28 colonists, for two hours.
         timing = "fighting: ";
         var enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.def.permanentEnemy && faction.def.humanlikeFaction);
         var raiders = Enumerable.Range(0, 80).Select(_ => (Pawn)GenSpawn.Spawn(PawnGenerator.GeneratePawn(PawnKindDefOf.Pirate, enemy), CellFinder.RandomEdgeCell(Map), Map)).ToList();

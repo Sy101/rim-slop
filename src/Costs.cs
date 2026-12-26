@@ -5,21 +5,18 @@ using System.Text.Json.Nodes;
 
 namespace Unwritten;
 
-// What one request used, as the service counted it. Dollars is null when nobody knows the model's price.
 public sealed record Used(long Read, long Written, double? Dollars);
 
-// Turns the tokens a service reports into an estimated amount. Knows nothing about the game.
 public static class Costs
 {
     public const string PricesOf = "25 December 2026";
 
-    // Dollars for a million tokens: read, read again from the service's cache, and written, thinking included. Looked up on the day above:
+    // Dollars for a million tokens: read, read from the service's cache, and written, thinking included. Looked up on the day above:
     //   OpenAI    https://developers.openai.com/api/docs/pricing
     //   Qwen      https://www.alibabacloud.com/help/en/model-studio/model-pricing (Singapore, "International", without the discount that has no end date)
     //   Mistral   https://docs.mistral.ai/inference/pricing
     //   DeepSeek  https://api-docs.deepseek.com/quick_start/pricing (off-peak)
-    // Claude Code and OpenRouter say themselves what a request cost.
-    // shortcut: without the higher prices of OpenAI above 272,000 and Qwen 3.7 Plus above 256,000 tokens. A report has about 10,000. Add them if one ever gets that long.
+    // shortcut: without the higher prices of OpenAI above 272,000 and Qwen 3.7 Plus above 256,000 tokens. Add them if a report (now about 10,000) ever gets that long.
     private static readonly Dictionary<string, (double read, double cached, double written)> Prices = new()
     {
         ["gpt-6-luna"] = (0.10, 0.01, 0.50), ["gpt-6.1-terra"] = (1, 0.05, 5), ["gpt-6.2-sol"] = (2, 0.10, 10), ["gpt-6.3-astra"] = (8, 0.40, 40),
@@ -28,11 +25,10 @@ public static class Costs
         ["mistral-5-nano"] = (0.105, 0.0125, 0.30), ["mistral-small-latest"] = (0.15, 0.15, 0.60), ["mistral-large-4-0"] = (0.70, 0.07, 2.10),
         ["deepseek-flash"] = (0.15, 0.003, 0.60), ["deepseek-v4-pro"] = (0.66, 0.022, 1.98),
     };
-    private const double ToCache = 1.25; // Times the normal price, at every service that takes extra for it.
+    private const double ToCache = 1.25;
 
     public static bool Knows(string model) => Prices.ContainsKey(model);
 
-    // From an answer in OpenAI's format, or null if it doesn't say.
     public static Used OfWeb(JsonObject answer, string model, DateTime utc)
     {
         if (answer?["usage"] is not JsonObject usage || Count(usage, "prompt_tokens") + Count(usage, "completion_tokens") == 0) return null;
@@ -50,7 +46,7 @@ public static class Costs
     // DeepSeek takes double then. Chinese holidays are not, but we don't know those.
     private static bool Peak(DateTime utc) => utc.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && utc.Hour is >= 1 and < 4 or >= 6 and < 10;
 
-    // Claude Code lists every model it used, with its own estimate. It leaves the cache out of "inputTokens", and says when it doesn't know a price.
+    // Claude Code leaves the cache out of "inputTokens", and says in "costBasis" when it doesn't know a price.
     public static Used OfClaude(JsonObject answer)
     {
         var models = (answer["modelUsage"] as JsonObject ?? []).Select(each => each.Value).OfType<JsonObject>().ToList();

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Without Unwritten, or without Harmony, which switches that off, this stays off too. -->
+<!-- Unwritten itself is off without Harmony. -->
 <loadFolders>
   <v1.7>
     <li IfModActiveAll="brrainz.harmony,sy101.unwritten">/</li>

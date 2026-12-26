@@ -3,11 +3,9 @@ using System.Linq;
 
 namespace Unwritten;
 
-// Everything the code of a custom event may use. Whatever is not here is refused, so it has no way to files, the internet, other programs or reflection.
-// Before adding a type, read its members: none may touch those, take a System.Type or run code by name.
+// Before adding a type, read its members: none may reach files, the internet or other programs, take a System.Type or run code by name.
 public static class Allowed
 {
-    // Shown to the AI by their short names.
     private const string Game = """
         Verse: Thing ThingWithComps Entity Pawn Building Corpse Map IntVec3 IntVec3Utility IntVec2 Rot4 CellRect LocalTargetInfo TargetInfo LookTargets Rand GenSpawn GenPlace GenExplosion GenRadial GenAdj
          GenGrid GridsUtility GenCollection ThingMaker PawnGenerator PawnGenerationRequest HediffMaker Hediff HediffWithComps HediffSet Hediff_Injury Pawn_HealthTracker HealthUtility DamageInfo DamageWorker/DamageResult
@@ -44,7 +42,7 @@ public static class Allowed
         System.Diagnostics: DebuggableAttribute DebuggerHiddenAttribute DebuggerBrowsableAttribute
         """;
 
-    // Members of allowed types that are refused all the same: reflection, and what only the game itself should call. * is any type.
+    // Reflection, and what only the game itself should call. * is any type.
     private const string Refused = """
         -System.Object.GetType -System.Object.MemberwiseClone -System.Array.CreateInstance -System.Array.CreateInstanceFromArrayType
         -Verse.Map..ctor
@@ -55,7 +53,6 @@ public static class Allowed
 
     public static readonly HashSet<string> Names = [.. Read(Game), .. Read(Basics), .. Refused.Split((char[])[' ', '\n', '\r'], System.StringSplitOptions.RemoveEmptyEntries)];
 
-    // The game's types by full name, for the lists the AI sees.
     public static readonly List<string> GameTypes = Read(Game).ToList();
 
     private static IEnumerable<string> Read(string list)
