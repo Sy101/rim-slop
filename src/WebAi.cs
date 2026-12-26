@@ -13,16 +13,15 @@ using System.Threading.Tasks;
 
 namespace Unwritten;
 
-// Asks any service that speaks OpenAI's "chat completions", which nearly all do. Knows nothing about the game.
 public static class WebAi
 {
-    private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan }; // Each call has its own time limit.
+    private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
-    // Never throws: every problem comes back as AiReply.Error, without the key, because errors end up in the save file. "heard" gets what came back, word for word.
     public static async Task<AiReply> Ask(string name, string address, string key, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
     {
+        // Errors end up in the save file, so the key must never be in them.
         string Problem(string text) => Text.Clean(key == "" ? text : text.Replace(key, "(key)"), 250);
-        // Ollama lets a model read only 4,000 tokens on most computers, and what comes back then is often nonsense or an error.
+        // Ollama's default context is only 4,000 tokens on most computers, and what comes back then is often nonsense or an error.
         string hint = Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.IsLoopback ? " (Set its context length to 32,000 tokens or more.)" : "";
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(timeout);
@@ -51,7 +50,7 @@ public static class WebAi
                 if (response.IsSuccessStatusCode)
                 {
                     var used = UsedIn(text, model);
-                    // Ollama silently drops the start of a report that is too long for the model, rules included. A token is 3 to 5 characters, so with more than 7 something is missing.
+                    // Ollama silently drops the start of a report that is too long. A token is 3 to 5 characters, so with more than 7 something is missing.
                     if (used?.Read > 0 && rules.Length + schema.Length + message.Length > 7 * used.Read) return new AiReply(null, $"{name} read only part of the report.{hint}", Used: used);
                     return Read(text) is { } answer ? new AiReply(answer, null, Used: used) : new AiReply(null, Problem($"{name} gave no usable answer.{(ErrorIn(text) is { Length: > 0 } error ? " " + error : hint)}"), Used: used);
                 }
@@ -70,7 +69,6 @@ public static class WebAi
         }
     }
 
-    // The plan inside the reply, or null.
     public static JsonObject Read(string output)
     {
         try
@@ -85,10 +83,9 @@ public static class WebAi
     private static Used UsedIn(string output, string model)
     {
         try { return Costs.OfWeb(JsonNode.Parse(output) as JsonObject, model, DateTime.UtcNow); }
-        catch (Exception e) when (e is JsonException or ArgumentException) { return null; } // Or a field that is there twice.
+        catch (Exception e) when (e is JsonException or ArgumentException) { return null; } // ArgumentException: a field that is there twice.
     }
 
-    // The models a server offers, or none if it can't be reached.
     public static async Task<List<string>> Models(string address, string key)
     {
         try
@@ -103,7 +100,6 @@ public static class WebAi
         catch (Exception) { return []; }
     }
 
-    // Each service wraps its error text differently, but always under one of these names.
     private static string ErrorIn(string output)
     {
         var found = Regex.Match(output, @"""(?:message|detail|error)""\s*:\s*(""(?:[^""\\]|\\.)*"")");

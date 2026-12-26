@@ -5,17 +5,15 @@ using System.Linq;
 using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
-using UnityEngine;
 using Verse;
 using Verse.AI;
 
 namespace Unwritten;
 
-// The colony of a long run (LongRun.cs) and the simple player who runs it.
 public partial class SelfTest
 {
-    private const int StartDay = 60; // In spring again, and old enough for every event of the game.
-    private const int NearBase = 25; // Enemies this close are fought from behind the sandbags.
+    private const int StartDay = 60;
+    private const int NearBase = 25;
 
     // Top is north. # wall, + door, e end table, B bed, l lamp, h heater, C cooler, S stove, U butcher's table, T table, c and d chairs, p horseshoes, X chess,
     // R research bench, M hospital bed, Q prisoner's bed, f cold store, s store, b battery, O solar generator, g field, w sandbags, t turret, . floor or yard.
@@ -63,10 +61,10 @@ public partial class SelfTest
         "#.......................................#",
         "###################...###################",
     ];
-    private const int Width = 41, PostRow = 13; // Where the defenders stand, just north of the sandbags.
+    private const int Width = 41, PostRow = 13;
     private static readonly int[] PostColumns = [19, 21, 18, 22, 17, 23, 16, 24, 15, 25, 20];
 
-    private static readonly Dictionary<Pawn, bool> Known = []; // Everyone who was ever ours, and if they were down when last seen.
+    private static readonly Dictionary<Pawn, bool> Known = [];
     private static int fightStart = -1, lastThreat, lastNear, fightDown, fightLost, mostEnemies, shotsTaken;
     private static string fightWith = "";
 
@@ -78,11 +76,8 @@ public partial class SelfTest
     private static float FoodDays(Map map) => map.listerThings.ThingsInGroup(ThingRequestGroup.FoodSourceNotPlantOrTree).Where(food => food.def.IsNutritionGivingIngestible && food.def.ingestible.HumanEdible && !food.def.IsCorpse && !food.IsForbidden(Faction.OfPlayer) && Base.Contains(food.Position))
         .Sum(food => food.stackCount * food.GetStatValue(StatDefOf.Nutrition)) / (1.6f * Math.Max(1, map.mapPawns.FreeColonistsAndPrisonersCount));
 
-    // ---- The colony ----
-
     private static void BuildColony(Map map)
     {
-        // Only the clock is moved. The colony counts as settled on day 0, so the time limits of the game and of the mod see a colony of this age.
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + StartDay * GenDate.TicksPerDay);
         // What a real colony has by then without losses: nothing in the first 30 days, then one a day.
         Find.StoryWatcher.watcherAdaptation.Debug_OffsetAdaptDays(StartDay - Find.Storyteller.def.adaptDaysGameStartGraceDays);
@@ -91,9 +86,9 @@ public partial class SelfTest
         ClearPlace(map);
         foreach (string name in (string[])["Stonecutting", "ComplexFurniture", "ComplexClothing", "Smithing", "Electricity", "Batteries", "SolarPanels", "AirConditioning", "Machining", "Gunsmithing", "FlakArmor", "BlowbackOperation", "GunTurrets"])
             Find.ResearchManager.FinishProject(DefDatabase<ResearchProjectDef>.GetNamed(name), false, null, false);
-        // The three who landed make room. First, because the most common belief among the colonists becomes the colony's own.
+        // Before the belief is set, because the most common one among the colonists becomes the colony's own.
         foreach (var pawn in map.mapPawns.FreeColonistsSpawned.ToList()) pawn.Destroy();
-        // A random belief may demand that people eat each other. This is what the game offers as "classic": no special demands.
+        // A random belief may demand that people eat each other. "Classic" has no special demands.
         if (ModsConfig.IdeologyActive)
         {
             var calm = IdeoGenerator.GenerateClassicIdeo(Faction.OfPlayer.ideos.PrimaryIdeo.culture, new IdeoGenerationParms(Faction.OfPlayer.def), false);
@@ -104,17 +99,15 @@ public partial class SelfTest
         Settle(map);
         Supply(map);
 
-        // One friend, one good neighbour. Pirates and others are enemies from the start.
         var neighbours = Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer && faction.def.humanlikeFaction && faction.def.CanEverBeNonHostile && !faction.def.permanentEnemy).Take(2).ToList();
         for (int i = 0; i < neighbours.Count; i++) neighbours[i].TryAffectGoodwillWith(Faction.OfPlayer, (i == 0 ? 85 : 30) - neighbours[i].PlayerGoodwill, false, false);
         // Otherwise the game asks for names in the middle of the run.
         Faction.OfPlayer.Name = "Hopewell";
         if (map.Parent is Settlement home) (home.Name, home.namedByPlayer) = ("Hopewell", true);
         map.wealthWatcher.ForceRecount();
-        map.resourceCounter.UpdateResourceCounts(); // For the first report.
+        map.resourceCounter.UpdateResourceCounts();
     }
 
-    // Flat dry ground near the middle, away from ruins, which may hold sleeping enemies.
     private static void ChoosePlace(Map map)
     {
         float Trouble(CellRect rect) => rect.ExpandedBy(6).Cells.Sum(cell =>
@@ -184,7 +177,7 @@ public partial class SelfTest
                     case 'R': Put(map, "SimpleResearchBench", cell, Rot4.North); break;
                     case 'B': Put(map, "Bed", cell, Rot4.South); break;
                     case 'M': ((Building_Bed)Put(map, "Bed", cell, Rot4.South)).Medical = true; break;
-                    case 'Q': Put(map, "Bed", cell, Rot4.South); break; // Becomes a prison bed once the room is closed.
+                    case 'Q': Put(map, "Bed", cell, Rot4.South); break;
                     case 'b': Put(map, "Battery", cell, Rot4.North).TryGetComp<CompPowerBattery>().SetStoredEnergyPct(0.8f); break;
                     case 'O': Put(map, "SolarGenerator", cell); break;
                     case 'w': Put(map, "Sandbags", cell); break;
@@ -207,14 +200,13 @@ public partial class SelfTest
         food.settings.filter.SetAllow(ThingCategoryDefOf.Foods, true);
         var things = Stockpile(map, store, StorageSettingsPreset.DefaultStockpile, StoragePriority.Normal);
         things.settings.filter.SetAllow(ThingCategoryDefOf.Foods, false);
-        // Bodies go outside, out of sight of the base.
         Stockpile(map, new CellRect(run.baseX - 13, run.baseZ + 24, 9, 12).Cells.Where(cell => cell.InBounds(map) && cell.Standable(map)).ToList(), StorageSettingsPreset.CorpseStockpile, StoragePriority.Low);
         var rice = new Zone_Growing(map.zoneManager);
         map.zoneManager.RegisterZone(rice);
         foreach (var cell in field) rice.AddCell(cell);
         rice.SetPlantDefToGrow(DefDatabase<ThingDef>.GetNamed("Plant_Rice"));
         foreach (var cell in field.Where((_, i) => i % 3 != 0)) ((Plant)GenSpawn.Spawn(rice.GetPlantDefToGrow(), cell, map)).Growth = 0.2f + 0.7f * (cell.x - run.baseX - 28) / 12;
-        foreach (var cell in Base.ExpandedBy(3).Cells) map.areaManager.Home[cell] = true; // Fires are put out and damage is repaired there.
+        foreach (var cell in Base.ExpandedBy(3).Cells) map.areaManager.Home[cell] = true;
         Find.PlaySettings.autoRebuild = true;
 
         void Bill(int column, int row, string recipe, Action<Bill_Production> set)
@@ -254,7 +246,7 @@ public partial class SelfTest
                 skill.Level = own ? 12 : skill.def == SkillDefOf.Shooting ? 7 + i % 3 : 3 + Pick(4);
                 if (own) skill.passion = Passion.Major;
             }
-            pawn.playerSettings.selfTend = true; // When nobody else can.
+            pawn.playerSettings.selfTend = true;
             pawn.equipment.DestroyAllEquipment();
             Arm(pawn, roles[i].gun);
             foreach (string name in roles[i].vest ? (string[])["Apparel_FlakVest", "Apparel_SimpleHelmet"] : ["Apparel_SimpleHelmet"])
@@ -265,12 +257,11 @@ public partial class SelfTest
                 pawn.outfits.forcedHandler.SetForced(worn, true);
             }
             Employ(pawn, roles[i].skill);
-            foreach (var need in pawn.needs.AllNeeds) need.CurLevelPercentage = 0.8f; // An ordinary morning, not the day they landed.
+            foreach (var need in pawn.needs.AllNeeds) need.CurLevelPercentage = 0.8f;
         }
         Find.PlaySettings.useWorkPriorities = true;
-        Find.GameEnder.CheckOrUpdateGameOver(); // For a moment there was nobody.
+        Find.GameEnder.CheckOrUpdateGameOver();
 
-        // With Biotech there may be no ordinary pirates, but always some kind of permanent enemy.
         if (Find.FactionManager.AllFactionsVisible.FirstOrDefault(faction => faction.def.humanlikeFaction && faction.def.permanentEnemy) is not { } pirates) return;
         var prisoner = PawnGenerator.GeneratePawn(new PawnGenerationRequest(pirates.RandomPawnKind(), pirates, forceGenerateNewPawn: true, forceNoGear: true, developmentalStages: DevelopmentalStage.Adult));
         GenSpawn.Spawn(prisoner, At(37, 27), map);
@@ -286,7 +277,6 @@ public partial class SelfTest
         pawn.equipment.AddEquipment(weapon);
     }
 
-    // 1 is first. What someone is good at comes first, and there is always a second one for what the colony can't do without.
     private static void Employ(Pawn pawn, string skill)
     {
         pawn.workSettings.EnableAndInitializeIfNotAlreadyInitialized();
@@ -303,7 +293,7 @@ public partial class SelfTest
                 "Cleaning" => 3,
                 "Research" => skill == "Intellectual" ? 3 : 4,
                 "PlantCutting" or "Handling" => 4,
-                _ => 0, // Nobody leaves the base to hunt, mine or fish.
+                _ => 0,
             });
     }
 
@@ -311,7 +301,7 @@ public partial class SelfTest
     {
         foreach (var (name, count) in ((string, int)[])[("Steel", 900), ("WoodLog", 300), ("BlocksGranite", 450), ("ComponentIndustrial", 25), ("Cloth", 150), ("Silver", 3000), ("Gold", 250), ("Plasteel", 250), ("ComponentSpacer", 4), ("MedicineIndustrial", 25), ("MedicineHerbal", 20)])
             Give(map, name, count, At(8, 19));
-        foreach (string coat in (string[])["Apparel_Parka", "Apparel_Duster"]) for (int i = 0; i < 7; i++) Give(map, coat, 1, At(8, 19)); // They put them on when it gets cold or hot.
+        foreach (string coat in (string[])["Apparel_Parka", "Apparel_Duster"]) for (int i = 0; i < 7; i++) Give(map, coat, 1, At(8, 19));
         foreach (var (name, count) in ((string, int)[])[("RawRice", 700), ("MealSurvivalPack", 30), ("MealSimple", 20)])
             Give(map, name, count, At(4, 27));
     }
@@ -328,8 +318,6 @@ public partial class SelfTest
             GenPlace.TryPlaceThing(thing, near, map, ThingPlaceMode.Near, null, cell => cell.GetRoom(map) == room);
         }
     }
-
-    // ---- The player: fighting, twice a second ----
 
     private static void Defend()
     {
@@ -354,12 +342,9 @@ public partial class SelfTest
         }
         mostEnemies = Math.Max(mostEnemies, threats.Count);
         if (near) lastNear = now;
-        // Two pictures of each fight: when they come close, and in the middle of it.
         if (near && shotsTaken == 0) Picture(BaseCenter, 34);
         else if (shotsTaken == 1 && now - fightStart > 1500 && closest.Position.DistanceTo(center) < NearBase) Picture(new IntVec3((closest.Position.x + center.x) / 2, 0, (closest.Position.z + center.z) / 2), 26);
         void Picture(IntVec3 at, float size) => Shots.Enqueue(($"day-{(int)DayNow:000}-fight-{run.fights}-{(shotsTaken++ == 0 ? "a" : "b")}", at, size));
-        // Those who only wait or besiege are attacked after a while, as nobody can stay awake forever.
-        // Those who land inside the base are first awaited at the sandbags, where everyone and the turrets shoot together, instead of one by one in the bedrooms.
         bool inside = Base.Contains(closest.Position);
         bool attack = now - lastNear > 3 * GenDate.TicksPerHour || inside && now - fightStart > GenDate.TicksPerHour;
 
@@ -371,7 +356,6 @@ public partial class SelfTest
             if (pawn.Downed || pawn.InMentalState || pawn.WorkTagIsDisabled(WorkTags.Violent) || pawn.DevelopmentalStage != DevelopmentalStage.Adult) continue;
             var place = At(PostColumns[post++ % PostColumns.Length], PostRow);
             if (!near && pawn.CurJobDef == JobDefOf.TendPatient) continue;
-            // The badly hurt go to bed, where the doctor finds them.
             if (pawn.health.summaryHealth.SummaryHealthPercent < 0.5f || pawn.health.hediffSet.BleedRateTotal > 1.5f || pawn.health.capacities.GetLevel(PawnCapacityDefOf.Moving) < 0.4f)
             {
                 if (pawn.Drafted) pawn.drafter.Drafted = false;
@@ -389,7 +373,7 @@ public partial class SelfTest
             var verb = pawn.CurrentEffectiveVerb;
             if (verb != null && !verb.IsMeleeAttack && threats.Any(threat => verb.CanHitTarget(threat)))
             {
-                if (pawn.CurJobDef == JobDefOf.Goto && pawn.Position != place && attack) pawn.jobs.EndCurrentJob(JobCondition.InterruptForced); // Close enough to shoot.
+                if (pawn.CurJobDef == JobDefOf.Goto && pawn.Position != place && attack) pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
                 if (attack || pawn.Position == place) continue;
             }
             if (attack)
@@ -409,7 +393,6 @@ public partial class SelfTest
         pawn.jobs.TryTakeOrderedJob(JobMaker.MakeJob(JobDefOf.Goto, cell));
     }
 
-    // Someone is down and nobody dangerous is close: the nearest one brings them to a bed.
     private static bool Fetch(Pawn pawn, List<Pawn> ours, List<Thing> threats)
     {
         var down = ours.Where(each => each.Downed && !each.InBed() && !threats.Any(threat => threat.Position.InHorDistOf(each.Position, 14))
@@ -420,7 +403,7 @@ public partial class SelfTest
         return pawn.jobs.TryTakeOrderedJob(job);
     }
 
-    // The worst wounds first, each by the best doctor who is free, even one who is hurt too. Left to their work priorities, both doctors would lie in bed while the others cook.
+    // Left to their work priorities, both doctors would lie in bed while the others cook.
     private static void Nurse()
     {
         var ours = LongMap.mapPawns.FreeColonistsSpawned.ToList();
@@ -446,9 +429,7 @@ public partial class SelfTest
         string Day(int tick) => $"{tick / (float)GenDate.TicksPerDay:0.00}";
         run.fightLog.Add($"day {Day(fightStart)} to {Day(lastThreat)}: {fightWith}. At most {mostEnemies} enemies at once. {run.wentDown - fightDown} times one of us went down, {run.lost.Count - fightLost} lost. {(standing.Count > 0 ? "Won" : "Nobody was left standing")}.");
         fightStart = -1;
-        // Loot and bodies are cleared away, as a player would.
         foreach (var thing in map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver).Where(thing => thing.IsForbidden(Faction.OfPlayer) && Base.ExpandedBy(NearBase).Contains(thing.Position)).ToList()) thing.SetForbidden(false, false);
-        // One of the enemies who are down goes to prison, if there is a bed.
         var enemy = map.mapPawns.AllPawnsSpawned.FirstOrDefault(pawn => pawn.RaceProps.Humanlike && pawn.Downed && pawn.HostileTo(Faction.OfPlayer) && !pawn.IsPrisoner && Base.ExpandedBy(NearBase).Contains(pawn.Position));
         if (enemy == null || standing.FirstOrDefault(pawn => pawn.CurJobDef != JobDefOf.Rescue && pawn.CurJobDef != JobDefOf.TendPatient && pawn.CanReserveAndReach(enemy, PathEndMode.ClosestTouch, Danger.Some)) is not { } guard) return;
         if (RestUtility.FindBedFor(enemy, guard, false, false, GuestStatus.Prisoner) is not { } cell) return;
@@ -457,9 +438,6 @@ public partial class SelfTest
         guard.jobs.TryTakeOrderedJob(capture);
     }
 
-    // ---- The player: everything else ----
-
-    // Who went down or is gone, and who runs the story.
     private static void Watch()
     {
         string who = Master.AiInCharge ? "AI" : Master.Backup.defName;
@@ -483,7 +461,6 @@ public partial class SelfTest
         foreach (var window in Find.WindowStack.Windows.Where(window => window.forcePause).ToList()) window.Close(false);
     }
 
-    // Every hour of the game.
     private static void Chores()
     {
         var map = LongMap;
@@ -491,7 +468,6 @@ public partial class SelfTest
         AnswerLetters();
         if (fightStart >= 0) return;
         AcceptQuests();
-        // What the colony can't live without. Every time is written down, because a real player would have to earn it.
         int people = map.mapPawns.FreeColonistsAndPrisonersCount;
         if (FoodDays(map) < 2) Help(map, "RawRice", 60 * people, At(4, 27), "less than two days of food");
         int Stock(string name) => Colony.Stock(map, DefDatabase<ThingDef>.GetNamed(name)).Sum(thing => thing.stackCount);
@@ -502,7 +478,6 @@ public partial class SelfTest
 
         foreach (var pawn in map.mapPawns.FreeColonistsSpawned.Where(pawn => !pawn.Downed && !pawn.Drafted && !pawn.InMentalState).ToList())
         {
-            // Those who joined get work, and those without a gun take one from the store.
             if (pawn.workSettings is { EverWork: true } work && !run.employed.Contains(pawn.thingIDNumber))
             {
                 run.employed.Add(pawn.thingIDNumber);
@@ -532,7 +507,6 @@ public partial class SelfTest
                 var options = letter.Choices.Where(option => !option.disabled && option.action != null && !notAnswers.Any(key => OptionText(option) == key.Translate())).ToList();
                 if (options.Count == 0) continue;
                 var chosen = options[Pick(options.Count)];
-                // Nobody who needs every hand sends a newcomer away. The first option is to accept.
                 if (letter is ChoiceLetter_AcceptJoiner && LongMap.mapPawns.FreeColonistsSpawned.Count(pawn => !pawn.Downed) < 4) chosen = options[0];
                 run.answers.Add($"{When}: \"{Text.Clean(letter.Label.Resolve(), 60)}\": {Text.Clean(OptionText(chosen), 100)} ({options.Count} possible)");
                 chosen.action();
@@ -541,7 +515,6 @@ public partial class SelfTest
         }
     }
 
-    // About half of what is offered, decided once for each.
     private static void AcceptQuests()
     {
         foreach (var quest in Find.QuestManager.QuestsListForReading.Where(quest => quest.State == QuestState.NotYetAccepted && !quest.hidden && !run.quests.Contains(quest.id)).ToList())

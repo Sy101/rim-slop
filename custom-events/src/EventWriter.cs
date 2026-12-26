@@ -11,12 +11,11 @@ using Verse;
 
 namespace Unwritten;
 
-// Has one custom event written: idea -> code -> compile and check -> rehearse in a hidden copy of the game. Mistakes go back to the AI until it works.
 public sealed class EventWriter
 {
     private const int MaxLookups = 5, MaxFixes = 6;
 
-    private readonly List<string> talk = []; // As in Conversation.
+    private readonly List<string> talk = [];
     private readonly CancellationTokenSource cancel = new();
     private readonly Service service = Settings.Current.Service;
     private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, rules = EventProtocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
@@ -29,7 +28,7 @@ public sealed class EventWriter
     private RehearsalRun rehearsal;
     private int lookups, fixes, failures;
     private bool counted, clicked;
-    private Action next; // What to do once waitUntil is reached. Everything written so far is kept meanwhile.
+    private Action next;
     private int waitUntil;
     private string waitWhy;
 
@@ -44,8 +43,9 @@ public sealed class EventWriter
             if (asked != null) asked.Problem = value;
         }
     }
-    public bool AwaitsClick { get; private set; } // As in Conversation.
-    public bool Outdated => AwaitsClick && service != Settings.Current.Service; // The player's click is not meant for that one.
+    public bool AwaitsClick { get; private set; }
+    public bool Counted => counted;
+    public bool Outdated => AwaitsClick && service != Settings.Current.Service;
     public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
 
     public EventWriter(Draft draft, Map map)
@@ -56,7 +56,6 @@ public sealed class EventWriter
         (next, waitWhy) = (Begin, "about to start");
     }
 
-    // What the one who writes it should know.
     private static string Report(Map map)
     {
         int factions = Settings.Current.factionsListed;
@@ -68,7 +67,6 @@ public sealed class EventWriter
         return text.ToString();
     }
 
-    // Without the memory for a rehearsal there is no point in writing anything.
     private void Begin()
     {
         if (RehearsalRun.EnoughMemory(out string memory)) Send();
@@ -95,7 +93,6 @@ public sealed class EventWriter
         rehearsal?.Dispose();
     }
 
-    // Called every frame. True when it is over: then Problem is set, or Source is ready to use.
     public bool Poll()
     {
         if (Problem != null) return true;
@@ -113,7 +110,7 @@ public sealed class EventWriter
     {
         if (AwaitsClick)
         {
-            if (clicked || !Settings.Current.askFirst) Send();
+            if (clicked || !Settings.Current.AskFirst) Send();
         }
         else if (next != null)
         {
@@ -130,13 +127,13 @@ public sealed class EventWriter
             Settings.Current.Answered(service, reply);
             if (reply.Answer != null) { failures = 0; Handle(reply.Answer); }
             else if (!reply.Unsent && ++failures > 2) Problem = reply.Error;
-            else Wait(reply.Error, Send); // Perhaps only the internet was gone for a moment.
+            else Wait(reply.Error, Send);
         }
         else if (building is { IsCompleted: true })
         {
             var built = building.Result;
             building = null;
-            List<string> problems = [.. built.Problems, .. EventBuilder.Missing(built)]; // All at once, because each round is a request.
+            List<string> problems = [.. built.Problems, .. EventBuilder.Missing(built)];
             if (built.Broken != null) Problem = built.Broken;
             else if (problems.Count > 0) SendBack("DOES NOT WORK YET", problems);
             else Rehearse();
@@ -163,10 +160,11 @@ public sealed class EventWriter
         if (missing != null) { Problem = missing.TrimEnd('.'); return; }
         // The other half is for planning the days, which can't wait.
         bool room = Settings.Current.CallsUsed * 2 < Settings.Current.callLimit;
-        if (room && Settings.Current.askFirst && !clicked) { AwaitsClick = true; return; }
+        // With another service by now it is Outdated, and starts again with that one.
+        if (room && !clicked && (Settings.Current.AskFirst || service != Settings.Current.Service)) { AwaitsClick = true; return; }
         clicked = false;
         if (!room || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
-        if (!counted) draft.tries++; // Only now, because waiting costs nothing and may go on over many saves and loads.
+        if (!counted) draft.tries++; // Not before, because waiting may go on over many saves and loads.
         counted = true;
         string[] parts = [.. talk];
         string text = string.Concat(parts);
@@ -200,7 +198,6 @@ public sealed class EventWriter
         Log.Message($"[Unwritten] Custom event \"{title}\": {what.ToLowerInvariant()}: {string.Join(" | ", problems.Take(6))}");
         if (fixes++ >= MaxFixes) { Problem = "it never got through the checks"; return; }
         string text = $"\n\n=== YOUR CODE ===\n{Source}\n\n=== {what} ===\n- {string.Join("\n- ", problems.Take(20))}";
-        // Most mistakes are about something that this version of the game calls differently, so show that right away.
         var types = problems.SelectMany(problem => Regex.Matches(problem, @"'(\w+)[.'(]").Select(match => match.Groups[1].Value)).Distinct().Where(name => Allowed.GameTypes.Any(full => full.EndsWith("." + name))).Take(3).ToList();
         if (types.Count > 0) text += "\n\n=== WHAT THE GAME OFFERS ===\n" + string.Join("\n", types.Select(name => EventReference.Look(name)));
         talk.Add(text + "\n\nSend the whole class again with this fixed.");

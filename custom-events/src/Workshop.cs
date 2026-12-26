@@ -8,7 +8,6 @@ using Verse;
 
 namespace Unwritten;
 
-// A custom event that is still only an idea.
 public class Draft : IExposable
 {
     public int id;
@@ -17,7 +16,7 @@ public class Draft : IExposable
     public string why = "";
     public int due;
     public int tries;
-    public int mapId = -1; // The colony it was thought of for.
+    public int mapId = -1;
 
     public void ExposeData()
     {
@@ -31,26 +30,25 @@ public class Draft : IExposable
     }
 }
 
-// Where custom events are made and run. An idea is written as code, checked and rehearsed days before it is needed, and only then put on the calendar.
 public class Workshop : AddOn
 {
     public const float MinDays = 3, MaxDays = 15;
     private const int MaxUpcoming = 2, DaysBetweenIdeas = 7;
     private const int MaxLateTicks = 5 * GenDate.TicksPerDay;
-    private const int MaxTries = 2; // How often to begin again, for example because the player loaded a save in the middle of it.
+    private const int MaxTries = 2;
 
     private List<Draft> drafts = [];
     private List<RunningEvent> running = [];
     private EventWriter writer;
     private Action afterTick;
     private int nextIdeaTick;
-    private bool offered; // In the planning talk that is going on.
+    private bool offered;
 
     public static Workshop Current => GameMaster.Current?.AddOn as Workshop;
 
     public IReadOnlyList<Draft> Drafts => drafts;
     public IReadOnlyList<RunningEvent> Running => running;
-    public override bool Alone => Rehearsal.On; // In the hidden copy that rehearses a custom event, nothing else is told.
+    public override bool Alone => Rehearsal.On;
     public string Status => writer?.Status ?? "waiting";
     public override bool AwaitsClick => writer is { AwaitsClick: true, Outdated: false };
     public override void Click() => writer?.Click();
@@ -63,15 +61,12 @@ public class Workshop : AddOn
 
     public static bool IsCustom(Planned item) => Json.Array(item.steps) is [JsonObject step, ..] && Json.Str(step, "do") == "custom";
 
-    // ---- What the AI that plans and the player hear of it ----
-
     public override void Offer(ref string rules, ref string schema)
     {
         offered = WantsIdea;
         if (offered) (rules, schema) = (rules + EventProtocol.CustomRules, EventProtocol.WithCustom(schema));
     }
 
-    // The last resort: without a reason why events and steps can't do it, there is none.
     public override Action Read(JsonObject answer, int mapId)
     {
         if (!offered || answer["custom"] is not JsonObject idea) return null;
@@ -97,8 +92,6 @@ public class Workshop : AddOn
     public override string Progress => drafts.Count > 0 ? $" A custom event is {Status}." : "";
     public override IEnumerable<(string when, string text)> Upcoming => drafts.Select(draft => ("custom event", $"{Text.ForPlayer(draft.title)} ({Status}): {Text.ForPlayer(draft.idea)}"));
 
-    // ---- Ideas ----
-
     public void Add(Draft draft)
     {
         drafts.Add(draft);
@@ -123,7 +116,6 @@ public class Workshop : AddOn
         PauseIdeas();
     }
 
-    // Whether it worked or not: each one costs many requests, so the next idea is a while off.
     private void PauseIdeas() => nextIdeaTick = Now + DaysBetweenIdeas * GenDate.TicksPerDay;
 
     public override void Stop()
@@ -132,9 +124,6 @@ public class Workshop : AddOn
         writer = null;
     }
 
-    // ---- Making ----
-
-    // Every frame, also while the game is paused.
     public override void Update()
     {
         if (Rehearsal.On) { Rehearsal.Update(); return; }
@@ -149,6 +138,7 @@ public class Workshop : AddOn
         if (writer?.Outdated == true)
         {
             if (Settings.Current.Missing != null) return; // The player is still setting up the new service. Starting now would only give up.
+            if (writer.Counted) draft.tries--;
             Stop();
         }
         if (writer == null)
@@ -194,13 +184,11 @@ public class Workshop : AddOn
             foreach (int other in Master.RareTicks(map, []).Where(rare => rare.what == Rare.BigThreat).Select(rare => rare.tick).Order()) if (Math.Abs(other - tick) < gap) tick = other + gap;
         }
         EventBuilder.Approve(done.Source);
-        // The idea goes along as text, so that the event is withdrawn if someone it is about dies. On one line: the game spoils line breaks in saved JSON.
+        // The idea goes along so that the event is withdrawn if someone it is about dies. On one line: the game spoils line breaks in saved JSON.
         var step = new JsonObject { ["do"] = "custom", ["name"] = EventBuilder.Fingerprint(done.Source), ["text"] = Text.Clean(draft.idea, 1000), ["threat"] = done.Threat };
         Master.Schedule(draft.title, [step], tick, tick + 2 * GenDate.TicksPerDay, mapId: draft.mapId).why = draft.why;
         Master.Decide("A custom event passed its rehearsal and is ready for later.");
     }
-
-    // ---- Running ----
 
     public Outcome Begin(JsonObject step, Scene scene)
     {
@@ -210,14 +198,12 @@ public class Workshop : AddOn
         if (GameDataSaveLoader.SavingIsTemporarilyDisabled) return Outcome.Later;
         var built = EventBuilder.Approved(code);
         if (built == null) return scene.Fail("this computer has not tested it, so it is not started");
-        built.Wait(); // Already done, unless the game was loaded a moment ago.
-        // The player may have changed their mods since the rehearsal.
+        built.Wait();
         if (built.Result.Type == null || EventBuilder.Missing(built.Result).Count > 0) return scene.Fail("it no longer fits this game");
         string title = scene.Item.title;
         int mapId = scene.Map.uniqueID;
         if (Json.Bool(step, "threat")) Master.RecordThreat($"custom event \"{title}\"", PastThreat.ByAi, scene.Map);
-        // After this tick, because the game is saved first. Not with one save only, there the player may not go back.
-        // Not with the game's own queue for long work: that waits until the window is drawn, so never while the screen is locked.
+        // After this tick, because the game is saved first. Not with the game's queue for long work: that waits until the window is drawn, so never while the screen is locked.
         afterTick += () =>
         {
             if (!Find.GameInfo.permadeathMode) GameDataSaveLoader.SaveGame("Before a custom event");
@@ -241,7 +227,6 @@ public class Workshop : AddOn
         if (Now % 60 != 29) return;
         if (!On)
         {
-            // The player's way to stop an event they don't want.
             foreach (var run in running) Master.Note($"\"{run.title}\" ended early: custom events were switched off.");
             running.Clear();
         }
@@ -250,7 +235,7 @@ public class Workshop : AddOn
             if (run.Map == null || Now - run.startTick > RunningEvent.MaxDays * GenDate.TicksPerDay) running.Remove(run);
             else if (Now >= run.nextHour)
             {
-                while (run.nextHour <= Now) run.nextHour += GenDate.TicksPerHour; // Many have passed if another storyteller was in charge for a while.
+                while (run.nextHour <= Now) run.nextHour += GenDate.TicksPerHour;
                 Call(run, story => story.EveryHour());
             }
         }
@@ -306,7 +291,6 @@ public class Workshop : AddOn
         running.Clear();
     }
 
-    // In a node of its own, which is where Unwritten itself kept this when custom events were still a part of it.
     public override void ExposeData()
     {
         if (!Scribe.EnterNode("workshop")) return;

@@ -6,7 +6,6 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 using Verse.AI;
-using Verse.AI.Group;
 
 namespace Unwritten;
 
@@ -16,19 +15,18 @@ public enum Harm { Hurt, Downed, Killed, Kidnapped, LeftBehind }
 
 public enum Verdict { Easy, Costly, Narrow, Lost }
 
-// One attacker. Kept until it is clear what became of them, at most a day after the fight.
 public class Foe : IExposable
 {
     public int id;
-    public string group = ""; // "The Red Hand (pirate gang)", or what they are if they have no name.
+    public string group = "";
     public string kind = "";
-    public string weapon = ""; // Empty for those who carry none, such as animals.
+    public string weapon = "";
     public float power;
-    public bool minor; // An animal or one of our own people. A single one is no fight worth telling.
+    public bool minor;
     public Fate fate;
     public bool fleeing;
-    public bool fell; // Went down at least once.
-    public Pawn pawn; // Not saved, because a link to somebody who is gone for good breaks. Found again by id.
+    public bool fell;
+    public Pawn pawn; // Not saved: a link to a pawn that is gone for good breaks.
 
     public void ExposeData()
     {
@@ -44,7 +42,6 @@ public class Foe : IExposable
     }
 }
 
-// What a fight did to one of ours.
 public class Loss : IExposable
 {
     public int id;
@@ -61,12 +58,11 @@ public class Loss : IExposable
     }
 }
 
-// An attack the game announced. Waits here until its people are seen fighting, because some land, dig or sleep first.
 public class Arrival : IExposable
 {
     public int tick;
-    public int mapId; // -1 if the map is only being made, as for a caravan.
-    public int factionId; // -1 if the event names none.
+    public int mapId; // -1 while the map is still being made, as for a caravan.
+    public int factionId;
     public string how = "";
     public float points;
 
@@ -89,12 +85,12 @@ public class Fight : IExposable
     public bool over;
     public float points;
     public List<string> arrivals = [];
-    public List<Foe> foes = []; // Null once everything about them is in the three texts below.
+    public List<Foe> foes = [];
     public List<Loss> own = [];
     public string attackers = "", kinds = "", fates = "";
-    public int had, least = int.MaxValue; // Most and fewest of ours who were able to fight.
+    public int had, least = int.MaxValue;
     public int buildings, turrets;
-    public float worth, wealth; // Of the lost buildings, and of the whole colony.
+    public float worth, wealth;
 
     public void ExposeData()
     {
@@ -129,7 +125,6 @@ public class Fight : IExposable
 
     public Verdict Verdict => Judge(had, Gone, People(Harm.Downed), least, wealth > 0 ? worth / wealth : 0);
 
-    // From the numbers alone: those who were able to fight at the start, who is gone, who went down, the fewest still standing, and the share of the wealth in lost buildings.
     public static Verdict Judge(int had, int gone, int downed, int least, float share)
     {
         int struck = gone + downed;
@@ -138,10 +133,7 @@ public class Fight : IExposable
         return gone > 0 || downed > 0 && downed * 3 >= had || share >= 0.05f ? Verdict.Costly : Verdict.Easy;
     }
 
-    // A mad squirrel, a hunted deer that turns, or somebody who runs amok and hurts nobody.
     public bool Small => foes != null && buildings == 0 && own.All(loss => loss.harm == Harm.Hurt) && foes.All(foe => foe.minor) && foes.Sum(foe => foe.power) < (foes.Count == 1 ? 250 : 100);
-
-    // ---- In words ----
 
     public string Attackers => foes == null ? attackers : foes.Count == 0 ? "unknown attackers" : string.Join(" and ", foes.GroupBy(foe => foe.group).OrderByDescending(group => group.Count()).Take(3).Select(group =>
         $"{group.Count()} {(group.Key.StartsWith("of ") ? group.Key : Defences.Plural(group.Key, group.Count()))}: {Defences.Grouped(group.Select(foe => foe.weapon == "" ? foe.kind : foe.weapon), 4)}"));
@@ -182,7 +174,6 @@ public class Fight : IExposable
     public string Detail => $"{(over ? Briefing.Day(start) : "GOING ON NOW")}, {place}, {Verdict.ToString().ToLowerInvariant()}{(over ? "" : " so far")}: {Attackers}. Kinds: {Kinds}.{How} Enemies: {Fates}. Ours: {Ours(true)}. "
         + $"Able to fight: {had} at most, {Math.Min(had, least)} at the worst moment.{Buildings} Lasted {Lasted}.";
 
-    // Everything about the attackers is known, so only the words are kept.
     public void Settle()
     {
         (attackers, kinds, fates) = (Attackers, Kinds, Fates);
@@ -190,21 +181,19 @@ public class Fight : IExposable
     }
 }
 
-// Writes down how fights go. Looks every 250 ticks, and only at the lists the game already keeps of who is a danger. Saved with the colony.
 public class Fights : IExposable
 {
-    private const int QuietTicks = 750; // After this long without danger a fight is over, if nobody is left to run away.
+    private const int QuietTicks = 750;
     private const int LongestWait = 2000; // Shorter than the wait before the next plan, so that plan knows how it ended.
     private const int Kept = 40, Listed = 5, MostFoes = 400;
 
     private List<Fight> fights = [];
     private List<Arrival> arrivals = [];
-    private List<int> older = []; // How many fell out of the list, for each verdict.
+    private List<int> older = [];
 
     private static int Now => Find.TickManager.TicksGame;
     public IReadOnlyList<Fight> All => fights;
 
-    // The game's own rule for what makes a map dangerous: it leaves out those who sleep, flee or only guard their place.
     private static readonly Func<IAttackTarget, bool> IsDanger = AccessTools.Method(typeof(DangerWatcher), "AffectsStoryDanger") is { } rule
         ? AccessTools.MethodDelegate<Func<IAttackTarget, bool>>(rule) : target => GenHostility.IsActiveThreatToPlayer(target);
 
@@ -221,8 +210,6 @@ public class Fights : IExposable
 
     private Fight Open(Map map) => fights.Find(fight => !fight.over && fight.mapId == map.uniqueID);
 
-    // ---- Watching ----
-
     public void Look(GameMaster master)
     {
         foreach (var map in Find.Maps)
@@ -233,14 +220,12 @@ public class Fights : IExposable
             fight.lastDanger = Now;
             foreach (var pawn in attackers) Add(fight, pawn);
         }
-        if (!fights.Any(fight => fight.foes != null)) return;
         foreach (var fight in fights.Where(fight => fight.foes != null).ToList())
         {
             var map = Find.Maps.Find(map => map.uniqueID == fight.mapId);
             Update(fight, map);
             if (fight.over)
             {
-                // A day is enough to capture somebody or let them bleed to death.
                 if (map == null || Now - fight.lastDanger > GenDate.TicksPerDay || !fight.foes.Any(foe => foe.fate is Fate.Downed or Fate.Fighting)) fight.Settle();
                 continue;
             }
@@ -260,7 +245,6 @@ public class Fights : IExposable
         if (map.dangerWatcher.DangerRating != StoryDanger.None)
             foreach (var target in map.attackTargetsCache.TargetsHostileToColony)
                 if (target.Thing is Pawn pawn && IsDanger(target)) found.Add(pawn);
-        // Those who were left lying after a fight and get up again are no new one.
         if (found.Count > 0) found.RemoveAll(pawn => fights.Any(fight => fight.over && fight.foes?.Any(foe => foe.id == pawn.thingIDNumber && foe.fell && Undecided(foe)) == true));
         return found;
     }
@@ -282,7 +266,7 @@ public class Fights : IExposable
         if (fight.foes.Find(foe => foe.id == pawn.thingIDNumber) is { } known) return known;
         var (group, minor, armed) = Kind(pawn);
         var foe = new Foe { id = pawn.thingIDNumber, group = group, minor = minor, kind = Text.Clean(pawn.kindDef.label, 30), weapon = armed ? Defences.Weapon(pawn) : "", power = Math.Max(0, pawn.kindDef.combatPower), pawn = pawn };
-        if (fight.foes.Count < MostFoes) fight.foes.Add(foe); // More than that would only make the save bigger.
+        if (fight.foes.Count < MostFoes) fight.foes.Add(foe);
         int faction = pawn.Faction?.loadID ?? -1;
         var arrival = arrivals.Find(arrival => (arrival.mapId == fight.mapId || arrival.mapId == -1 && !fight.home) && (arrival.factionId == -1 ? Now - arrival.tick < 5000 : arrival.factionId == faction && Now - arrival.tick < 5 * GenDate.TicksPerDay));
         if (arrival != null)
@@ -310,7 +294,7 @@ public class Fights : IExposable
         foreach (var foe in fight.foes)
         {
             if (!Undecided(foe)) continue;
-            foe.pawn ??= map?.mapPawns.AllPawns.Find(pawn => pawn.thingIDNumber == foe.id); // Once after loading.
+            foe.pawn ??= map?.mapPawns.AllPawns.Find(pawn => pawn.thingIDNumber == foe.id);
             foe.fate = FateOf(foe, map);
         }
         if (fight.over || map == null) return;
@@ -323,7 +307,7 @@ public class Fights : IExposable
 
     private static Fate FateOf(Foe foe, Map map)
     {
-        if (map == null && foe.fate == Fate.Downed) return Fate.Downed; // They stay behind as they are.
+        if (map == null && foe.fate == Fate.Downed) return Fate.Downed;
         if (foe.pawn is not { } pawn || map == null) return foe.fleeing ? Fate.Fled : Fate.Left;
         if (pawn.Dead) return Fate.Killed;
         if (pawn.IsPrisonerOfColony && !PrisonBreakUtility.IsPrisonBreaking(pawn)) return Fate.Captured;
@@ -358,8 +342,6 @@ public class Fights : IExposable
         }
     }
 
-    // ---- What the game tells us ----
-
     public void Arrived(IncidentDef def, IncidentParms parms)
     {
         if (def.category != IncidentCategoryDefOf.ThreatBig && def.category != IncidentCategoryDefOf.ThreatSmall) return;
@@ -386,21 +368,19 @@ public class Fights : IExposable
         var fight = map == null ? null : Open(map);
         if (!ours)
         {
-            // Came and fell between two looks. One who was already down belongs to an earlier fight.
             if (foe == null && fight != null && (what == AdaptationEvent.Downed || what == AdaptationEvent.Died && !pawn.Downed) && pawn.HostileTo(Faction.OfPlayer))
                 Add(fight, pawn).fate = what == AdaptationEvent.Died ? Fate.Killed : Fate.Downed;
             return;
         }
         if (what == AdaptationEvent.Downed && (foe != null || !pawn.RaceProps.Humanlike)) return;
-        if (fight != null && what is AdaptationEvent.Died or AdaptationEvent.Downed && !HarmedSince(pawn, fight.start)) fight = null; // An illness, or the butcher.
-        // Those who die of their wounds later, or are carried off.
+        if (fight != null && what is AdaptationEvent.Died or AdaptationEvent.Downed && !HarmedSince(pawn, fight.start)) fight = null;
         fight ??= fights.FindLast(fight => Now - fight.lastDanger < GenDate.TicksPerDay && fight.own.Any(loss => loss.id == pawn.thingIDNumber && loss.harm < Harm.Killed));
         if (fight == null) return;
         Hit(fight, pawn, what switch { AdaptationEvent.Downed => Harm.Downed, AdaptationEvent.Died => Harm.Killed, AdaptationEvent.Kidnapped => Harm.Kidnapped, _ => Harm.LeftBehind });
         if (map != null && !fight.over) Count(fight, map, pawn);
     }
 
-    // The blow itself comes before the game notes the time of it, but the wound is already there.
+    // The game notes lastHarmTick only after this, but the wound is already there.
     private static bool HarmedSince(Pawn pawn, int tick) => pawn.mindState?.lastHarmTick >= tick
         || pawn.health.hediffSet.hediffs.Any(hediff => hediff is Hediff_Injury or Hediff_MissingPart && hediff.tickAdded >= tick);
 
@@ -411,7 +391,6 @@ public class Fights : IExposable
         if (harm > loss.harm) loss.harm = harm;
     }
 
-    // Only what is destroyed, not what the player takes down or moves.
     [HarmonyPatch(typeof(Building), nameof(Building.Destroy))]
     private static class BuildingHook
     {
@@ -428,8 +407,6 @@ public class Fights : IExposable
             catch (Exception e) { Log.WarningOnce("[Unwritten] Could not count a lost building. " + e, 0x51A6); }
         }
     }
-
-    // ---- For the AI ----
 
     public IEnumerable<string> Report()
     {

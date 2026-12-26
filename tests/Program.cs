@@ -22,9 +22,6 @@ if (args.Length > 0 && args[0] is "--setting-sources" or "-p" or "exec" or "--in
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
 
-// dotnet run --project tests -- ask claude haiku low report.txt    One real call, to try out the rules on a saved report. ask-custom also offers custom events, as with the add-on.
-// UNWRITTEN_PERSONALITY=Unwritten_Martha asks as one of the storytellers in Storyteller.xml.
-// A web service takes its key from UNWRITTEN_KEY, and "local" its address from UNWRITTEN_ADDRESS.
 static async Task<int> AskReal(string id, string model, string effort, string report, bool custom)
 {
     var clock = Stopwatch.StartNew();
@@ -32,7 +29,7 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     string address = service.Local ? Environment.GetEnvironmentVariable("UNWRITTEN_ADDRESS") ?? Service.LocalAddress : service.Url;
     string text = File.ReadAllText(report);
     bool written = text.Contains("\nThe player writes to you: «"), prayed = !written && text.Contains("\n=== SPOKEN TO YOU ===\n");
-    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("UNWRITTEN_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : "") + (prayed || written ? Protocol.AnswerRulesFor(prayed, written) : ""); // A wrong name stops here.
+    string rules = Protocol.RulesFor(Environment.GetEnvironmentVariable("UNWRITTEN_PERSONALITY") is { Length: > 0 } name ? Personalities()[name] : Protocol.Balanced) + (custom ? EventProtocol.CustomRules : "") + (prayed || written ? Protocol.AnswerRulesFor(prayed, written) : "");
     string schema = custom ? EventProtocol.WithCustom(Protocol.Schema) : Protocol.Schema;
     if (prayed || written) schema = Protocol.WithAnswer(schema);
     var reply = service.Program != null
@@ -43,10 +40,8 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     return reply.Error == null ? 0 : 1;
 }
 
-// A saved request that is a lookup or a correction goes out in the parts it was sent in.
 static string[] TalkIn(string text) => Regex.Split(text, @"(?=\n\n=== (?:YOU ASKED|YOUR PLAN))");
 
-// The storytellers with a personality of their own, by their names in Storyteller.xml.
 static Dictionary<string, string> Personalities()
 {
     var defs = new XmlDocument();
@@ -54,7 +49,6 @@ static Dictionary<string, string> Personalities()
     return defs.SelectNodes("//StorytellerDef[modExtensions/li/text]").Cast<XmlNode>().ToDictionary(def => def["defName"].InnerText, def => def.SelectSingleNode("modExtensions/li/text").InnerText.Trim());
 }
 
-// Says how it is signed in: as in UNWRITTEN_LOGIN, in Claude Code's words, or else with the plan. A key in the environment comes first, as with the real one.
 static int FakeSignIn(string id)
 {
     string login = Environment.GetEnvironmentVariable("UNWRITTEN_LOGIN") ?? (id == "claude" && Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") != null ? "api_key" : "claude.ai");
@@ -64,7 +58,7 @@ static int FakeSignIn(string id)
     return login == "none" ? 1 : 0;
 }
 
-// Says how much of the plan is used, in the words of the real programs. Like the real Codex, it then waits for more.
+// Like the real Codex, it waits for more after answering.
 static int FakeLimits(bool codex, string[] args)
 {
     string asked = Console.ReadLine() + (codex ? Console.ReadLine() + Console.ReadLine() : "");
@@ -78,7 +72,6 @@ static int FakeLimits(bool codex, string[] args)
     return 0;
 }
 
-// Plays Claude Code, Codex or Antigravity, going by the arguments. Takes the first answer file from the folder in UNWRITTEN_FAKE. Its "mode" says how to behave.
 static int FakeProgram(string[] args)
 {
     string folder = Environment.GetEnvironmentVariable("UNWRITTEN_FAKE") ?? throw new Exception("UNWRITTEN_FAKE is not set");
@@ -168,7 +161,6 @@ static async Task<int> Checks()
     string whole = Protocol.WithAnswer(EventProtocol.WithCustom(Protocol.Schema));
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(Protocol.ChapterSchema) is JsonObject && Protocol.ChapterRules.Contains("[PERSONALITY]") && JsonNode.Parse(whole)["properties"] is JsonObject parts && parts["answer"] != null && parts["custom"] != null && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + Protocol.AnswerRulesFor(true, true) + whole).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
-    // What a problem report must never hold, in every way a program may write it.
     const string Private = "sk-live-abcdef123456", Plain = "Zq8/x+Yw=0pLm";
     string Hide(string text) => Text.WithoutPrivate(text, [Private, Plain, "", "x", null], ["Jörg O'Neil", "jo", "", null]);
     foreach (string leak in (string[])[
@@ -187,15 +179,15 @@ static async Task<int> Checks()
     foreach (char c in " x\\/.@") Hide(new string(c, 200_000));
     Check(quick.Elapsed.TotalSeconds < 5, $"even 200,000 times the same character is quick: {quick.ElapsedMilliseconds} ms");
 
-    string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline"); // Not shared with other checkouts.
+    string me = Environment.ProcessPath, folder = Path.Combine(AppContext.BaseDirectory, "offline");
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     Directory.CreateDirectory(folder);
     Environment.SetEnvironmentVariable("UNWRITTEN_FAKE", folder);
     int count = 0;
-    int Running() => Process.GetProcessesByName("FakeClaude").Count(each => // Those of other tests don't count.
+    int Running() => Process.GetProcessesByName("FakeClaude").Count(each =>
     {
         try { return each.MainModule.FileName == me; }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } // Just ended.
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
     });
     void Next(string mode, string answer = "null") => File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), $$"""{"mode":"{{mode}}","answer":{{answer}}}""");
     string heard = null;
@@ -228,7 +220,6 @@ static async Task<int> Checks()
     Check((await Programs.Ask(Service.All[0], Path.Combine(folder, "nothing.exe"), "haiku", "low", "", "", [], TimeSpan.FromSeconds(2), default)).Error.StartsWith("Could not run"), "a missing program is reported");
     Check(Programs.Find("claude", @"C:\Windows\System32\cmd.exe") != null && Programs.Find("claude", Path.Combine(folder, "x.cmd")) == null, "scripts are refused");
 
-    // The same with Codex and Antigravity.
     string Sent(string what) => File.ReadAllText(Directory.GetFiles(folder, what + "-*.txt").Order().Last());
     Next("answer", """{"reason":"é😀"}""");
     reply = await AskAs("codex", "gpt-6.2-sol", "max");
@@ -249,7 +240,6 @@ static async Task<int> Checks()
     Next("failed");
     Check((await AskAs("antigravity", "x", "low")).Error == "Antigravity said: Quota used up", "Antigravity: its own error is passed on");
 
-    // Only ever on the player's plan, unless they chose to pay with a key.
     string[] costly = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"], plan = ["CLAUDE_CODE_OAUTH_TOKEN", "CODEX_ACCESS_TOKEN"];
     foreach (string name in (string[])[.. costly, .. plan]) Environment.SetEnvironmentVariable(name, "x");
     foreach (var (id, starts) in new[] { ("claude", new[] { "ANTHROPIC_", "CLAUDE_CODE_USE_" }), ("codex", ["OPENAI_", "CODEX_API_KEY"]) })
@@ -293,7 +283,6 @@ static async Task<int> Checks()
     Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
     if (OperatingSystem.IsWindows())
     {
-        // The command is pasted into PowerShell, so that has to understand it. This program answers "login --status" as Antigravity would.
         string strange = Directory.CreateDirectory(Path.Combine(folder, "O'Brien $x (1)")).FullName;
         File.WriteAllText(Path.Combine(strange, "say.cmd"), "@echo said %*");
         using var shell = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", Programs.SignInCommand(Service.Get("claude-key"), Path.Combine(strange, "say.cmd"))]) { RedirectStandardOutput = true });
@@ -303,19 +292,17 @@ static async Task<int> Checks()
     Check(await Refused("claude", "crash", "Fake crash") && await Refused("codex", "crash", "Fake crash"), "a crash of the sign-in check is reported as one");
     Check(Service.All.Where(each => each.Program != null && each.Id != "claude-key").All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
-    // How much of the plan is used.
     int before = Directory.GetFiles(folder, "prompt-*.txt").Length;
-    var limits = await Programs.PlanLimits(Service.Get("claude"), me, default);
+    var limits = await Programs.PlanLimits(Service.Get("claude"), me);
     Check(limits is [{ Name: Programs.FiveHours, Percent: 42, Model: null, Resets: { } reset }, { Name: Programs.Weekly, Percent: 87 }, { Percent: 12, Model: "Fable", Resets: null }] && reset.ToUnixTimeSeconds() == 1798211400, "Claude Code: the limits of the plan are read");
-    limits = await Programs.PlanLimits(Service.Get("codex"), me, default);
+    limits = await Programs.PlanLimits(Service.Get("codex"), me);
     Check(limits is [{ Name: Programs.FiveHours, Percent: 0, Resets: { } next }, { Name: Programs.Weekly, Percent: 100, Resets: null }] && next.ToUnixTimeSeconds() == 1798223397, "Codex: the limits of the plan are read");
     Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
     clock.Restart();
-    Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
+    Check(await Programs.PlanLimits(Service.Get("claude"), me) == null && await Programs.PlanLimits(Service.Get("codex"), me) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe")) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
     Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
     Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Running() <= 1, "reading them asks nothing and leaves no process running");
 
-    // The web services, played by a small server of our own.
     const string Key = "sk-secret-0123456789";
     using var server = new HttpListener();
     int port;
@@ -369,24 +356,24 @@ static async Task<int> Checks()
     var asked = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));
     asked.Response.Close(Encoding.UTF8.GetBytes("""{"data":[{"id":"qwen3:8b"},{"id":5},{"id":"mistral"}]}"""), false);
     Check(asked.Request.Url.AbsolutePath == "/v1/models" && (await listing).SequenceEqual(["mistral", "qwen3:8b"]), "the models of a local server are listed");
-    // What is on this computer: only what "has" says is installed, and our server as the local one.
-    async Task<Found> Look(string has, string models = null, bool onlyLocal = false, params string[] first)
+    async Task<Found> Look(string models, params string[] first)
     {
-        var looking = Service.OnThisComputer(onlyLocal, name => has.Split(' ').Contains(name) ? name : null, [.. first, address]);
-        if (models != null) (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
+        var looking = Service.OnThisComputer([.. first, address]);
+        (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
         return await looking;
     }
     const string One = """{"data":[{"id":"nomic-embed-text"},{"id":"gpt-oss:120b-cloud"},{"id":"glm-4.6:cloud"},{"id":"qwen3:8b"}]}""", Two = """{"data":[{"id":"qwen3:8b"},{"id":"mistral"}]}""", None = """{"data":[]}""";
-    Check((await Look("agy codex claude")).Service.Id == "claude" && await Look("agy codex") is { Service.Id: "codex", Model: "gpt-6.2-sol" }, "the best tested program on this computer comes first");
-    Check(await Look("agy", One) == new Found(Service.Get("local"), address, "qwen3:8b") && await Look("", Two, false, "http://127.0.0.1:47833/v1") == new Found(Service.Get("local"), address, ""), "a local model is found at the second address too, and only chosen if there is just one");
-    Check((await Look("agy", None)).Service.Id == "antigravity" && await Look("", None) == null, "Antigravity comes last, and without anything there is nothing");
-    Check(await Look("", """{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
-    Check(await Look("claude agy", None, onlyLocal: true) == null, "whoever chose a local model gets nothing else");
+    Check(await Look(One) == new Found(address, "qwen3:8b") && await Look(Two, "http://127.0.0.1:47833/v1") == new Found(address, ""), "a local model is found at the second address too, and only chosen if there is just one");
+    Check(await Look(None) == null, "without a local model there is nothing");
+    Check(await Look("""{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
     server.Stop();
     Check((await WebAi.Models(address, "")).Count == 0, "no server, no models");
     Check(Service.All.All(each => Uri.TryCreate(each.Page, UriKind.Absolute, out var page) && page.Scheme == "https"), "every service has a page to get it from");
     Check((await Web("low", Key, 20)).reply.Error.StartsWith("Could not reach Testco"), "a service that is not there is reported");
     Check(Service.All.All(each => each.Models.Length == 0 || each.Models.Any(model => model.id == each.DefaultModel)) && Service.All.Select(each => each.Id).Distinct().Count() == Service.All.Length, "every default model is in its list");
+
+    string Licence(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", file)).ReplaceLineEndings("\n");
+    Check(Licence("mod/LICENSE.txt") == Licence("LICENSE") && Licence("custom-events/mod/LICENSE.txt") == Licence("LICENSE"), "both mods come with the licence");
 
     CostsAddUp(Check);
     CustomEvents(Check);
@@ -396,7 +383,7 @@ static async Task<int> Checks()
     return failed;
 }
 
-// Answers as in the services' documentation, and the amounts by hand from their price lists.
+// Answers as in the services' documentation, amounts by hand from their price lists.
 static void CostsAddUp(Action<bool, string> check)
 {
     static JsonObject Object(string json) => JsonNode.Parse(json).AsObject();
@@ -408,7 +395,6 @@ static void CostsAddUp(Action<bool, string> check)
     }
     Web("OpenAI, thinking is part of what was written", "gpt-6.2-sol", """{"prompt_tokens":10000,"completion_tokens":2000,"total_tokens":12000,"completion_tokens_details":{"reasoning_tokens":1500}}""", 10000, 2000, 0.04);
     Web("OpenAI, 1,000 new, 4,000 from the cache and 7,000 into it", "gpt-6.2-sol", """{"prompt_tokens":12000,"completion_tokens":0,"total_tokens":12000,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}""", 12000, 0, 0.0199);
-    Web("Google, thinking is only in the total", "gemini-helium", """{"prompt_tokens":10000,"completion_tokens":500,"total_tokens":12500}""", 10000, 2500, 0.03375);
     const string Deep = """{"prompt_tokens":10000,"completion_tokens":1000,"total_tokens":11000,"prompt_cache_hit_tokens":4000,"prompt_cache_miss_tokens":6000,"prompt_tokens_details":{"cached_tokens":4000}}""";
     Web("DeepSeek", "deepseek-flash", Deep, 10000, 1000, 0.001512);
     Web("DeepSeek at its peak hours", "deepseek-flash", Deep, 10000, 1000, 0.003024, peak);
@@ -431,12 +417,11 @@ static void CostsAddUp(Action<bool, string> check)
     check(Claude("unknown") is { Read: 779593, Dollars: null } && Claude("") is { Dollars: null }, "cost: a price Claude Code only guessed is not shown");
     check(Costs.OfClaude([]) == null && Costs.OfClaude(Object("""{"modelUsage":{"x":5}}""")) == null, "cost: without tokens there is none");
 
-    string[] own = ["claude", "claude-key", "codex", "antigravity", "local", "openrouter"]; // These say it themselves, or cost nothing.
+    string[] own = ["claude", "claude-key", "codex", "antigravity", "local", "openrouter"];
     check(Service.All.Where(each => !own.Contains(each.Id)).SelectMany(each => each.Models).Where(model => !Costs.Knows(model.id)).Select(model => model.id).ToList() is { Count: 0 }, "cost: every model to choose from has a price");
-    check(string.Join(" ", Service.All.Where(each => each.Paid).Select(each => each.Id)) == "claude-key openai gemini qwen mistral deepseek openrouter", "cost: plans and local models have none");
+    check(string.Join(" ", Service.All.Where(each => each.Paid).Select(each => each.Id)) == "claude-key openai qwen mistral deepseek openrouter", "cost: plans and local models have none");
 }
 
-// The compiler and its strict check, against the installed game's libraries.
 static void CustomEvents(Action<bool, string> check)
 {
     string game = Environment.GetEnvironmentVariable("RIMWORLD_DIR") ?? @"C:\Program Files (x86)\Steam\steamapps\common\RimWorld", mod = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "custom-events", "mod", "Assemblies", "Unwritten.CustomEvents.dll"));
@@ -449,9 +434,9 @@ static void CustomEvents(Action<bool, string> check)
     }
     string Start(string body, string more = "") => "public class Event : StoryEvent\n{\n public override void Start() { " + body + " }\n" + more + "\n}";
 
-    using (var library = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(Path.Combine(game, "Assembly-CSharp.dll"))))
+    using (var library = new PEReader(File.OpenRead(Path.Combine(game, "Assembly-CSharp.dll"))))
     {
-        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(library);
+        var reader = library.GetMetadataReader();
         var real = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Select(type => (type.IsNested ? reader.GetString(reader.GetTypeDefinition(type.GetDeclaringType()).Name) + "/" : reader.GetString(type.Namespace) + ".") + reader.GetString(type.Name)).ToHashSet();
         var wrong = Allowed.GameTypes.Where(name => !real.Contains(name.Contains('/') ? name[(name.LastIndexOf('.') + 1)..] : name)).ToList();
         check(wrong.Count == 0, "every allowed type exists: " + string.Join(", ", wrong));
@@ -479,7 +464,6 @@ static void CustomEvents(Action<bool, string> check)
         """));
     check(copies.Image != null, "copies, the event's own lists and the state of this game may be changed: " + copies.Problems);
 
-    // Each of these must be refused by the check of the finished library or by a rule about the source.
     foreach (var (what, body, more) in new[]
     {
         ("files", """System.IO.File.WriteAllText("x", "y");""", ""), ("programs", """System.Diagnostics.Process.Start("calc");""", ""),
@@ -513,7 +497,6 @@ static void CustomEvents(Action<bool, string> check)
     }
     check(Build("public class Event : StoryEvent { public override void Start() { } }\npublic class Two { }").Image == null && Build("namespace X { public class Event : StoryEvent { public override void Start() { } } }").Image == null, "exactly one class");
 
-    // Every way to go on forever has to pass the guard.
     foreach (var (what, body, more, guards) in new[]
     {
         ("while", "while (true) { }", "", 2), ("for without a block", "for (;;) ;", "", 2), ("do", "do { } while (true);", "", 2), ("recursion", "Again();", "void Again() => Again();", 2),
@@ -528,16 +511,15 @@ static void CustomEvents(Action<bool, string> check)
     var (nothing, all, wanted) = EventCompiler.Build(Start("int x = Colonists.Cont; Def<ThingDef>(\"Steeel\");", "private int days;"), references, Allowed.Names);
     check(nothing == null && all.Any(problem => problem.Contains("no fields")) && all.Any(problem => problem.Contains("CS1061")) && wanted.Contains(("Verse.ThingDef", "Steeel")), "different kinds of mistakes are told at once: " + string.Join(" | ", all));
 
-    // Counts the calls to Guard.Tick in the finished library.
     static int Guards(byte[] image)
     {
-        using var file = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image));
-        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(file);
+        using var file = new PEReader(new MemoryStream(image));
+        var reader = file.GetMetadataReader();
         int tick = reader.MemberReferences.Where(handle => reader.GetString(reader.GetMemberReference(handle).Name) == "Tick").Select(handle => System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle)).Single();
         byte[] call = [0x28, .. BitConverter.GetBytes(tick)];
         return reader.MethodDefinitions.Sum(handle =>
         {
-            var code = System.Reflection.Metadata.PEReaderExtensions.GetMethodBody(file, reader.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes().AsSpan();
+            var code = file.GetMethodBody(reader.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes().AsSpan();
             int count = 0;
             for (int at; (at = code.IndexOf(call)) >= 0; code = code[(at + 5)..]) count++;
             return count;
@@ -545,7 +527,6 @@ static void CustomEvents(Action<bool, string> check)
     }
 }
 
-// Unwritten itself can't compile or load code, starts no hidden game and tells the AI nothing of custom events. Only the add-on does.
 static void NothingInTheBase(Action<bool, string> check)
 {
     string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")), mod = Path.Combine(root, "mod"), compiler = Path.Combine(root, "custom-events", "mod", "Compiler");
@@ -555,7 +536,6 @@ static void NothingInTheBase(Action<bool, string> check)
     byte[] image = File.ReadAllBytes(Path.Combine(mod, "Assemblies", "Unwritten.dll"));
     using var library = new PEReader(new MemoryStream(image));
     var reader = library.GetMetadataReader();
-    // What it uses from outside. Only reading types and code is fine: Harmony needs that.
     var uses = reader.TypeReferences.Select(handle => reader.GetString(reader.GetTypeReference(handle).Name)).Concat(reader.MemberReferences.Select(handle => reader.GetMemberReference(handle)).Where(member => member.Parent.Kind == HandleKind.TypeReference)
         .Select(member => reader.GetString(reader.GetTypeReference((TypeReferenceHandle)member.Parent).Name) + "." + reader.GetString(member.Name)));
     var found = uses.Where(name => name.StartsWith("Assembly.Load") || name is "AssemblyLoadContext" or "AssemblyBuilder" or "DynamicMethod" or "CSharpCompilation" or "AppDomain.Load" or "Environment.get_ProcessPath").Distinct()
@@ -565,17 +545,15 @@ static void NothingInTheBase(Action<bool, string> check)
     check(File.Exists(Path.Combine(compiler, "Roslyn-ThirdPartyNotices.rtf")) && File.ReadAllText(Path.Combine(compiler, "Roslyn-LICENSE.txt")).Contains("Permission is hereby granted"), "the compiler comes with its licence texts");
 }
 
-// The debug data in our libraries gives the player's error logs line numbers. It must not tell who built them and where.
 static void NoPrivatePaths(Action<bool, string> check)
 {
     string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")).TrimEnd('\\', '/');
-    string[] secrets = [.. new[] { root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) }.SelectMany(path => new[] { path, path.Replace('\\', '/'), path.Replace("\\", "\\\\") }).Distinct()]; // Also as in JSON.
+    string[] secrets = [.. new[] { root, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) }.SelectMany(path => new[] { path, path.Replace('\\', '/'), path.Replace("\\", "\\\\") }).Distinct()];
     foreach (string file in new[] { Path.Combine(root, "mod", "Assemblies", "Unwritten.dll"), Path.Combine(root, "custom-events", "mod", "Assemblies", "Unwritten.CustomEvents.dll"), Path.Combine(root, "custom-events", "mod", "Compiler", "Unwritten.Compiler.dll") })
     {
         if (!File.Exists(file)) { check(false, "no private paths: build the mod first: " + file); continue; }
         byte[] image = File.ReadAllBytes(file);
         var found = new List<string>();
-        // Latin1 keeps every byte, so text in any encoding can be found in it.
         void Look(string where, byte[] bytes)
         {
             string text = Encoding.Latin1.GetString(bytes);
@@ -586,7 +564,7 @@ static void NoPrivatePaths(Action<bool, string> check)
         var embedded = library.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
         using var raw = new MemoryStream();
         using (var packed = new DeflateStream(new MemoryStream(image, embedded.DataPointer + 8, embedded.DataSize - 8), CompressionMode.Decompress)) packed.CopyTo(raw); // After "MPDB" and the size.
-        Look("the debug data", raw.ToArray()); // With every blob in it, such as Source Link.
+        Look("the debug data", raw.ToArray());
         using var symbols = library.ReadEmbeddedPortablePdbDebugDirectoryData(embedded);
         var reader = symbols.GetMetadataReader();
         // Names of files are stored in parts, so they are not found above.

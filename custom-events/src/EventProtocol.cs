@@ -1,9 +1,7 @@
 namespace Unwritten;
 
-// What the AI is told about custom events, and what the one who writes them is told.
 public static class EventProtocol
 {
-    // Only when the player switched custom events on and none is being prepared.
     public const string CustomRules = """
 
 
@@ -23,8 +21,6 @@ Most plans have no custom event, and most colonies need one rarely. If you leave
 "custom":{"type":"object","additionalProperties":false,"required":["missing","title","in_days","idea","why"],"properties":{"missing":{"type":"string"},"title":{"type":"string"},"in_days":{"type":"number"},"idea":{"type":"string"},"why":{"type":"string"}}},
 "cancel":
 """);
-
-    // ---- For the one who writes custom events ----
 
     public const string WriterRules = """
 You write one custom event for a RimWorld 1.7 colony as C# code. You get the idea from the storyteller and a report on the colony. The event happens days from now, so the colony will have changed by then.

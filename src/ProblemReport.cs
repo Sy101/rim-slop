@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -13,12 +12,10 @@ using Verse;
 
 namespace Unwritten;
 
-// One request to the AI and what came back.
 public sealed class Exchange(string about, string program, string request)
 {
     public readonly string About = about, Program = program, Request = request;
     public Task<AiReply> Reply;
-    // Why nothing came of it, or null.
     public string Problem
     {
         get;
@@ -28,13 +25,12 @@ public sealed class Exchange(string about, string program, string request)
             if (value != null) ProblemReport.failed = this;
         }
     }
-    private volatile string heard; // Word for word. Comes from another thread.
+    private volatile string heard;
 
     public string Heard => heard;
     public void Hear(string text) => heard = text;
 }
 
-// What the player pastes into a bug report. Only the last requests are kept, until the game is closed, and nothing is ever sent from here.
 public static class ProblemReport
 {
     private const int Max = 60_000; // GitHub takes 65,536 characters in one issue.
@@ -42,14 +38,13 @@ public static class ProblemReport
 
     private static readonly JsonSerializerOptions Readable = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static Exchange last;
-    internal static Exchange failed; // The next try begins by itself, and must not push out the one that went wrong.
+    internal static Exchange failed;
 
     public static Exchange Sent(string what, Service service, string program, string model, string effort, string request) =>
         last = new Exchange($"{what}, at {DateTime.Now:HH:mm}, with {service.Label}, model {model}, reasoning level {effort}", program, request);
 
     public static string Write()
     {
-        // A lookup or a correction repeats all that was said before, so one request holds the whole talk.
         var exchanges = new[] { last, failed }.Where(each => each != null).Distinct().ToList();
         var text = new StringBuilder("Unwritten problem report\n``````\n"); // As code, or GitHub would turn every #12 into a link.
         Part("STATE", State, 4000);
@@ -90,13 +85,11 @@ public static class ProblemReport
         return program + $"Problem: {each.Problem ?? reply.Error ?? "none"}\n" + (reply.Answer?.ToJsonString(Readable) ?? "Word for word: " + (each.Heard ?? "nothing came back."));
     }
 
-    // The start and the end say the most: the colony and what went wrong last.
     internal static string Middle(string text, int max) =>
         text.Length <= max ? text : $"{text[..(max / 2)]}\n[... {text.Length - max / 2 * 2:N0} characters left out ...]\n{text[^(max / 2)..]}";
 
     private static string WithoutPrivate(string text)
     {
-        // Claude Code can also get its key from the environment.
         var environment = Environment.GetEnvironmentVariables();
         var keys = environment.Keys.Cast<string>().Where(name => Regex.IsMatch(name, "(KEY|TOKEN|SECRET|PASSWORD)(_|$)", RegexOptions.IgnoreCase)).Select(name => (string)environment[name]);
         // The folder can have another name than the user.

@@ -10,20 +10,16 @@ using Verse;
 
 namespace Unwritten;
 
-// Writes down what happens in the colony, whoever caused it.
 public static class Recorder
 {
     private static string source;
     private static string title, text;
 
-    // For the running event of ours: the first error in it, the quests that broke while they were made, and what the player could see before.
     private static string error, seen;
     private static readonly HashSet<Quest> halfBuilt = [];
 
-    // The AI's words for the running event, until a letter has taken them.
     private static bool WordsLeft => title != null;
 
-    // True if no letter has taken them. From then on none will, so the caller can send them itself.
     public static bool TakeWords()
     {
         bool left = WordsLeft;
@@ -33,7 +29,8 @@ public static class Recorder
 
     public static IDisposable Watch(string who, string title = "", string text = "")
     {
-        (seen, error, NothingCame) = (Seen(), null, false); // First, because it can fail.
+        // First, because Seen can throw, and then nothing would clear the words set below.
+        (seen, error, NothingCame) = (Seen(), null, false);
         (source, Recorder.title, Recorder.text) = (who, title == "" && text == "" ? null : title, text);
         halfBuilt.Clear();
         return new Scope();
@@ -44,7 +41,6 @@ public static class Recorder
         public void Dispose() => (source, title, text, error) = (null, null, null, null);
     }
 
-    // Starts an event inside Watch. False if it did not happen. If that is because it is broken, broken says so, to be put behind what did not happen.
     public static bool Fire(FiringIncident incident, out string broken)
     {
         var (def, parms) = (incident.def, incident.parms);
@@ -65,7 +61,7 @@ public static class Recorder
         broken = "";
         if (!Broke()) return happened;
         broken = $", because of an error in it: {error}";
-        // One that only wrote an error down dealt with it, for example because nobody could get in this time. And what is from the game works, so there it was something that passes.
+        // An event that only logged an error dealt with it, and may work the next time.
         if (!threw && halfBuilt.Count == 0) return false;
         foreach (var each in (Def[])[def, parms.questScriptDef]) if (each != null && !Catalog.FromTheGame(each)) Catalog.Broken.Add(each);
         return false;
@@ -75,7 +71,7 @@ public static class Recorder
     private static bool Broke()
     {
         if (error == null) return false;
-        foreach (var letter in Find.LetterStack.LettersListForReading.Where(IsOfHalfBuilt).ToList()) // Sent before its quest broke.
+        foreach (var letter in Find.LetterStack.LettersListForReading.Where(IsOfHalfBuilt).ToList())
         {
             Find.LetterStack.RemoveLetter(letter);
             Find.Archive.Remove(letter);
@@ -87,31 +83,29 @@ public static class Recorder
 
     private static string FirstLine(string text) => Text.Clean(text?.Split('\n')[0], 150);
 
-    // Some events of other mods first ask the player in a window. The words then wait for the answer.
     private static (Window window, GameMaster master, string title, string text, string traces)? question;
 
     public static bool Asking => question is { } asked && Find.WindowStack.IsOpen(asked.window);
 
     public static void AwaitAnswer(Window window, GameMaster master)
     {
-        question = (window, master, title, text, Traces()); // Also without words, because the rest of the steps waits too.
+        question = (window, master, title, text, Traces());
         master.Record("[The player is asked about it first]");
     }
 
-    // Before time goes on after the answer, because every new job in the colony would look like something that came of it.
+    // Before time goes on, because every new job in the colony would look like something that came of the answer.
     [HarmonyPatch(typeof(TickManager), nameof(TickManager.TickManagerUpdate))]
     private static class AnswerHook
     {
         private static void Prefix() => Update();
     }
 
-    // The answer closes the window and brings its letter in the same moment, and that has taken the words by now.
     private static void Update()
     {
         if (question is not { } asked) return;
         if (asked.master == GameMaster.Current && Asking)
         {
-            question = asked with { traces = Traces() }; // What came while it was open is not the answer.
+            question = asked with { traces = Traces() };
             return;
         }
         question = null;
@@ -120,17 +114,17 @@ public static class Recorder
         else if (!asked.title.NullOrEmpty() && !asked.text.NullOrEmpty()) Find.LetterStack.ReceiveLetter(Colony.ForPlayer(asked.title), Colony.ForPlayer(asked.text), LetterDefOf.NeutralEvent);
     }
 
-    // True if the last event said it happened, but did nothing at all, or only opened a window. Some of other mods do, for example if the player switched them off, or because they come later.
+    // Some modded events say they happened but did nothing, for example if the player switched them off.
     public static bool NothingCame { get; private set; }
 
     private static readonly List<FieldInfo> Counters = typeof(UniqueIDsManager).GetFields(AccessTools.allDeclared).Where(field => field.FieldType == typeof(int) && field.Name is not ("nextTaleID" or "nextArchivedDialogID")).ToList();
 
-    // The game numbers everything new: things, people, letters, messages, conditions, quests. So if these stay the same, there is nothing new. A tale is written for every event, and a window is not a result.
+    // The game numbers everything new, so equal counters mean nothing came. Tales are left out because every event writes one.
     private static string Traces() => string.Join(",", Counters.Select(field => field.GetValue(Find.UniqueIDsManager)).Concat(Find.Maps.Select(map => map.weatherManager.curWeather?.defName)));
 
     private static readonly FieldInfo LastMessage = Counters.First(field => field.Name == "nextMessageID");
 
-    // What the player could notice. The numbers above don't tell: people get theirs when they are made, even if they never come.
+    // The counters can't tell this: people get a number when they are made, even if they never come.
     private static string Seen() => string.Join(",", Find.Maps.SelectMany(map => (object[])
         [
             map.listerThings.AllThings.Sum(thing => thing.stackCount), map.mapPawns.AllPawnsSpawned.Sum(pawn => (pawn.health?.hediffSet?.hediffs.Count ?? 0) + (pawn.mindState?.mentalStateHandler?.InMentalState == true ? 1 : 0)),
@@ -151,12 +145,12 @@ public static class Recorder
         {
             if (source == null || !UnityData.IsInMainThread) return;
             error ??= FirstLine(text);
-            // From QuestNode.Run. The game goes on with the rest and offers what there is.
+            // From QuestNode.Run, after which the game goes on and offers the rest of the quest.
             if (QuestGen.Working && text?.StartsWith("Exception running ") == true) halfBuilt.Add(QuestGen.quest);
         }
     }
 
-    // The game asks every quest whether it brings people before it makes another. One of a mod that breaks over that, whoever started it, would keep all others from being made.
+    // The game reads this for every quest before it makes another, so one broken modded quest would block all others.
     [HarmonyPatch(typeof(Quest), nameof(Quest.IncreasesPopulation), MethodType.Getter)]
     private static class PopulationHook
     {
@@ -167,11 +161,11 @@ public static class Recorder
             if (__exception == null) return null;
             Failed = __instance;
             Log.WarningOnce($"[Unwritten] The quest {__instance.root?.defName} is broken, so it is not counted. {__exception.Message}", __instance.id ^ 0x51A3);
-            return null; // The answer is then no.
+            return null;
         }
     }
 
-    // A quest of ours that broke while it was made never enters the game. There it would start: its people come, and may never leave because that part is missing.
+    // In the game a half-built quest would start: its people come, and may never leave.
     [HarmonyPatch(typeof(QuestManager), nameof(QuestManager.Add))]
     private static class QuestHook
     {
@@ -203,7 +197,6 @@ public static class Recorder
     [HarmonyPatch(typeof(IncidentWorker), nameof(IncidentWorker.TryExecute))]
     private static class EventHook
     {
-        // Asked before it runs, because the event itself may take the last one away.
         private static void Prefix(IncidentWorker __instance, IncidentParms parms, out (bool nobody, string traces, int windows) __state) =>
             __state = (Catalog.NobodyThere(__instance.def, parms.target), Traces(), Find.WindowStack?.Count ?? 0);
 
@@ -220,7 +213,7 @@ public static class Recorder
     {
         string by = source switch { "AI" => "started by you", null => "started by the game, a quest or a mod", _ => $"started by {source}" };
         string what = parms.questScriptDef != null ? "quest " + parms.questScriptDef.defName : def.defName;
-        if (parms.faction is { HasName: true, IsPlayer: false }) what += " by " + Text.Clean(parms.faction.Name, 40); // Also when the game picked them.
+        if (parms.faction is { HasName: true, IsPlayer: false }) what += " by " + Text.Clean(parms.faction.Name, 40);
         master.Record($"[{what}, {by}]");
         master.Fights.Arrived(def, parms);
         if (!Catalog.IsBigThreat(def)) return;
@@ -232,12 +225,11 @@ public static class Recorder
     [HarmonyPatch(typeof(LetterStack), nameof(LetterStack.ReceiveLetter), typeof(Letter), typeof(string), typeof(int), typeof(bool))]
     private static class LetterHook
     {
-        // Puts the AI's words on the event's own letter, above the facts the game gives. Done here and not with customLetterText,
-        // because many events ignore that or show its {BASETEXT} mark to the player.
+        // Not done with customLetterText, because many events ignore it or show its {BASETEXT} mark to the player.
         private static bool Prefix(Letter let)
         {
             if (IsOfHalfBuilt(let)) return false;
-            if (let is not ChoiceLetter letter || let is ChoiceLetter_Send) return true;
+            if (let is not ChoiceLetter letter) return true;
             if (!WordsLeft && !Asking && question is { } asked) (title, text, question) = (asked.title, asked.text, null);
             if (!WordsLeft) return true;
             if (title != "") letter.Label = Colony.ForPlayer(title);
@@ -248,12 +240,12 @@ public static class Recorder
 
         private static void Postfix(Letter let, int delayTicks)
         {
-            if (delayTicks > 0 || let is ChoiceLetter_Send || IsOfHalfBuilt(let)) return; // Not here yet, not about the colony, or held back.
+            if (delayTicks > 0 || IsOfHalfBuilt(let)) return;
             Safely(master =>
             {
                 string label = let.Label.Resolve();
                 string text = let is ChoiceLetter choice ? choice.Text.Resolve() : "";
-                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack && let is not ChoiceLetter_Answer); // The game drops the others. An answer to a prayer is written down on its own, and one to a chat is not part of the story.
+                master.Record($"{Text.Clean(label, 80)}: {Text.Clean(text, 170)}", told: let.CanShowInLetterStack && let is not ChoiceLetter_Answer);
             });
         }
     }
@@ -268,18 +260,17 @@ public static class Recorder
             {
                 if (def == TaleDefOf.SoldPrisoner)
                 {
-                    if (args is [_, Pawn sold, ..]) Gone(master, sold, "sold"); // After the one who sold them.
+                    if (args is [_, Pawn sold, ..]) Gone(master, sold, "sold");
                     return;
                 }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
-                if (def == TaleDefOf.GaveBirth && (pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true } mother || Unheard(mother))) return; // Animals and guests give birth too.
+                if (def == TaleDefOf.GaveBirth && (pawns.FirstOrDefault() is not { RaceProps.Humanlike: true, Faction.IsPlayer: true } mother || Unheard(mother))) return;
                 var people = pawns.Select(Colony.Tag).ToList();
                 if (people.Count > 0) master.Milestone(def == TaleDefOf.Marriage ? string.Join(" and ", people) + " got married" : people[0] + " had a child");
             });
         }
     }
 
-    // Banished, released, or sent to another faction in a pod. Those who are sold leave a tale.
     [HarmonyPatch]
     private static class LeavingHook
     {
@@ -290,19 +281,19 @@ public static class Recorder
             AccessTools.Method(typeof(FactionGiftUtility), "GiveGiftInternal"),
         ];
 
-        // A colonist who is let out of prison, or a slave who was one before, stays. Whoever is banished from a caravan may already be dead here, which the player isn't told.
+        // A colonist who is let out of prison, or a slave who was one before, stays.
         private static void Postfix(Thing __0) => Safely(master =>
         {
             if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
         });
     }
 
-    // One of ours who is far away, such as the kidnapped. The game doesn't tell the player what happens to them, so neither do we.
+    // The game doesn't tell the player what happens to those far away, such as the kidnapped, so neither do we.
     private static bool Unheard(Pawn pawn) => pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn);
 
     private static void Gone(GameMaster master, Pawn pawn, string how)
     {
-        master.Record($"{Colony.Tag(pawn)} was {how}", told: true); // The game sends no letter about it.
+        master.Record($"{Colony.Tag(pawn)} was {how}", told: true);
         master.Forget(pawn);
     }
 

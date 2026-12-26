@@ -9,7 +9,6 @@ using Verse;
 
 namespace Unwritten;
 
-// Every event and quest the AI may start, read from whatever is loaded. No event is named here, so other mods' events just work.
 public static class Catalog
 {
     private static List<IncidentDef> known;
@@ -21,17 +20,14 @@ public static class Catalog
     private static Dictionary<HediffDef, HediffGiver> illnessGivers;
     private static Dictionary<HediffDef, List<BodyPartDef>> illnesses;
 
-    // Events and quests of mods that failed with an error since the game was started. The AI isn't offered them again.
     public static readonly HashSet<Def> Broken = [];
 
-    // The one whose personality the player can write. All of ours run the same parts, so it also stands for the others.
     public static StorytellerDef Ours => DefDatabase<StorytellerDef>.GetNamedSilentFail("Unwritten_Muffalo");
 
-    // The AI plays these.
     public static bool IsOurs(StorytellerDef def) => def.HasModExtension<Personality>();
     public static string PersonalityOf(StorytellerDef def) => Text.Clean(def.GetModExtension<Personality>()?.text, Personality.MaxLength, lines: true);
 
-    // Asked again every tick it is needed, because other mods can change an event's chance during a game, for example once somebody was kidnapped.
+    // Read again every tick, because other mods can change an event's chance during a game.
     public static List<IncidentDef> Events
     {
         get
@@ -44,7 +40,6 @@ public static class Catalog
 
     public static List<QuestScriptDef> Quests => (quests ??= DefDatabase<QuestScriptDef>.AllDefs.Where(quest => quest.IsRootRandomSelected || quest.IsEpic).ToList()).FindAll(quest => !Broken.Contains(quest));
 
-    // Illness -> the body parts it goes for. Diseases the game spreads, plus what it gives people at random, such as heart attacks.
     public static Dictionary<HediffDef, List<BodyPartDef>> Illnesses
     {
         get
@@ -75,7 +70,7 @@ public static class Catalog
         known ??= Known();
         return known.Where(def =>
         {
-            // With no chance of its own, an event is normally started by its mod. Not ours to pick, unless a storyteller lists it.
+            // An event with no chance of its own is normally started by its mod.
             try { return !Broken.Contains(def) && (started.Contains(def) || !def.mtbDaysByBiome.NullOrEmpty() || def.diseaseIncident != null || def.Worker.BaseChanceThisGame > 0); }
             catch (Exception e)
             {
@@ -87,7 +82,7 @@ public static class Catalog
 
     private static List<IncidentDef> Known()
     {
-        // Endings, one-time story quests and the last rescue: our storyteller already runs these. Allies come by themselves too, but the AI may still send them.
+        // Our storyteller already runs these. Allies come by themselves too, but the AI may still send them.
         var kept = StartedBy(Ours).Where(def => def.Worker is not IncidentWorker_RaidFriendly).ToHashSet();
         started = DefDatabase<StorytellerDef>.AllDefs.Where(def => !IsOurs(def)).SelectMany(StartedBy).ToHashSet();
         return DefDatabase<IncidentDef>.AllDefs.Where(def =>
@@ -104,7 +99,6 @@ public static class Catalog
         }).ToList();
     }
 
-    // Brings whatever quest the dice pick, unless the storyteller it was made for says which. The AI picks quests by name instead.
     private static bool AnyQuest(IncidentDef def) => def.questScriptDef == null && def.Worker is IncidentWorker_GiveQuest
         && AccessTools.Method(def.Worker.GetType(), "TryExecuteWorker").DeclaringType == typeof(IncidentWorker_GiveQuest);
 
@@ -112,8 +106,7 @@ public static class Catalog
         storyteller.comps.SelectMany(comp => comp.GetType().GetFields().Where(field => field.FieldType == typeof(IncidentDef))
             .Select(field => (IncidentDef)field.GetValue(comp))).Where(incident => incident != null);
 
-    // Whether the one who starts an event can say which faction comes. The game's raids and groups of visitors keep a faction they are given,
-    // and so do other mods' events built on them, unless their own code puts another one in its place, as the tribute collector does.
+    // The game's raids and visitors keep a faction they are given, but a mod's event built on them may put in another.
     public static bool TakesFaction(IncidentDef def)
     {
         if (def.Worker is not IncidentWorker_PawnsArrive) return false;
@@ -145,17 +138,16 @@ public static class Catalog
     public static int SiegeEnd(Map map) => map.listerThings.ThingsOfDef(ThingDefOf.Ship_Reactor).Select(reactor => reactor.TryGetComp<CompHibernatable>())
         .Where(ship => ship?.State == HibernatableStateDefOf.Starting).Select(ship => (int)AccessTools.Field(typeof(CompHibernatable), "endStartupTick").GetValue(ship)).DefaultIfEmpty().Max();
 
-    // Never pile a big threat on top of a fight that is still going on, or on that siege.
     public static bool NoBigThreatNow(IIncidentTarget target) => target is Map map && (map.dangerWatcher.DangerRating == StoryDanger.High || ShipSiege(map));
 
-    // With none of the player's free people on the map, the game says yes to some events and then does nothing (IncidentWorker.TryExecute).
+    // With no free colonist on the map, IncidentWorker.TryExecute says yes to these events and then does nothing.
     public static bool NobodyThere(IncidentDef def, IIncidentTarget target) => def.requireColonistsPresent && target is Map map && map.mapPawns.FreeColonistsSpawnedCount == 0;
 
     public static string Describe(Def def)
     {
         string line = def.defName;
         string label = Text.Clean(def.label, 50);
-        if (label != "" && !Text.Plain(def.defName).EndsWith(Text.Plain(label), StringComparison.Ordinal)) line += " - " + label; // Not "LE_MedicineSpoiled - medicine spoiled".
+        if (label != "" && !Text.Plain(def.defName).EndsWith(Text.Plain(label), StringComparison.Ordinal)) line += " - " + label;
         if (def is IncidentDef incident)
         {
             line += incident.category == IncidentCategoryDefOf.ThreatBig ? " [big threat]"
@@ -169,12 +161,12 @@ public static class Catalog
     public static bool FromTheGame(Def def) => def.modContentPack == null || def.modContentPack.IsOfficialMod;
 }
 
-// Finds out what can happen right now, a little per tick so the game never stutters.
 public sealed class Scan
 {
     private const double MillisecondsPerTick = 1.0;
 
-    public readonly Map Map = Colony.Home; // The "home" in Events.
+    public readonly Map Map = Colony.Home;
+    public readonly Service Service = Settings.Current.Service;
     public readonly List<(string place, IncidentDef def)> Events = [];
     public readonly List<QuestScriptDef> Quests = [];
     private readonly Queue<(string place, IIncidentTarget target, Def def)> left = new();
@@ -193,7 +185,6 @@ public sealed class Scan
 
     public bool Has(Def def) => def is QuestScriptDef quest ? Quests.Contains(quest) : Events.Any(option => option.def == def);
 
-    // True when finished.
     public bool Tick()
     {
         var clock = Stopwatch.StartNew();
@@ -240,7 +231,6 @@ public sealed class Scan
         return quest.CanRun(points, Find.World);
     }
 
-    // A plain event to use instead of a made-up one that did not pass the checks.
     public IncidentDef NormalEvent() =>
         Events.Where(found => found.place == "home" && found.def.category == IncidentCategoryDefOf.Misc).Select(found => found.def)
             .RandomElementByWeightWithFallback(def => def.Worker.BaseChanceThisGame);

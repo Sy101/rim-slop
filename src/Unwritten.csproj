@@ -7,7 +7,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <DebugType>embedded</DebugType>
-    <!-- Nobody has to know in which folder this was built. Source Link would name it too. The doubled signs are for folders with = or , in their name. -->
+    <!-- Keeps the builder's folder and user name out of the DLL. Source Link would put them back. The doubled = and , are escapes. -->
     <PathMap>$(MSBuildProjectDirectory.Replace('=', '==').Replace(',', ',,'))=src</PathMap>
     <EnableSourceLink>false</EnableSourceLink>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -17,7 +17,7 @@
     <Reference Include="Assembly-CSharp;UnityStubs;Waylith;Waylith.Windowing" HintPath="$(RimWorldDir)\%(Identity).dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(HarmonyDir)\0Harmony.dll" Private="false" />
   </ItemGroup>
-  <!-- A number for this state of the code. The add-on takes it over when it is built, and so notices at the start of the game when the two don't belong together. -->
+  <!-- The add-on compares this number with the one it was built with, because it only fits the same state of the code. -->
   <Target Name="NumberTheCode" BeforeTargets="CoreCompile">
     <GetFileHash Files="@(Compile)"><Output TaskParameter="Items" ItemName="Hashed" /></GetFileHash>
     <PropertyGroup><AllHashes>@(Hashed->'%(FileHash)', '')</AllHashes></PropertyGroup>

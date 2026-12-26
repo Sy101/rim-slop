@@ -10,8 +10,6 @@ using Verse.AI;
 
 namespace Unwritten;
 
-// The game's own dice. When one comes up, the result is written down as a step and held until the AI decides.
-// Every hook falls back to the original game code when the AI is not in charge or anything goes wrong.
 public static class Rolls
 {
     public static readonly (string kind, string label)[] Kinds =
@@ -27,13 +25,11 @@ public static class Rolls
         ("breakdown", "Machine breakdowns"),
     ];
 
-    // True while a decided step runs, so our own hooks let it through.
     public static bool Releasing;
 
     private static bool Taking(string kind) =>
         !Releasing && GameMaster.Current is { AiInCharge: true } && !Settings.Current.leftToGame.Contains(kind);
 
-    // True when the roll is now held and the game must skip it.
     public static bool Hold(string kind, string key, Func<(JsonObject step, string what)?> describe)
     {
         try
@@ -67,11 +63,8 @@ public static class Rolls
         }
     }
 
-    // ---- Weather ----
-
     private static readonly MethodInfo Commonality = AccessTools.Method(typeof(WeatherDecider), "CurrentWeatherCommonality");
 
-    // While an event forces the weather, nothing else is possible.
     public static List<WeatherDef> PossibleWeather(Map map) => map.weatherDecider.ForcedWeather is { } forced ? [forced]
         : DefDatabase<WeatherDef>.AllDefs.Where(def => def == map.weatherManager.curWeather || (float)Commonality.Invoke(map.weatherDecider, [def]) > 0).ToList();
 
@@ -79,12 +72,11 @@ public static class Rolls
 
     public static int WeatherHoursLeft(Map map) => Math.Max(0, (int)Duration.GetValue(map.weatherDecider) - map.weatherManager.curWeatherAge) / GenDate.TicksPerHour;
 
-    // Turns the sky now. A flashstorm or similar still wins.
     public static bool StartWeather(Map map, WeatherDef def, int ticks)
     {
         if (map.weatherDecider.ForcedWeather != null || !PossibleWeather(map).Contains(def)) return false;
         var sky = map.weatherManager;
-        // What is already there goes on. A transition would end what came with it, such as the flood of a torrential rain, and draw it twice.
+        // A transition to the same weather would end what came with it, such as the flood of a torrential rain, and draw it twice.
         if (sky.curWeather != def)
         {
             sky.TransitionTo(def);
@@ -94,7 +86,6 @@ public static class Rolls
         return true;
     }
 
-    // Turns the sky to the next weather the AI planned. False if there is none, or if it is not the AI's turn.
     public static bool StartPlannedWeather(Map map)
     {
         try
@@ -114,11 +105,9 @@ public static class Rolls
         private static bool Prefix(Map ___map) => !StartPlannedWeather(___map);
     }
 
-    // ---- Mental breaks ----
-
     private static readonly MethodInfo CanHaveBreak = AccessTools.Method(typeof(MentalBreaker), "CanHaveMentalBreak");
 
-    // The game's own test. It looks at everything but the mood of a colonist.
+    // The game's test looks at everything but the mood of a colonist.
     public static bool CanBreak(Pawn pawn) => (bool)CanHaveBreak.Invoke(pawn.mindState.mentalBreaker, null);
 
     [HarmonyPatch(typeof(MentalBreaker), nameof(MentalBreaker.TryDoRandomMoodCausedMentalBreak))]
@@ -141,14 +130,11 @@ public static class Rolls
             return false;
         }
 
-        // After two days the game's own dice decide again, until the break happens or the mood recovers.
         private static void Postfix(Pawn ___pawn, bool __result)
         {
-            if (__result) GameMaster.Current?.ForgetHold(___pawn);
+            if (__result) GameMaster.Current?.ForgetHold(___pawn.thingIDNumber);
         }
     }
-
-    // ---- Inspirations ----
 
     [HarmonyPatch(typeof(InspirationHandler), "CheckStartRandomInspiration")]
     private static class InspirationRoll
@@ -174,8 +160,6 @@ public static class Rolls
         }
     }
 
-    // ---- Parties ----
-
     [HarmonyPatch(typeof(VoluntarilyJoinableLordsStarter), nameof(VoluntarilyJoinableLordsStarter.TryStartRandomGathering))]
     private static class PartyHook
     {
@@ -187,8 +171,6 @@ public static class Rolls
             return false;
         }
     }
-
-    // ---- Prisoners and slaves ----
 
     [HarmonyPatch(typeof(PrisonBreakUtility), nameof(PrisonBreakUtility.StartPrisonBreak), typeof(Pawn))]
     private static class PrisonBreakHook
@@ -207,8 +189,6 @@ public static class Rolls
             return false;
         }
     }
-
-    // ---- Social fights ----
 
     [HarmonyPatch(typeof(Pawn_InteractionsTracker), nameof(Pawn_InteractionsTracker.CheckSocialFightStart))]
     private static class SocialFightRoll
@@ -239,8 +219,6 @@ public static class Rolls
         }
     }
 
-    // ---- Random illness ----
-
     [HarmonyPatch(typeof(HediffGiver), nameof(HediffGiver.TryApply))]
     private static class IllnessRoll
     {
@@ -249,14 +227,13 @@ public static class Rolls
         private static void Finalizer() => Rolling = null;
     }
 
-    // One call further in: by then the game has looked at genes, guests and healthy babies, so only what would really happen is held.
+    // One call further in, because by then the game has looked at genes, guests and healthy babies.
     [HarmonyPatch(typeof(HediffGiverUtility), nameof(HediffGiverUtility.TryApply))]
     private static class IllnessHook
     {
         private static bool Prefix(Pawn pawn, HediffDef hediff, IEnumerable<BodyPartDef> partsToAffect, ref bool __result)
         {
             if (IllnessRoll.Rolling is not { } giver || !Colony.IsOurs(pawn) || !Catalog.IllnessGivers.TryGetValue(hediff, out var random) || random != giver) return true;
-            // With a bionic heart, for example, nothing would come of it.
             var body = pawn.health.hediffSet;
             if (partsToAffect != null && !body.GetNotMissingParts().Any(part => partsToAffect.Contains(part.def) && !body.HasHediff(hediff, part) && !body.PartOrAnyAncestorHasDirectlyAddedParts(part))) return true;
             if (!HoldPerson("illness", pawn, () =>
@@ -269,8 +246,6 @@ public static class Rolls
             return false;
         }
     }
-
-    // ---- Breakdowns ----
 
     [HarmonyPatch(typeof(CompBreakdownable), nameof(CompBreakdownable.CheckForBreakdown))]
     private static class BreakdownRoll

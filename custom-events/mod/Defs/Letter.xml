@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
-  <!-- The parent is in Unwritten. -->
   <LetterDef ParentName="Unwritten_Choice">
     <defName>Unwritten_CustomChoice</defName>
     <letterClass>Unwritten.ChoiceLetter_Custom</letterClass>

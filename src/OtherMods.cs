@@ -9,7 +9,6 @@ using Verse;
 
 namespace Unwritten;
 
-// Lets the code of other mods work with our storyteller as it would with the game's own. No mod is named here: what a mod needs is read from its content and its code.
 [StaticConstructorOnStartup]
 public static class OtherMods
 {
@@ -37,10 +36,7 @@ public static class OtherMods
         catch (Exception e) { Log.Warning($"[Unwritten] {method.DeclaringType?.FullName}.{method.Name} could not be adapted, it works as if there were no Unwritten. {e.GetBaseException().Message}"); }
     }
 
-    // ---- The rules of the backup storyteller ----
-
-    // A storyteller can have rules of its own: code that asks who tells the story. While one of ours does, that code is told it is the backup storyteller, so its rules hold.
-    // Only for the code that a storyteller of a mod brings along, and for the curves of the game. Everything else, such as the storyteller screen, sees ours.
+    // Only the code a storyteller's own mod brings along, and the game's curves, are told it is the backup storyteller. All other code sees ours.
     private static IEnumerable<MethodBase> StorytellerReaders()
     {
         var tellers = StorytellerScreen.Options.Where(def => !Catalog.FromTheGame(def)).ToList();
@@ -56,10 +52,10 @@ public static class OtherMods
     private static List<MethodInfo> MethodsOf(Type type)
     {
         try { return AccessTools.GetDeclaredMethods(type); }
-        catch (Exception) { return []; } // Built on a mod that isn't there. The others still count.
+        catch (Exception) { return []; } // Built on a mod that isn't there.
     }
 
-    // Looks for the instruction in the raw code, because taking every method of a large mod apart would take seconds.
+    // Searches the raw code, because taking every method of a large mod apart would take seconds.
     private static bool ReadsStoryteller(MethodInfo method)
     {
         try
@@ -95,13 +91,10 @@ public static class OtherMods
     public static StorytellerDef DefOf(Storyteller teller) => PlaysFor(teller)?.Backup ?? teller.def;
     public static List<StorytellerComp> CompsOf(Storyteller teller) => PlaysFor(teller)?.StandIn.CompsOf(PlaysFor(teller).Backup) ?? teller.storytellerComps;
 
-    // Those of the game have no such rules.
     private static GameMaster PlaysFor(Storyteller teller) =>
         GameMaster.Current is { Active: true } master && teller == Current.Game.storyteller && !Catalog.FromTheGame(master.Backup) ? master : null;
 
-    // ---- How strong the AI wants an event ----
-
-    // An event is told its strength, but some work it out for themselves from what the colony can take. For those, the colony counts for as much as the AI chose.
+    // Some events ignore the strength they are given and work it out from the colony's points, so those are scaled too.
     private static IncidentParms asked;
     private static float points;
     public static float Share { get; private set; } = 1;
@@ -126,17 +119,16 @@ public static class OtherMods
         }
     }
 
-    // Raids have one place where they decide on their points, and the game's own keep what they are given.
     private static IEnumerable<MethodBase> RaidPoints() => GenTypes.AllSubclasses(typeof(IncidentWorker_Raid)).Where(type => type.Assembly != typeof(Storyteller).Assembly && !type.ContainsGenericParameters)
         .Select(type => type.GetMethod("ResolveRaidPoints", AccessTools.allDeclared, [typeof(IncidentParms)])).Where(method => method is { IsAbstract: false });
 
     private static void LimitPoints(IncidentParms parms)
     {
-        if (parms == asked && points > 0) parms.points = Math.Min(parms.points, points); // One that is meant to be small stays small.
+        if (parms == asked && points > 0) parms.points = Math.Min(parms.points, points);
     }
 }
 
-// The game's own tools and many mods ask the storyteller's threat timer how strong a raid should be, and fail if there is none. This one answers, but never starts anything.
+// The game and many mods ask the storyteller's threat timer how strong a raid should be, and fail if there is none.
 // A type of its own, or the backup storyteller's real timer would count as one that ours already has.
 public class StorytellerCompProperties_Silent : StorytellerCompProperties_OnOffCycle
 {

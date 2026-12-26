@@ -29,7 +29,7 @@ There is no ready-made download yet, so you build it once:
 
 A small window comes up in the first colony you play with the mod.
 
-1. Click **Connect your AI**. If you already have Claude Code, Codex, Antigravity, or a running Ollama or LM Studio with a model, it is found and chosen for you. Otherwise pick an **AI service** from the list below, and use the button next to it: **Open install page**, **Get a key** or **Get Ollama**.
+1. Click **Connect your AI**. If Ollama or LM Studio is already running with a model, it is found and chosen for you. Otherwise pick an **AI service** from the list below. If you pick a plan, you first read what the risk is. Then use the button next to it: **Open install page**, **Get a key** or **Get Ollama**.
 2. Click **Test the connection**. For a plan or Claude Code it only checks that you are signed in, which costs nothing. If you are not, it gives you the command to sign in and says where to paste it. For the others it sends one very short request.
 3. Close the settings, and pick an AI storyteller if you haven't yet.
 
@@ -39,14 +39,24 @@ You find the same page later under **Options > Mod options > Unwritten**. What y
 |---|---|
 | Claude plan | [Claude Code](https://code.claude.com/docs), signed in |
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in |
-| Google AI plan | [Antigravity](https://antigravity.google), signed in. **At your own risk:** Google may ban you from Antigravity for this |
+| Google AI plan | [Antigravity](https://antigravity.google), signed in. **The riskiest choice:** users of similar setups report that Google suspended them from Antigravity |
 | Local model, free | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) with a model downloaded, and its context length set to 32,000 tokens or more. In LM Studio, also start the server. If you have several models, pick one under **Model** |
 | Claude Code with an API key or cloud service, paid per request | [Claude Code](https://code.claude.com/docs), set up with your key. The mod never sees it |
-| API key, paid per request | A key from OpenAI, Google Gemini, Qwen, Mistral, DeepSeek or OpenRouter. Click **Get a key**, copy it there, then click **Paste** |
+| API key, paid per request | A key from OpenAI, Qwen, Mistral, DeepSeek or OpenRouter. Click **Get a key**, copy it there, then click **Paste** |
 
 The Claude plan is the best tested. The Google AI plan, LM Studio and the API keys have not yet made a real plan in our tests.
 
-Using a plan starts that company's own program on your computer. The mod never reads your login, and tells Claude Code and Codex that it is the one asking. **Use a plan at your own risk:** it is probably fine, but no company has approved this mod, and a ban is possible. Check your plan's terms, also for your age: Claude and Google ask for 18 or older. An API key or a local model is safer. With **Ask me before each request** under **Advanced**, nothing is sent until you click. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
+Using a plan starts that company's own program on your computer. The mod never reads your login, and tells Claude Code and Codex that it is the one asking. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
+
+**Use a plan at your own risk.** With a plan, nothing is sent on its own: the mod waits until you click **Send**. You get a letter on the right of the screen, where your events appear, whenever it wants to ask something. To let it ask by itself, switch off **Ask me before each request** under **Advanced**.
+
+No company has approved this mod. We know of no confirmed ban for using a Claude or ChatGPT plan like this, but can't rule it out:
+
+- **Claude:** Anthropic asks developers to use API keys. Starting your own Claude Code, as this mod does, is a grey area. One user of a similar app reports that their account was put on hold, for an unknown reason.
+- **ChatGPT:** OpenAI lets existing local and open-source apps use a plan through Codex, but doesn't say clearly whether new ones may.
+- **Google AI:** Google allows automated use of Antigravity, but not as a mere pipe to its models. This mod comes close to that, and some users of similar setups report that they were suspended from Antigravity.
+
+The safest choices are a local model, because no company's account is involved, or an API key, which is what most companies want apps to use. There is no Gemini key here, because Google says its API is not for consumer use, nor for apps that people under 18 are likely to use. Check the terms of your service, also for your age: Claude, Google, OpenRouter and Ollama ask for 18 or older.
 
 ### Play
 
@@ -120,14 +130,14 @@ The settings have three pages: **AI**, **Story** and **Advanced**.
 | Which model does what (advanced) | all as planning | A model and a reasoning level for each job: planning (also used for chapters) and correcting a plan. You can type any other model name |
 | Custom events (advanced) | off | Only there with the add-on ([below](#custom-events-experimental-add-on)) |
 | How much the AI is told (advanced) | | More detail gives a better picture and costs more |
-| Ask me before each request (advanced) | off | You send every request yourself, from a letter, the alert on the right or the Story tab. A chapter needs no second click. If you don't, your backup storyteller takes over once the last plan has run out |
+| Ask me before each request (advanced) | on with a plan, otherwise off | You send every request yourself, from a letter, the alert on the right or the Story tab. A chapter needs no second click. If you don't, your backup storyteller takes over once the last plan has run out |
 
 ### What an API key costs
 
 If you pay with a key, the settings and the **Story** tab show the tokens used so far and what they cost, for example "310,000 tokens so far, about $1.23 (estimate)". Point at it for the details and the day the count began.
 
 - It covers every request to that service that got an answer, in all your colonies: plans, lookups, corrections, custom events, chapters and connection tests. Loading an older save doesn't lower it. Each service has its own amount.
-- It is worked out from the tokens in each answer. Claude Code and OpenRouter report the amount themselves. For OpenAI, Google Gemini, Qwen, Mistral and DeepSeek the mod uses the prices on their websites on 25 December 2026.
+- It is worked out from the tokens in each answer. Claude Code and OpenRouter report the amount themselves. For OpenAI, Qwen, Mistral and DeepSeek the mod uses the prices on their websites on 25 December 2026.
 - For a model without a known price you see the tokens, but no amount.
 - Requests that ended without an answer are missing, and discounts, free quotas, fees and taxes are not counted. Only your bill is exact.
 
@@ -150,7 +160,7 @@ dotnet build custom-events/src -c Release
 
 Then switch it on under **Options > Mod options > Unwritten > Advanced**, where the add-on puts its part. A window reminds you of it once, after the welcome. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
 
-Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Unwritten, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
+Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. The two mods must be from the same version, otherwise the add-on stays off and says so.
 
 You can add or remove it in a running colony. Without it, custom events that were planned or going on are dropped, and a question that is still open becomes an ordinary letter.
 
@@ -174,7 +184,7 @@ The AI service gets a report on your colony: people with their past, health, moo
 
 You can unsubscribe or switch the mod off at any time. Your colony goes on with its **backup storyteller**, and what the AI had planned is gone. The game warns about the missing mod when you load, and logs some red errors about our letters and moods. They are gone once you have saved again. If you put the mod back later, load an older save, or pick an AI storyteller again on the storyteller screen.
 
-This works for colonies saved with this version or a later one. Load and save an older one once before you remove the mod. If your backup storyteller comes from a mod too, keep that one.
+If your backup storyteller comes from a mod too, keep that one.
 
 ## How it works
 
@@ -331,10 +341,14 @@ If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test
 - Hard-code no events, so other mods' events keep working.
 - Rules and schema together must stay under 25,000 characters, or they don't fit on a Windows command line.
 
-Pull requests are welcome. Run both `dotnet run --project tests` and `./test.ps1` first, and `./test.ps1 -Custom` if you touched the add-on, `AddOn.cs` or what is saved.
+Pull requests are welcome. Write comments only as [AGENTS.md](AGENTS.md#comments) says. Run both `dotnet run --project tests` and `./test.ps1` first, and `./test.ps1 -Custom` if you touched the add-on, `AddOn.cs` or what is saved.
 
 ## Legal
 
-This repository has no licence yet, so ask before you reuse its code.
+The code, texts and pictures of this mod are under the [MIT licence](LICENSE): do what you like with them, but keep the licence with your copy, including the line that names this mod and links to it. That goes for forks and for mods that take over larger parts. If you publish one, please also name Unwritten and link to it in your mod's description. It comes without any warranty, and you use it at your own risk. The licence covers only what is ours, not what belongs to RimWorld, such as the screenshot in `design/colony.png`. The storytellers' portraits were made with AI. RimWorld's own [licence](https://rimworldgame.com/eula/) says that mods must be free.
+
+The add-on for custom events comes with Microsoft's Roslyn, which has its own MIT licence next to it.
+
+This is a hobby project. It is not affiliated with or endorsed by Anthropic, OpenAI, Google or any other AI company. You use your own account or key, and are responsible for its terms and costs.
 
 Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.

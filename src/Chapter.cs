@@ -10,17 +10,16 @@ using Verse;
 
 namespace Unwritten;
 
-// Has one chapter about the colony written, only from what the player saw happen. One click is one request, and a failure is not tried again.
 public sealed class ChapterWriter
 {
-    private const int MaxRecord = 24_000, MaxBefore = 3_000; // Characters. A quiet week has about 7,000.
+    private const int MaxRecord = 24_000, MaxBefore = 3_000;
 
     private readonly CancellationTokenSource cancel = new();
     private readonly Service service = Settings.Current.Service;
-    private readonly Exchange asked; // For the problem report.
+    private readonly Exchange asked;
     private readonly int tick = Find.TickManager.TicksGame;
 
-    public LogLine Result { get; private set; } // The title is its first line.
+    public LogLine Result { get; private set; }
     public string Problem
     {
         get;
@@ -31,9 +30,8 @@ public sealed class ChapterWriter
         }
     }
 
-    // Why there can be no chapter now, or null.
     public static string WhyNot(GameMaster master) =>
-        !Settings.Current.aiOn ? "The AI is off." : Settings.Current.AtLimit ? GameMaster.LimitText
+        !Settings.Current.aiOn ? "The AI is off." : Settings.Current.Untouched ? Settings.NoneChosen : Settings.Current.AtLimit ? GameMaster.LimitText
         : !(master.Log.LastOrDefault(line => line.told)?.tick > Since(master)) ? "There is nothing new to tell yet." : null;
 
     private static int Since(GameMaster master) => master.Chapters.Count > 0 ? master.Chapters[^1].tick : -1;
@@ -53,7 +51,6 @@ public sealed class ChapterWriter
 
     public void Cancel() => cancel.Cancel();
 
-    // Called every frame. True when it is over: then either Result or Problem is set.
     public bool Poll()
     {
         if (Problem != null) return true;
@@ -76,9 +73,8 @@ public sealed class ChapterWriter
 
         var here = Colony.People();
         var guests = Colony.Guests();
-        // The game still knows those who left, but what became of them may be news to the player.
         var gone = lines.SelectMany(line => Regex.Matches(line.text, @"#\d+").Select(match => match.Value)).Distinct().SelectMany(Colony.Anyone).Except(here).Except(guests)
-            .Where(pawn => !(pawn.Spawned && pawn.Faction == Faction.OfPlayer)); // Such as a ghoul or a slave in revolt.
+            .Where(pawn => !(pawn.Spawned && pawn.Faction == Faction.OfPlayer));
         var who = here.Select(pawn => (pawn, what: pawn.IsPrisoner ? "prisoner" : pawn.IsSlave ? "slave" : "colonist"))
             .Concat(guests.Select(pawn => (pawn, what: "guest"))).Concat(gone.Select(pawn => (pawn, what: "no longer here")))
             .Select(entry => $"{Text.Clean(entry.pawn.LabelShort, 30)}: {entry.pawn.gender.GetLabel()}, {entry.what}");
@@ -92,7 +88,6 @@ public sealed class ChapterWriter
         static string Told(List<LogLine> lines) => string.Join("\n", lines.Select(line => $"{Briefing.Day(line.tick)}: {Text.ForPlayer(line.text)}"));
     }
 
-    // As many of the latest lines as fit, the oldest of them first.
     private static List<LogLine> Newest(IEnumerable<LogLine> lines, int max) => lines.Reverse().TakeWhile(line => (max -= line.text.Length) > 0).Reverse().ToList();
 
     public static string TitleOf(LogLine chapter) => chapter.text.Split('\n')[0].Trim();
