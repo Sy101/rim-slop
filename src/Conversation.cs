@@ -249,7 +249,7 @@ public sealed class Conversation
             var to = roll.kind != "mental_break" || pawn == null ? null : Colony.Match(Json.Str(entry, "to"), DefDatabase<MentalBreakDef>.AllDefs, out _);
             if (to == null || !Steps.BreakFits(pawn, to))
             {
-                errors.Add($"roll {roll.id}: can't change to \"{Text.Clean(Json.Str(entry, "to"), 40)}\"." + (roll.kind == "mental_break" && pawn != null ? " Possible: " + string.Join(", ", Steps.BreaksFor(pawn).Take(12)) : " Only mental breaks can change."));
+                errors.Add($"roll {roll.id}: can't change to \"{Text.Clean(Json.Str(entry, "to"), 40)}\"." + (roll.kind == "mental_break" && pawn != null ? " " + Steps.PossibleBreaks(pawn) : " Only mental breaks can change."));
                 return;
             }
             step["name"] = to.defName;

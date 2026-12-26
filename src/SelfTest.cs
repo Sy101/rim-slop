@@ -244,6 +244,9 @@ public partial class SelfTest(Game game) : GameComponent
         Mood(three, 0.01f);
         Check(!RollBreak(three) && !three.InMentalState && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "a mental break is held for the AI");
         Check(!RollBreak(three) && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "rolling again does not add a second one");
+        int firstGift = Find.UniqueIDsManager.GetNextThingID();
+        var special = DefDatabase<ThingDef>.AllDefs.Where(def => Steps.IsItem(def) && (typeof(Book).IsAssignableFrom(def.thingClass) || def.HasComp<CompUniqueWeapon>())).ToList();
+        foreach (var def in special) Steps.RunList([new JsonObject { ["do"] = "items", ["name"] = def.defName, ["amount"] = 1 }], new Scene(Master, Map, new Planned { title = "Special gifts" }));
         string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
             + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick
             + "#" + Master.Log.Count(line => line.told) + "#" + string.Join("|", Master.Chapters.Select(line => line.text.Replace("\r", "")));
@@ -266,6 +269,10 @@ public partial class SelfTest(Game game) : GameComponent
         int steelLeft = Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount);
         string feeling = string.Join(", ", one.needs.mood.thoughts.memories.Memories.OfType<Thought_Story>().Select(thought => $"{thought.LabelCap} {thought.MoodOffset()}"));
         Check(steelLeft == steel - 30 && Letter("He was grateful") != null && feeling == "Helped a stranger 4", $"the consequences inside the choice happen after loading: steel {steel} to {steelLeft}, mood {feeling}");
+
+        var given = Map.listerThings.AllThings.Where(thing => thing.thingIDNumber > firstGift && special.Contains(thing.def)).ToList();
+        var poor = given.Where(thing => (thing.TryGetQuality(out var quality) && quality != QualityCategory.Normal) || (thing is Book book && (book.Title.NullOrEmpty() || book.DescriptionDetailed.NullOrEmpty())));
+        Check(special.Count > 0 && given.Select(thing => thing.def).Distinct().Count() == special.Count && !poor.Any(), $"books have a content and unique weapons are of normal quality, also after loading: {given.Count} of {special.Count}, wrong: {string.Join(", ", poor.Select(thing => thing.LabelCap))}");
 
         CloseEmpty((ChoiceLetter)LetterMaker.MakeLetter("Nothing to choose", "x", DefDatabase<LetterDef>.GetNamed("Unwritten_Choice")));
 
@@ -375,9 +382,10 @@ public partial class SelfTest(Game game) : GameComponent
         var standIn = new StandIn();
         standIn.Run(Master);
         var comps = (List<StorytellerComp>)AccessTools.Field(typeof(StandIn), "comps").GetValue(standIn);
-        Check(comps.Any(comp => comp is StorytellerComp_OnOffCycle) && !comps.Any(comp => comp is StorytellerComp_DeepDrillInfestation or StorytellerComp_SingleOnceFixed or StorytellerComp_ThreatsGenerator or StorytellerComp_Triggered
+        Check(comps.Any(comp => comp is StorytellerComp_OnOffCycle) && !comps.Any(comp => comp is StorytellerComp_DeepDrillInfestation or StorytellerComp_NoxiousHaze or StorytellerComp_SingleOnceFixed or StorytellerComp_ThreatsGenerator or StorytellerComp_Triggered
             || comp.props is StorytellerCompProperties_FactionInteraction { incident.Worker: IncidentWorker_RaidFriendly }), $"the stand-in has the normal parts, without doubles: {comps.Count}");
         var ours = Find.Storyteller.storytellerComps;
+        Check(ours.Count(comp => comp is StorytellerComp_NoxiousHaze) == (ModsConfig.BiotechActive ? 1 : 0), "noxious haze comes from our storyteller");
         Find.Storyteller.storytellerComps = comps;
         int now = Find.TickManager.TicksGame;
         for (int day = 0; day < 25 * 60; day++)
@@ -1204,7 +1212,8 @@ public partial class SelfTest(Game game) : GameComponent
             return pawn;
         }
         Pawn[] fresh = [New(PawnKindDefOf.Colonist, Faction.OfPlayer), New(PawnKindDefOf.Colonist, Faction.OfPlayer), New(PawnKindDefOf.Colonist, Faction.OfPlayer)];
-        New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction()).guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave);
+        var slave = New(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction());
+        slave.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave);
         CellFinder.TryFindRandomCellNear(fresh[0].Position, Map, 40, cell => CellRect.CenteredOn(cell, 3).Cells.All(near => near.InBounds(Map) && near.Standable(Map) && !near.Fogged(Map) && near.GetFirstPawn(Map) == null), out var middle);
         foreach (var cell in CellRect.CenteredOn(middle, 2).EdgeCells)
         {
@@ -1377,7 +1386,20 @@ public partial class SelfTest(Game game) : GameComponent
         var patient = Master.Plans.FirstOrDefault(item => item.title == "Two waits");
         Check(patient != null && Json.Array(patient.steps).Count == 1 && patient.giveUpTick > Find.TickManager.TicksGame + GenDate.TicksPerHour && Told("Two waits") == 0, "the step after it gets its own time to wait: " + patient?.steps);
         ((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Two waits");
+        string Goodwill(int amount) => $$"""{"do":"goodwill","name":"{{friend.Name}}","amount":{{amount}},"if_not":"They shrugged."}""";
+        InVain("Kind words", $"{Goodwill(1)},{Comes}");
+        InVain("Kind words after", $"{Comes},{Goodwill(-1)}");
+        friend.RelationWith(Faction.OfPlayer).baseGoodwill = 100;
+        InVain("Best friends", $"{Goodwill(5)},{Goodwill(5)}");
+        Check((Told("Kind words"), Told("Kind words after"), Told("Best friends")) == (1, 1, 1), $"goodwill that works doesn't silence what was promised with it, and goodwill that can't change is told once: {Told("Kind words")}, {Told("Kind words after")}, {Told("Best friends")}");
         IncidentWorker_Picky.Needs = 0;
+        Check(Deal(Goodwill(5), "").Contains("can't change by 5") && Problems($"[{Goodwill(5)}]").Contains("can't change by 5") && Deal(Goodwill(-5), "") == "" && Deal(Goodwill(-20) + "," + Goodwill(5), "") == "" && Problems($$"""[{"do":"delay","hours":30},{{Goodwill(5)}}]""") == "",
+            "the player can't pay for goodwill that is at its highest: " + Deal(Goodwill(5), "") + " / " + Deal(Goodwill(-20) + "," + Goodwill(5), ""));
+        friend.RelationWith(Faction.OfPlayer).baseGoodwill = goodwill;
+        friend.defeated = true;
+        Check(Problems($$"""[{"do":"delay","hours":30},{{Goodwill(5)}}]""").Contains("can't change"), "nor for that of a defeated faction, however late");
+        friend.defeated = false;
+        Check(Excuse(Checked(JsonNode.Parse($$"""{"do":"letter","title":"Offer","text":"Pay?","choices":[{"label":"Yes","steps":[{{Pay}},{{Goodwill(5)}}]},{"label":"No","steps":[]}]}""").AsObject())) != "", "paid goodwill has a reason ready too");
 
         Faction Fresh(string def)
         {
@@ -1526,6 +1548,79 @@ public partial class SelfTest(Game game) : GameComponent
             Check(!Has(1, "HeartAttack"), "and genes protect from a heart attack");
             fresh[1].genes.RemoveGene(gene);
         }
+
+        var flu = Catalog.DiseasesWith(HediffDef.Named("Flu")).First();
+        var stages = flu.diseaseDevelopmentStage;
+        flu.diseaseDevelopmentStage = DevelopmentalStage.Baby;
+        Refused(Sick("Flu"), "not someone in the colony who can get that illness", "an illness keeps to the ages of the game's own disease event");
+        flu.diseaseDevelopmentStage = stages;
+        var spot = fresh[1].Position;
+        var casket = (Building_CryptosleepCasket)GenSpawn.Spawn(ThingMaker.MakeThing(ThingDef.Named("CryptosleepCasket")), new IntVec3(10, 0, 10), Map, WipeMode.Vanish);
+        fresh[1].DeSpawn();
+        casket.TryAcceptThing(fresh[1]);
+        Refused(Sick("Flu"), "not someone in the colony who can get that illness", "nobody falls ill in cryptosleep");
+        Infect("Flu");
+        Check(casket.ContainedThing == fresh[1] && !Has(1, "Flu"), "also when it was planned before");
+        casket.GetDirectlyHeldThings().Remove(fresh[1]);
+        casket.Destroy();
+        GenSpawn.Spawn(fresh[1], spot, Map);
+
+        string Fight(int who, int with) => $$"""{"do":"social_fight","who":"{{Id(who)}}","with":"{{Id(with)}}"}""";
+        string Inspire(string name) => $$"""{"do":"inspiration","who":"{{Id(1)}}","name":"{{name}}"}""";
+        string Of(string kind, Pawn pawn, string name = "") => $$"""{"do":"{{kind}}","who":"#{{pawn.thingIDNumber}}","name":"{{name}}"}""";
+        WakeAll();
+        if (ModsConfig.BiotechActive)
+        {
+            var gene = fresh[1].genes.AddGene(DefDatabase<GeneDef>.GetNamed("ViolenceDisabled"), true);
+            Refused(Fight(1, 0), "can't start a fight", "who refuses violence starts no fight");
+            Check(Problems($$"""[{"do":"delay","hours":30},{{Fight(1, 0)}}]""") == "", "but who knows what is later");
+            Refused(Inspire("Frenzy_Shoot"), "not a colonist who can get that inspiration", "nor do they get an inspiration for shooting");
+            fresh[1].genes.RemoveGene(gene);
+        }
+        fresh[1].mindState.inspirationHandler.TryStartInspiration(DefDatabase<InspirationDef>.GetNamed("Frenzy_Work"));
+        Refused(Inspire("Frenzy_Work"), "not a colonist who can get that inspiration", "one inspiration at a time");
+        fresh[1].mindState.inspirationHandler.EndInspiration(fresh[1].Inspiration);
+
+        var inside = prisoner.Position;
+        Mood(prisoner, prisoner.mindState.mentalBreaker.BreakThresholdMinor - 0.01f);
+        Refused(Of("mental_break", prisoner, gloom), "able to have a break", "a prisoner breaks only at their worst mood");
+        Mood(prisoner, 1);
+        Check(Steps.PossibleBreaks(prisoner) == "No break is possible for them", "a mistake about a break never ends in an empty list: " + Steps.PossibleBreaks(prisoner));
+        Check(Problems($"[{Of("prison_break", prisoner)}]") == "", "a prisoner in a cell can break out: " + Problems($"[{Of("prison_break", prisoner)}]"));
+        prisoner.Position = CellFinder.RandomClosewalkCellNear(fresh[0].Position, Map, 8, near => near.GetRoom(Map)?.TouchesMapEdge == true);
+        Refused(Of("prison_break", prisoner), "not a prisoner who can break out", "one who stands outside can't");
+        prisoner.Position = inside;
+        Pawn[] drugged = [fresh[0], fresh[1], prisoner, slave];
+        foreach (var pawn in drugged) pawn.health.AddHediff(HediffDefOf.Anesthetic);
+        string lying = $"[{Fight(0, 1)},{Inspire("Frenzy_Work")},{Of("prison_break", prisoner)},{Of("slave_rebellion", slave)}]";
+        Check(drugged.All(pawn => pawn.Downed && !pawn.Awake()) && Problems(lying) == "", "being asleep or downed right now is no mistake: " + Problems(lying));
+        Steps.RunList([JsonNode.Parse(Of("slave_rebellion", slave))], new Scene(Master, Map, new Planned { title = "Sleepy", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
+        Check(((List<Planned>)Master.Plans).RemoveAll(item => item.title == "Sleepy") == 1, "a rebellion waits until the slave is awake");
+        foreach (var pawn in drugged) pawn.health.RemoveHediff(pawn.health.hediffSet.GetFirstHediffOfDef(HediffDefOf.Anesthetic));
+
+        string asking = Maybe(Wait, Maybe(Offer("").ToJsonString()));
+        Check(Problems($"[{asking},{Bye}]").Contains("must be the last step") && Problems($"[{Bye},{asking}]") == "", "after a chance that can end in a question, nothing more may come: " + Problems($"[{Bye},{asking}]"));
+        string Give(ThingDef def, int amount) => Problems($$"""[{"do":"items","name":"{{def.defName}}","amount":{{amount}}}]""");
+        var bulky = DefDatabase<ThingDef>.AllDefs.First(def => Steps.IsItem(def) && def.stackLimit == 1);
+        Check(Give(bulky, 51).Contains("at most 50") && !Give(bulky, 50).Contains("at most"), $"no more is announced than can arrive: {Give(bulky, 51)}");
+        Check(!Catalog.Events.Any(def => def.category == IncidentCategoryDefOf.DeepDrillInfestation), "infestations from drilling stay with the game");
+        if (ModsConfig.BiotechActive)
+        {
+            Check(!((string[])["Xenogerm", "HumanOvum", "HumanEmbryo"]).Any(name => Steps.IsItem(ThingDef.Named(name))), "items that would be empty are not offered");
+            float worth = Enumerable.Range(0, 400).Average(_ => ThingMaker.MakeThing(ThingDefOf.Genepack).MarketValue), counted = Steps.Worth(ThingDefOf.Genepack);
+            Check(worth / counted is > 0.7f and < 1.3f, $"a genepack counts as much as it is worth: {counted:0}, really {worth:0}");
+        }
+        Thing Sword(QualityCategory quality)
+        {
+            var sword = ThingMaker.MakeThing(ThingDef.Named("MeleeWeapon_LongSword"), ThingDefOf.Steel);
+            sword.TryGetComp<CompQuality>().SetQuality(quality, ArtGenerationContext.Outsider);
+            GenPlace.TryPlaceThing(sword, fresh[0].Position, Map, ThingPlaceMode.Near);
+            return sword;
+        }
+        var (best, worst) = (Sword(QualityCategory.Legendary), Sword(QualityCategory.Awful));
+        Steps.RunList(Json.Array("""[{"do":"take_items","name":"MeleeWeapon_LongSword","amount":1}]"""), new Scene(Master, Map, new Planned { title = "Price" }));
+        Check(!best.Destroyed && worst.Destroyed, "a price takes the least valuable first");
+        best.Destroy();
 
         var run = AccessTools.Method(typeof(GameMaster), "Run");
         foreach (var (step, worked) in blocks)

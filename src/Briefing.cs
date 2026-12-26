@@ -280,7 +280,7 @@ public static class Briefing
                 "faction" => FactionInfo(query),
                 "events" => Lines(Search(Catalog.Events.Concat<Def>(Catalog.Quests), query, 12)
                     .Select(def => (def is QuestScriptDef ? "quest: " : "event: ") + Catalog.Describe(def) + (scan.Has(def) ? "" : " [not possible now, only later or in a choice]") + ". " + Text.Clean((def as IncidentDef)?.letterText ?? def.description, 200))),
-                "items" => Lines(Search(DefDatabase<ThingDef>.AllDefs.Where(Steps.IsItem), query, 12).Select(def => $"{def.defName} - {Text.Clean(def.label, 40)}, worth {def.BaseMarketValue:0.#} silver each")),
+                "items" => Lines(Search(DefDatabase<ThingDef>.AllDefs.Where(Steps.IsItem), query, 12).Select(def => $"{def.defName} - {Text.Clean(def.label, 40)}, worth {Steps.Worth(def):0.#} silver each")),
                 "log" => Lines(master.Log.Where(line => line.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).TakeLast(15).Select(line => $"{Day(line.tick)}: {line.text}")),
                 "fights" => master.Fights.Lookup(query),
                 "defences" => Defences.Lookup(query),

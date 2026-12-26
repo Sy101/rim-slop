@@ -109,7 +109,8 @@ All C#, inside the mod, with no helper program:
 - `Rolls.cs` catches the game's own dice. `Settings.cs` and `StoryTab.cs` are what the player sees.
 
 ### Rules the checker enforces
-- What comes within a day must be possible now. Later steps and consequences of a choice only need to exist.
+- What comes within a day must be possible now. Later steps and consequences of a choice only need to exist. Only what lasts counts: somebody who is asleep or downed may be up again by then.
+- Goodwill is the exception: within a day it must be able to change, also inside a choice, because the player may pay for it.
 - Big threats keep their distance, delays counted. What the player chooses themselves is exempt. This is asked again when a planned one is due, because the backup storyteller, a quest or a mod may have sent one since. It then waits up to half a day (a custom event two days) and is dropped after that.
 - Settlement changes do the same: 3 days apart. A settlement stays if it is its faction's last one, if a quest, a trade request, pods or a player's caravan on their way need it, or if it has a map open. No new one closer than 7 tiles, or with 12 already within 27 tiles. At most 3 camps within 27 tiles. This holds for later steps too, and is asked again when the step runs.
 - A faction the AI names for an event must be able to come: checked for what comes within a day, and again when it runs. A later one, or one whose goodwill an earlier step changes, may still change sides. If it can't come in the end, nobody comes in its place, because the letter names it. A raid gets the least points the faction needs, up to the strongest event allowed.
@@ -179,7 +180,7 @@ The button **Copy problem report** in the Story tab (`ProblemReport.cs`). It is 
 ### Who controls what
 Decided: the AI controls everything that can happen, unless a mod or quest forces an event at that moment.
 
-- **Storyteller events and new quests:** only the AI starts them. Our storyteller inherits `BaseStoryteller`, but has its own list of components (`Storyteller.xml`): the game endings, one-time story quests and direct consequences such as drilling infestations. Its randomly timed components (work sites, epic quests, beggars, pilgrims, Gauranlen pods, Polux trees, noxious haze) are left out, so the AI decides those too.
+- **Storyteller events and new quests:** only the AI starts them. Our storyteller inherits `BaseStoryteller`, but has its own list of components (`Storyteller.xml`): the game endings, one-time story quests and direct consequences: drilling infestations, wastepack infestations and noxious haze from pollution. Its randomly timed components (work sites, epic quests, beggars, pilgrims, Gauranlen pods, Polux trees) are left out, so the AI decides those too.
 - **Exceptions that come by themselves,** as with every storyteller of the game, also while the AI is in charge. The backup storyteller skips them, so nothing comes twice:
   - the raids while the ship starts up. The AI can plan no big threat for that time, as the game's storytellers send no others either. One that was planned before is skipped. These raids count as past threats, so the AI knows of them,
   - the man in black, when no colonist is left standing. The AI can't send him, because he comes at most every 60 days,
