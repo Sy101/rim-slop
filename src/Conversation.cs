@@ -49,6 +49,7 @@ public sealed class Conversation
     private Task<AiReply> waiting;
     private Exchange asked;
     private int lookupRounds;
+    private const string OtherService = "Another AI service was chosen.";
     private bool corrected;
     private bool clicked;
     private int giveUpTick;
@@ -85,7 +86,7 @@ public sealed class Conversation
         if (Problem != null) return true;
         if (AwaitsClick)
         {
-            string over = service != Settings.Current.Service ? "Another AI service was chosen." : !clicked && Find.TickManager.TicksGame > giveUpTick ? "The request was not sent in time." : null;
+            string over = service != Settings.Current.Service ? OtherService : !clicked && Find.TickManager.TicksGame > giveUpTick ? "The request was not sent in time." : null;
             if (over == null && Settings.Current.AskFirst && !clicked) return false;
             AwaitsClick = clicked = false;
             clock.Start();
@@ -117,6 +118,7 @@ public sealed class Conversation
     // The first request has had its click before the report was written, so that the report is fresh.
     private void SendNext()
     {
+        if (service != Settings.Current.Service) { (Problem, Unsent) = (OtherService, true); return; } // The player may have left it because of the risk.
         AwaitsClick = Settings.Current.AskFirst;
         if (!AwaitsClick) { Send(); return; }
         clock.Stop();

@@ -248,7 +248,6 @@ Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 
 - **Tokens, not guesses:** every answer says how many tokens it used, also a useless one. Claude Code (`modelUsage`, with `costBasis`) and OpenRouter (`usage.cost`) report the amount too. For the others the price list is in `Costs.cs`, with its sources and date. Look the prices up again now and then, and when a model is added. Without a price only the tokens are shown.
 - **"So far"** means every request to that service, in all colonies, since the first one counted. It is kept in the mod's settings: in a save, loading an older one would make spent money disappear.
 - **Too low by:** requests that end without an answer (a time limit, a cancelled plan), because nobody says what they used. **Too high by:** discounts and free quotas.
-- Google counts the thinking only in `total_tokens`. That is known from its other API, not from a real answer.
 - Not yet tried with a real key. The answers in the tests are from the documentation, and one amount is from a real Claude Code session.
 
 ### Memory

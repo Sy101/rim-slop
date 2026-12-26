@@ -668,6 +668,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(With(_ => { }) is { service: "local", model: "qwen3:8b", address: Service.LmStudioAddress, Untouched: false, AskFirst: false }, "a new player starts with the local model that is on their computer");
         Check(Service.All.All(each => new Settings { service = each.Id }.AskFirst == each.OnPlan && new Settings { service = each.Id, askFirst = !each.OnPlan }.AskFirst != each.OnPlan && each.OnPlan == (each.Risk != null)), "a plan asks before each request and says what the risk is, unless the player decides otherwise");
         (Set.serviceChosen, Set.askFirst) = (false, null);
+        AccessTools.Field(typeof(UnwrittenMod), "lookAgain").SetValue(UnwrittenMod.Instance, float.MaxValue); // Or a local model on this computer is chosen meanwhile.
         Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         foreach (int _ in Frames(40)) yield return 0;
         ScreenshotTaker.TakeNonSteamShot("settings-new");
@@ -684,13 +685,20 @@ public partial class SelfTest(Game game) : GameComponent
         var fresh = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check(Set is { Untouched: false, service: "claude" } && fresh is { Untouched: false, askFirst: null, AskFirst: true }, "and then it is chosen, also after a restart, and asks before each request");
         Set.askFirst = false;
-        Set.service = "gone";
+        (Set.service, Set.correctionModel) = ("gone", "gone-small");
+        Set.keys["gone"] = "x";
         Set.Write();
         fresh = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
-        Check(fresh is { Untouched: true, askFirst: false }, "a service the mod no longer has is never replaced by a plan, and the player's own choice about asking is kept");
-        Set.service = "claude";
-        Set.Write();
+        Check(fresh is { Untouched: true, askFirst: false, correctionModel: "" } && !fresh.keys.ContainsKey("gone"), "a service the mod no longer has is never replaced by a plan, and the player's own choice about asking is kept");
+        (Set.service, Set.correctionModel, Set.serviceChosen) = ("claude", "", false);
+        Set.keys.Remove("gone");
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
+        int requests = Asked;
+        Master.PlanNow(byPlayer: true);
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == requests && !Master.Thinking && Master.Problem.StartsWith(Settings.NoneChosen) && ChapterWriter.WhyNot(Master) == Settings.NoneChosen, "while no AI is chosen, nothing is sent: " + Master.Problem);
+        Set.serviceChosen = true;
+        Set.Write();
         Check(With(s => s.serviceChosen = true).service == "claude", "what the player chose stays");
         Check(With(s => (s.service, s.model, s.serviceChosen) = ("local", "", true)) is { model: "qwen3:8b", address: Service.LmStudioAddress } && With(s => (s.service, s.model, s.address) = ("local", "", "http://other:1/v1")).model == "",
             "for a local model the address and the only model are filled in, but never over an address the player typed");
@@ -831,6 +839,19 @@ public partial class SelfTest(Game game) : GameComponent
             Set.service = "claude";
             Check(waits && !Master.Thinking && Asked == had + 1 && Master.Problem.Contains(late ? "not sent in time" : "Another AI service"), $"a waiting request is dropped {(late ? "after half a day" : "when another service is chosen")}: {Master.Problem}");
         }
+        // Clicked for the plan, and then the player leaves it for a service that asks by itself, while the answer is on its way.
+        {
+            Set.askFirst = null;
+            Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
+            int had = Asked;
+            Master.PlanNow(byPlayer: true);
+            for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+            bool sending = Master.Thinking && !Master.AwaitsClick;
+            Set.service = "claude-key";
+            for (var clock = Stopwatch.StartNew(); Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
+            Set.service = "claude";
+            Check(sending && !Master.Thinking && Asked == had + 1 && Master.Problem.Contains("Another AI service"), $"a plan the player has left gets no second request: {Asked - had}, {Master.Problem}");
+        }
         Set.askFirst = false;
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
@@ -942,7 +963,7 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in Frames(20)) yield return 0;
         Find.WindowStack.TryRemove(typeof(Dialog_ModSettings), false);
 
-        const string Ok = """{"usage":{"prompt_tokens":10000,"completion_tokens":500,"total_tokens":12000},"choices":[{"message":{"content":"{\"ok\":true}"}}]}""";
+        const string Ok = """{"usage":{"prompt_tokens":10000,"completion_tokens":2000,"total_tokens":12000},"choices":[{"message":{"content":"{\"ok\":true}"}}]}""";
         using var server = new System.Net.HttpListener();
         server.Prefixes.Add(Set.Address + "/");
         server.Start();

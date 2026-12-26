@@ -299,8 +299,8 @@ public class GameMaster : GameComponent
             if (!scan.Tick()) return;
             var done = scan;
             scan = null;
-            // Ticks run before GameComponentUpdate, so the switch has to count here too. With another main colony by now, it starts again for that one.
-            if (done.Map == null || done.Map != Colony.Home || !Settings.Current.aiOn) return;
+            // Ticks run before GameComponentUpdate, so the switch has to count here too. With another main colony or AI service by now, it starts again for that one.
+            if (done.Map == null || done.Map != Colony.Home || done.Service != Settings.Current.Service || !Settings.Current.aiOn) return;
             goneMeanwhile.Clear();
             planAgainSoon = clicked = false; // A message written since the click goes along with this one.
             talk = new Conversation(this, done, done.Map);

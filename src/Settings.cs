@@ -76,18 +76,19 @@ public class Settings : ModSettings
 
     // No AI yet. Only a local model is ever chosen for the player: a plan can be banned, and a key costs money.
     public bool Untouched => !serviceChosen && !Service.Local;
+    public const string NoneChosen = "No AI is chosen yet.";
     public bool NeedsLocal => Service.Local && model == "" && address == Service.LocalAddress;
 
     public void Take(Found found)
     {
         if (!Untouched && !NeedsLocal) return;
-        (service, model, address) = ("local", ModelName.IsMatch(found.Model) ? found.Model : "", found.Address);
+        (service, model, address, correctionModel) = ("local", ModelName.IsMatch(found.Model) ? found.Model : "", found.Address, "");
     }
 
     // Why the chosen service can't be asked yet, or null.
     public string Missing => MissingWith(ProgramPath);
     public string MissingWith(string path) =>
-        Untouched ? "No AI is chosen yet."
+        Untouched ? NoneChosen
         : Service.Program != null ? path == null ? $"{Service.Name} was not found on this computer." : null
         : !Service.Local ? Key == "" ? $"There is no API key for {Service.Name} yet." : null
         : !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ? "The local model has no valid address yet."
@@ -191,7 +192,8 @@ public class Settings : ModSettings
         keys ??= [];
         spent ??= [];
         address ??= "";
-        if (service != Service.Id) (service, model, serviceChosen) = (Service.Id, Service.DefaultModel, false); // One we no longer have. The player chooses again.
+        if (service != Service.Id) (service, model, correctionModel, serviceChosen) = (Service.Id, Service.DefaultModel, "", false); // One we no longer have. The player chooses again.
+        keys.RemoveAll(each => Service.Get(each.Key).Id != each.Key);
         program = program.Replace("\n", "\\n"); // The game turns the \n in a path like C:\npm into a line break.
         // Before the default was 40 it was 20, and not written down. Whoever chose a day or a week meant those 20.
         if (callLimit == 0) callLimit = callPeriod == Period.Hour ? 40 : 20;
