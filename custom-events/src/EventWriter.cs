@@ -18,8 +18,7 @@ public sealed class EventWriter
     private readonly StringBuilder message = new();
     private readonly CancellationTokenSource cancel = new();
     private readonly Service service = Settings.Current.Service;
-    private readonly string missing = Settings.Current.Missing, program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key, rules = EventProtocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
-    private readonly (string model, string effort, TimeSpan timeout) writing = CustomEventsSettings.Current.Writing, repairing = CustomEventsSettings.Current.Repairing;
+    private readonly string rules = EventProtocol.WriterRules.Replace("[TYPES]", EventReference.TypeList);
     private readonly Draft draft;
     private readonly string title;
     private Task<AiReply> asking;
@@ -45,7 +44,7 @@ public sealed class EventWriter
     }
     public bool AwaitsClick { get; private set; }
     public bool Counted => counted;
-    public bool Outdated => AwaitsClick && service != Settings.Current.Service;
+    public bool Outdated => service != Settings.Current.Service;
     public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
 
     public EventWriter(Draft draft, Map map)
@@ -157,17 +156,18 @@ public sealed class EventWriter
     private void Send()
     {
         AwaitsClick = false;
-        if (missing != null) { Problem = missing.TrimEnd('.'); return; }
+        // Asked again each time, because writing goes on for days and the player may correct them meanwhile.
+        if (Settings.Current.Missing is { } missing) { Wait(missing.TrimEnd('.'), Send); return; }
         // The other half is for planning the days, which can't wait.
         bool room = Settings.Current.CallsUsed * 2 < Settings.Current.callLimit;
-        // With another service by now it is Outdated, and starts again with that one.
-        if (room && !clicked && (Settings.Current.AskFirst || service != Settings.Current.Service)) { AwaitsClick = true; return; }
+        if (room && !clicked && Settings.Current.AskFirst) { AwaitsClick = true; return; }
         clicked = false;
         if (!room || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
         if (!counted) draft.tries++; // Not before, because waiting may go on over many saves and loads.
         counted = true;
         string text = message.ToString();
-        var (model, effort, timeout) = fixes > 0 ? repairing : writing;
+        string program = Settings.Current.ProgramPath, address = Settings.Current.Address, key = Settings.Current.Key;
+        var (model, effort, timeout) = fixes > 0 ? CustomEventsSettings.Current.Repairing : CustomEventsSettings.Current.Writing;
         var sent = asked = ProblemReport.Sent(fixes > 0 ? "Correcting a custom event" : "Writing a custom event", service, program, model, effort, text);
         asking = sent.Reply = Task.Run(() => service.Program != null
             ? Programs.Ask(service, program, model, effort, rules, EventProtocol.WriterSchema, text, timeout, cancel.Token, sent.Hear)

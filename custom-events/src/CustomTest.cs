@@ -89,6 +89,10 @@ public static class CustomTest
         Workshop.Stop();
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.AwaitsClick && Master.AwaitsClick && Workshop.Drafts[0].tries == 0 && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "a custom event waits for the player's click too: " + Workshop.Status);
+        Own.customEvents = false;
+        bool silent = Workshop.Progress == "" && !Workshop.Upcoming.Any();
+        Own.customEvents = true;
+        Check(silent && Workshop.Progress != "" && Workshop.Upcoming.Any() && Workshop.Drafts.Count == 1, "switched off, the Story tab doesn't promise one, but it is kept");
         string now = Set.service;
         Set.service = "mistral";
         foreach (int _ in Frames(5)) yield return 0;
@@ -101,6 +105,18 @@ public static class CustomTest
         foreach (int _ in Frames(5)) yield return 0;
         Check(!Workshop.AwaitsClick, "and goes on after it: " + Workshop.Status);
         while (!Workshop.Status.StartsWith("waiting:")) yield return 0;
+        Set.service = "mistral";
+        Set.Key = "x";
+        foreach (int _ in Frames(5)) yield return 0;
+        Check(Workshop.AwaitsClick && Workshop.Drafts[0].tries == 0, "with another service, one that waits to try again starts anew instead of asking the old one: " + Workshop.Status);
+        Set.Key = "";
+        Set.service = now;
+        string program = Set.program;
+        Set.program = "nowhere.exe";
+        Workshop.Stop();
+        foreach (int _ in Frames(5)) yield return 0;
+        string lost = Workshop.Status;
+        Set.program = program;
         Set.askFirst = false;
         var clock = Stopwatch.StartNew();
         Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
@@ -110,6 +126,7 @@ public static class CustomTest
             foreach (int _ in Frames(5)) yield return 0;
             while (Workshop.Drafts.Count > 0 && !Workshop.Status.StartsWith("waiting:") && clock.Elapsed.TotalSeconds < 30) yield return 0;
         }
+        Check(lost.Contains("was not found") && Workshop.Status.Contains("not signed in"), $"a program that is corrected meanwhile is used: {lost}, then {Workshop.Status}");
         Check(Workshop.Drafts.Count == 1 && Workshop.Status.Contains("not signed in"), "signed out, an idea waits and is not given up: " + Workshop.Status);
         Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "api_key");
         Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 6 * GenDate.TicksPerHour);
@@ -155,12 +172,15 @@ public static class CustomTest
         if (item == null) yield break;
 
         item.tick = Find.TickManager.TicksGame;
+        (item.steps, item.promised) = (item.steps.Replace("\"threat\":false", "\"threat\":true"), true); // Whether the rehearsal saw enough enemies is chance.
         foreach (int _ in Ticks(120)) yield return 0;
         while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.Running.Count == 1 && Letter("Someone at the edge") != null, "it begins");
-        Check(!Json.Bool((JsonObject)Json.Array(item.steps)[0], "threat") || Master.RareTicks(Map, []).Any(rare => rare.what == Rare.BigThreat && Math.Abs(rare.tick - Find.TickManager.TicksGame) < 1000), "its enemies count as a big threat, so the next one keeps its distance");
+        Check(Master.RareTicks(Map, []).Any(rare => rare.what == Rare.BigThreat && Math.Abs(rare.tick - Find.TickManager.TicksGame) < 1000), "its enemies count as a big threat, so the next one keeps its distance");
         Check(File.Exists(GenFilePaths.FilePathForSavedGame("Before a custom event")), "the game was saved just before");
+        string before = File.ReadAllText(GenFilePaths.FilePathForSavedGame("Before a custom event"));
+        Check(!before.Contains("<what>custom event") && !before.Contains("Mercy has a price") && Master.Threats.Any(threat => threat.what.StartsWith("custom event")) && Master.Decisions.Any(line => line.text.Contains("Mercy has a price")), "that save knows nothing of its threat or its reason, but this game does");
         GameDataSaveLoader.SaveGame("unwritten-custom");
         Check(!File.ReadAllText(GenFilePaths.FilePathForSavedGame("unwritten-custom")).Contains("override void"), "the save holds no code");
         foreach (int _ in Load("unwritten-custom")) yield return 0;

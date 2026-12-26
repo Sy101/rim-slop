@@ -18,6 +18,7 @@ public static class EventCompiler
     private const string Usings = """
         global using System;
         global using System.Collections.Generic;
+        global using System.Globalization;
         global using System.Linq;
         global using Unwritten;
         global using RimWorld;
@@ -100,7 +101,11 @@ public static class EventCompiler
 
     private static readonly HashSet<string> Changes = ["Add", "AddRange", "AddDistinct", "AddItem", "Insert", "InsertRange", "Remove", "RemoveAt", "RemoveAll", "RemoveRange", "RemoveWhere", "RemoveLast", "Clear", "Sort", "SortBy",
         "SortByDescending", "SortStable", "Reverse", "Shuffle", "SetOrAdd", "TryAdd", "UnionWith", "ExceptWith", "IntersectWith", "Enqueue", "Dequeue", "Push", "Pop",
-        "AddUnique", "AddRangeUnique", "AddRangeFast", "PopFront", "SymmetricExceptWith", "Fill", "SetValue"];
+        "AddUnique", "AddRangeUnique", "AddRangeFast", "PopFront", "SymmetricExceptWith", "Fill", "SetValue",
+        "SortByColor", "AddRangeNoAlloc", "AddRangeWhereFast", "InsertIntoSortedList", "RemoveBatchUnordered", "ClearNullAndDestroyed", "Replace", "Increment", "TryPop", "TryDequeue"];
+
+    // These are not kept by the game, or like hediffs have no other record that would no longer fit.
+    private static readonly HashSet<string> Changeable = ["HediffSet.hediffs", "IncidentParms", "LookTargets", "PawnGenerationRequest", "DamageResult", "GenCollection.TakeRandomDistinct"];
 
     // Changes to definitions and static fields are not undone by loading a save.
     // shortcut: a variable is only followed to its declared value: a list that gets into it later, or through a method, a foreach, a lambda, ?: or ??, gets past this, and so do Array.Copy and CopyTo.
@@ -113,6 +118,8 @@ public static class EventCompiler
             ElementAccessExpressionSyntax element => element.Expression,
             ParenthesizedExpressionSyntax brackets => brackets.Expression,
             CastExpressionSyntax cast => cast.Expression,
+            BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } cast => cast.Left,
+            PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } sure => sure.Operand,
             MemberBindingExpressionSyntax or ElementBindingExpressionSyntax => part.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(access => access.WhenNotNull.Span.Contains(part.Span)).Expression,
             ConditionalAccessExpressionSyntax access => access.WhenNotNull,
             _ => null,
@@ -124,8 +131,17 @@ public static class EventCompiler
             _ => Inner(call.Expression),
         };
         static ExpressionSyntax Source(ISymbol symbol) => symbol is ILocalSymbol { Type.IsReferenceType: true } && symbol.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax variable ? variable.Initializer?.Value : null;
+        static bool IsList(ITypeSymbol type) => type is { SpecialType: not SpecialType.System_String } && type.AllInterfaces.Append(type).Any(each => each.Name == "IEnumerable");
+        static bool Kept(ISymbol symbol, ITypeSymbol type)
+        {
+            if (symbol is not (IFieldSymbol or IPropertySymbol or IMethodSymbol) || symbol.ContainingAssembly?.Name != "Assembly-CSharp") return false;
+            string owner = symbol.ContainingType.Name;
+            for (var kind = type; kind != null; kind = kind.BaseType) if (kind.Name == "ThingOwner") return owner is "Map" or "Thing"; // All that lies on the map.
+            return !Changeable.Contains(owner) && !Changeable.Contains(owner + "." + symbol.Name);
+        }
         foreach (var node in root.DescendantNodes())
         {
+            bool assigned = node is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax);
             var changed = node switch
             {
                 AssignmentExpressionSyntax assignment => assignment.Left,
@@ -134,10 +150,11 @@ public static class EventCompiler
                 ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword } argument => argument.Expression,
                 RefExpressionSyntax reference => reference.Expression,
                 InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax or MemberBindingExpressionSyntax } call when Changes.Contains(Called(call))
-                    && List(call) is { } list && model.GetTypeInfo(list).Type?.SpecialType != SpecialType.System_String => list,
+                    && List(call) is { } list && model.GetTypeInfo(list).Type is not ({ SpecialType: SpecialType.System_String } or { Name: "TaggedString" }) => list,
+                MemberAccessExpressionSyntax { Parent: not InvocationExpressionSyntax } group when Changes.Contains(group.Name.Identifier.ValueText) && model.GetSymbolInfo(group).Symbol is IMethodSymbol => group.Expression,
                 _ => null,
             };
-            foreach (var target in changed == null ? [] : Parts(changed)) for (var part = target; part != null;)
+            foreach (var target in changed == null ? [] : Parts(changed)) for (var (part, inList) = (target, true); part != null;)
             {
                 bool Shared(ITypeSymbol type)
                 {
@@ -146,7 +163,7 @@ public static class EventCompiler
                     return false;
                 }
                 var symbol = model.GetSymbolInfo(part).Symbol;
-                var inner = Inner(part) ?? (part == target && node is not InvocationExpressionSyntax ? null : Source(symbol));
+                var inner = Inner(part) ?? (part == target && assigned ? null : Source(symbol));
                 if (symbol is IFieldSymbol or IPropertySymbol && Shared(symbol.ContainingType) || inner != null && Shared(model.GetTypeInfo(inner).Type))
                 {
                     problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change a definition ({target}): it would change everything of that kind for good");
@@ -157,6 +174,14 @@ public static class EventCompiler
                     problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change the game's own static data ({part}): it would stay changed until the game is restarted. Use a variable of your own, for a list or array a copy made with ToList()");
                     break;
                 }
+                var type = model.GetTypeInfo(part).Type;
+                if (inList && IsList(type) && Kept(symbol, type))
+                {
+                    problems.Add($"line {node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: never change a list the game keeps ({part}): things would vanish from the colony. For a list of your own make a copy with ToList(), and to change the game use its methods, such as Destroy, DeSpawn or RemoveTrait");
+                    break;
+                }
+                // Past a thing in the list it is no longer the list that is changed.
+                inList &= IsList(type) || type is not { IsReferenceType: true } || (part == target && assigned);
                 part = inner;
             }
         }
@@ -176,6 +201,7 @@ public static class EventCompiler
             var member = reader.GetMemberReference(handle);
             string type = Owner(reader, member.Parent), name = reader.GetString(member.Name);
             if (type == "") continue;
+            if (name.StartsWith("add_")) { problems.Add($"never subscribe to an event of the game ({type}.{name[4..]}): it would go on after yours has ended. Look in EveryHour instead"); continue; }
             if (name == ".ctor" && type.EndsWith("Def")) { problems.Add($"no new definitions: {type}"); continue; }
             bool all = allowed.Contains(type) && !allowed.Contains($"-{type}.{name}") && !allowed.Contains("-*." + name);
             if (!all && !allowed.Contains($"{type}.{name}")) problems.Add($"{type}.{name} is not allowed. Use only the allowed types");
