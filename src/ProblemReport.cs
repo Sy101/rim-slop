@@ -3,7 +3,6 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -36,7 +35,7 @@ public static class ProblemReport
     private const int Max = 60_000; // GitHub takes 65,536 characters in one issue.
     public const string Warning = "It contains your colony and what the AI has planned for it, so there are spoilers in it. API keys and the user name of your computer are left out. Read it before you post it in public.";
 
-    private static readonly JsonSerializerOptions Readable = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions Indented = new(Json.Readable) { WriteIndented = true };
     private static Exchange last;
     internal static Exchange failed;
 
@@ -82,7 +81,7 @@ public static class ProblemReport
         string program = each.Program == null ? "" : $"Program: {each.Program}\n";
         if (!each.Reply.IsCompleted) return program + "Still waiting for it.";
         var reply = each.Reply.Result;
-        return program + $"Problem: {each.Problem ?? reply.Error ?? "none"}\n" + (reply.Answer?.ToJsonString(Readable) ?? "Word for word: " + (each.Heard ?? "nothing came back."));
+        return program + $"Problem: {each.Problem ?? reply.Error ?? "none"}\n" + (reply.Answer?.ToJsonString(Indented) ?? "Word for word: " + (each.Heard ?? "nothing came back."));
     }
 
     internal static string Middle(string text, int max) =>

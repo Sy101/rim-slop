@@ -88,6 +88,7 @@ static int FakeProgram(string[] args)
         case "hang": Thread.Sleep(100_000); return 0;
         case "refuse": Console.Error.WriteLine("warning: x\nERROR: No such model.\nERROR: No such model."); return 1;
         case "failed": Console.Write("""{"event":"result","result":{"status":"ERROR","response":"","error":"Quota used up"}}"""); return 1;
+        case "old": Console.Error.WriteLine("Error: unknown configuration field `skills.include_instructions` for -c/--config. Use a dedicated flag or set the key in config.toml."); return 1;
         case "crash": Console.Error.WriteLine("Fake crash"); return 3;
         case "garbage": Console.Write("Sure! Here is <b>your</b> plan: {\"events\": [oops"); return 0;
         case "limit": Console.Write("""{"type":"result","is_error":true,"result":"Usage limit reached"}"""); return 1;
@@ -113,6 +114,8 @@ static async Task<int> Checks()
     }
 
     Check(Text.Clean("<color=red>Bob</color> {0} (*Name)x(/Name)\0\u0007\uFFFF", 100) == "Bob (0) x", "tags, braces and control characters are removed");
+    Check(Text.Clean("HP <50 and mood >20, <min and mood > max", 100) is var compared && compared.Contains("50 and mood") && compared.Contains("min and mood"), "text between < and > stays: " + compared);
+    Check(Text.Clean("<size=20><b>a</b></size><color=#ff0000ff>b</color><#ff0000>c</color><font color=\"red\" size=3>d</font>e<br />f</B>", 100) == "abcdef", "but no tag does");
     Check(Text.Clean("a\ud83d", 10) == "a" && Text.Clean("\ud83d\ude00", 10) == "\ud83d\ude00", "half an emoji is dropped, a whole one stays");
     Check(Text.Clean("a\n\n\n\nb  c", 50, lines: true) == "a\n\nb c" && Text.Clean("abcdef", 3) == "abc" && Text.Clean(null, 5) == "", "line breaks, length and null");
     Check(Text.Likeness("MedicineHerbal", "herbal medicine") > Text.Likeness("MedicineHerbal", "steel"), "likeness");
@@ -145,6 +148,8 @@ static async Task<int> Checks()
     }
     var ours = new JsonObject { ["f"] = 2.5f, ["i"] = 7 };
     Check(Json.Num(ours, "f") == 2.5f && Json.Num(ours, "i") == 7 && Json.Num(JsonNode.Parse("""{"n":1e999}""").AsObject(), "n") == null, "numbers we wrote ourselves can be read back");
+    var written = JsonNode.Parse("""{"a":"24","b":" -5.5 ","c":"24 hours","d":"1,5","e":"","f":"NaN","g":true,"h":[7]}""").AsObject();
+    Check(Json.Num(written, "a") == 24 && Json.Num(written, "b") == -5.5f && "cdefghi".All(key => Json.Num(written, key.ToString()) == null), "a number written as text is read, but nothing that only looks like one");
     var personalities = Personalities();
     Check(personalities.Count == 5 && personalities.Values.All(text => text.Length is > 300 and <= 1500 && Protocol.RulesFor(text) is var rules && rules.Contains(text) && !rules.Contains("[PERSONALITY]")),
         "five storytellers have a personality, and it is in the rules");
@@ -163,8 +168,8 @@ static async Task<int> Checks()
     Check(Text.WithoutPrivate("昨晚小明死了, 昨晚Rose死了, Rosemary", [], ["小明", "Rose"]) == "昨晚(user)死了, 昨晚(user)死了, Rosemary", "private: a user name in a language without spaces");
     Check(Text.WithoutPrivate("пират Ира", [], ["Ира"]) == "пират (user)", "private: a user name is not looked for inside other words");
     Check(Text.WithoutPrivate(@"C:\Users\Felix Smith\a C:\Users\felix.ACME\b C:\Users\Felix Old\c, no C:\Users\Felix here, Felix Smith", [], ["Felix", "Felix Smith"]) == @"C:\Users\(user)\a C:\Users\(user)\b C:\Users\(user)\c, no C:\Users\(user) here, (user)", "private: a folder that is called more than the user");
-    string tokens = Text.WithoutPrivate("abcdef-123456 AIzaSyA1b2C3 ya29.a0Ab12 AQ.Ab8RN6 org-ZyXwVuTs12345678 claude-code@2.1.0", ["abcdef", "abcdef-123456"], []);
-    Check(tokens == "(key) (key) (key) (key) (key) claude-code@2.1.0", "private: the longest key first, Google's keys and OpenAI's accounts, but no version numbers: " + tokens);
+    string tokens = Text.WithoutPrivate("abcdef-123456 AIzaSyA1b2C3 ya29.a0Ab12 AQ.Ab8RN6 org-ZyXwVuTs12345678 user_2xyzDEFghiJKLmnoPQRstuVWX \\norg_2xyzDEFghiJKLmnoPQRstuVWX user_id claude-code@2.1.0", ["abcdef", "abcdef-123456"], []);
+    Check(tokens == "(key) (key) (key) (key) (key) (key) \\n(key) user_id claude-code@2.1.0", "private: the longest key first, Google's keys and accounts, but no version numbers: " + tokens);
     var quick = Stopwatch.StartNew();
     foreach (char c in " x\\/.@") Hide(new string(c, 200_000));
     Check(quick.Elapsed.TotalSeconds < 5, $"even 200,000 times the same character is quick: {quick.ElapsedMilliseconds} ms");
@@ -215,7 +220,11 @@ static async Task<int> Checks()
     sent = Sent("args").ReplaceLineEndings("\n");
     Check((string)reply.Answer?["reason"] == "é😀" && Sent("prompt") == "Héllo \"wörld\" \ud83d\ude00\nline 2", "Codex: report and answer arrive intact " + reply.Error);
     Check(sent.Contains("--model\ngpt-6.2-sol\n") && sent.Contains("model_reasoning_effort=\"max\"") && sent.Contains("features.shell_tool=false") && sent.EndsWith("-\n"), "Codex: model, reasoning level and no tools");
-    Check(File.ReadAllText(JsonSerializer.Deserialize<string>(Regex.Match(sent, "model_instructions_file=(\".*\")").Groups[1].Value)) is { } file && file.Contains(Protocol.Rules) && file.Contains(Protocol.Schema), "Codex: rules and schema are in the file it is told to read");
+    Check(File.ReadAllText(JsonSerializer.Deserialize<string>(Regex.Match(sent, "model_instructions_file=(\".*\")").Groups[1].Value)) is { } file && file.Contains(Protocol.Rules) && file.Contains(Protocol.Schema) && file.Contains("AGENTS.md"), "Codex: rules and schema are in the file it is told to read");
+    Check(sent.Contains("\n--config=skills.include_instructions=false\n"), "Codex: the player's skills are not sent");
+    Next("old");
+    Next("answer", """{"reason":"x"}""");
+    Check((await AskAs("codex", "x", "low")).Error == null && !Sent("args").Contains("skills."), "Codex: a version without that setting is asked without it");
     Next("refuse");
     Check((await AskAs("codex", "x", "low")).Error == "Codex said: No such model.", "Codex: its own error is passed on");
     Next("crash");
@@ -245,6 +254,8 @@ static async Task<int> Checks()
     File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), """{"answer":{"reason":"x"},"modelUsage":{"claude-sonnet-5-6":{"inputTokens":10,"outputTokens":7,"costUSD":0.02,"costBasis":"list"}}}""");
     Check((await AskAs("claude-key", "sonnet", "low")).Used is { Read: 10, Written: 7, Dollars: > 0.0199 and < 0.0201 }, "Claude Code with a key: what a request cost arrives");
     Check(Programs.ReadClaude("x", """{"is_error":true,"result":"no","modelUsage":{"a":{"inputTokens":10,"outputTokens":7,"costUSD":0.5,"costBasis":"list"}}}""", "", 1) is { Error: "x said: no", Used.Dollars: 0.5 }, "and also when the answer is an error");
+    const string Verbose = """[{"type":"system"},{"type":"result","result":"early"},7,{"type":"result","is_error":false,"structured_output":{"reason":"x"},"modelUsage":{"a":{"inputTokens":10,"outputTokens":7,"costUSD":0.5,"costBasis":"list"}}},{"type":"other"}]""";
+    Check(Programs.ReadClaude("x", Verbose, "", 0) is { Error: null, Used.Dollars: 0.5 } listed && (string)listed.Answer["reason"] == "x" && Programs.ReadClaude("x", "[]", "", 0).Error.Contains("code 0"), "Claude Code: the answer is found in the list that \"verbose\" makes of it");
     async Task<bool> Refused(string id, string login, string because = "is not signed in with a ")
     {
         int prompts = Directory.GetFiles(folder, "prompt-*.txt").Length;
