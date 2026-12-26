@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -69,13 +70,14 @@ public sealed class EventWriter
 
     private void Begin()
     {
-        if (RehearsalRun.EnoughMemory(out string memory)) Send();
+        if (RehearsalRun.Refusal(Path.GetTempPath()) is { } never) Problem = never;
+        else if (RehearsalRun.EnoughMemory(out string memory)) Send();
         else Wait(memory, Begin);
     }
 
     private void Rehearse()
     {
-        if (RehearsalRun.EnoughMemory(out string memory)) rehearsal = new RehearsalRun(Source, title);
+        if (RehearsalRun.EnoughMemory(out string memory)) rehearsal = new RehearsalRun(Source, title, draft.mapId);
         else Wait(memory, Rehearse);
     }
 
