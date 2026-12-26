@@ -53,7 +53,7 @@ public static class CustomTest
         var map = Find.Maps.Find(each => each.uniqueID == int.Parse(Noise[2]));
         if (passed == 600) foreach (var pawn in map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Kill(null);
         if (passed == 5000) Log.ErrorOnce("[Some Other Mod] Could not find a stall for a cow.", 0x51A2);
-        if (passed == 6000) for (int i = 0; i < 12; i++) GenSpawn.Spawn(PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Pirate, Find.FactionManager.FirstFactionOfDef(FactionDefOf.Pirate))), CellFinder.RandomEdgeCell(map), map);
+        if (passed == 6000) for (int i = 0; i < 12; i++) GenSpawn.Spawn(PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false))), CellFinder.RandomEdgeCell(map), map);
         if (passed == 8000) GenPlace.TryPlaceThing(Gold(300), map.Center, map, ThingPlaceMode.Near);
     }
 
@@ -337,7 +337,7 @@ public static class CustomTest
             {
                 public override void Start()
                 {
-                    Faction foes = Find.FactionManager.FirstFactionOfDef(FactionDefOf.Pirate);
+                    Faction foes = Find.FactionManager.AllFactionsVisible.First(faction => faction.HostileTo(Faction.OfPlayer) && faction.def.humanlikeFaction);
                     Pawn foe = PawnGenerator.GeneratePawn(new PawnGenerationRequest(Def<PawnKindDef>("Drifter"), foes));
                     Thing gold = ThingMaker.MakeThing(ThingDefOf.Gold);
                     gold.stackCount = 300;
