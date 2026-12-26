@@ -544,9 +544,12 @@ public class GameMaster : GameComponent
     {
         while (sky.Find(entry => entry.mapId == map.uniqueID) is { } next)
         {
-            sky.Remove(next);
             var def = DefDatabase<WeatherDef>.GetNamedSilentFail(next.weather);
-            if (def != null && Rolls.PossibleWeather(map).Contains(def)) return (def, next.ticks);
+            bool possible = def != null && Rolls.PossibleWeather(map).Contains(def);
+            // The game makes rain much more likely then. 0.1 is where rain begins in WeatherDecider.
+            if (possible && def.rainRate <= 0.1f && map.fireWatcher.LargeFireDangerPresent) return default;
+            sky.Remove(next);
+            if (possible) return (def, next.ticks);
         }
         return default;
     }

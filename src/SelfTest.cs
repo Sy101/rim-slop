@@ -221,6 +221,14 @@ public partial class SelfTest(Game game) : GameComponent
         bool goesOn = Rolls.StartWeather(Map, rain, 5 * GenDate.TicksPerHour) && Map.listerThings.ThingsOfDef(flood).Count == floods;
         int lasts = (int)AccessTools.Field(typeof(WeatherDecider), "curWeatherDuration").GetValue(Map.weatherDecider);
         Check(goesOn && Map.weatherManager.curWeatherAge == 5000 && Map.weatherManager.lastWeather != rain && lasts == 5000 + 5 * GenDate.TicksPerHour && Rolls.WeatherHoursLeft(Map) == 5, $"weather that is already there goes on for the planned time: {lasts}, floods {floods}");
+        var danger = AccessTools.Field(typeof(FireWatcher), "fireDanger");
+        danger.SetValue(Map.fireWatcher, 100f);
+        int later = Master.Sky.Count;
+        Master.Sky.InsertRange(0, new[] { rain, WeatherDefOf.Clear }.Select(def => new SkyPlan { mapId = Map.uniqueID, weather = def.defName, ticks = 5 * GenDate.TicksPerHour }));
+        bool wet = Rolls.StartPlannedWeather(Map), dry = Rolls.StartPlannedWeather(Map);
+        danger.SetValue(Map.fireWatcher, 0f);
+        Check(wet && !dry && Sky() == rain.defName && Master.Sky.Count == later + 1 && Master.Sky[0].weather == "Clear", $"during a large fire only planned rain replaces the game's roll, and the rest waits: {wet}, {dry}, {Sky()}, {Master.Sky.Count - later}");
+        Master.Sky.RemoveAt(0);
         Rolls.StartWeather(Map, WeatherDefOf.Clear, 9 * GenDate.TicksPerHour);
         Check(Sky() == "Clear" && Map.listerThings.ThingsOfDef(flood).Count == 0, "and ends with everything that came with it");
         var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
@@ -1708,6 +1716,12 @@ public partial class SelfTest(Game game) : GameComponent
 
         var trader = new TradeShip(DefDatabase<TraderKindDef>.AllDefs.First(kind => kind.orbital), null);
         var pod = new ActiveTransporterInfo();
+        const string Lent = "lent to a faction";
+        var loan = new QuestPart_LendColonistsToFaction();
+        var favour = Quest.MakeRaw();
+        favour.AddPart(loan);
+        favour.SetInitiallyAccepted();
+        Find.QuestManager.Add(favour);
         foreach (var (way, leaves, kind, action) in ((string, bool, GuestStatus?, Action<Pawn>)[])[
             ("sold", true, GuestStatus.Prisoner, pawn => pawn.PreTraded(TradeAction.PlayerSells, fresh[2], trader)),
             ("released", true, GuestStatus.Prisoner, GenGuest.PrisonerRelease),
@@ -1723,19 +1737,66 @@ public partial class SelfTest(Game game) : GameComponent
                 if (!caravan.Destroyed) caravan.Destroy();
             }),
             ("sent away in a pod", true, GuestStatus.Prisoner, pawn => { pawn.DeSpawn(); pod.innerContainer.TryAdd(pawn); FactionGiftUtility.GiveGift([pod], Colony.Settlements[0]); }),
+            ("ran wild", true, null, pawn => DefDatabase<MentalBreakDef>.GetNamed("RunWild").Worker.TryStart(pawn, "test", true)),
+            ("gave up and left", true, null, pawn => pawn.ExitMap(true, Rot4.North)),
+            ("a lodger whose quest is over", true, null, pawn => LeaveQuestPartUtility.MakePawnsLeave([pawn], false, Quest.MakeRaw())),
+            ("a lodger taken home by a shuttle", true, null, pawn => { pawn.DeSpawn(); new ActiveTransporterInfo().innerContainer.TryAdd(pawn); pawn.ExitMap(false, Rot4.Invalid); }),
+            ("a guest who leaves", true, GuestStatus.Guest, pawn => pawn.ExitMap(true, Rot4.North)),
+            ("an escaped prisoner", true, GuestStatus.Prisoner, pawn => pawn.ExitMap(true, Rot4.North)),
+            ("an escaped slave", true, GuestStatus.Slave, pawn =>
+            {
+                RCellFinder.TryFindBestExitSpot(pawn, out var spot);
+                var flight = JobMaker.MakeJob(JobDefOf.Goto, spot);
+                flight.exitMapOnArrival = true;
+                pawn.jobs.StartJob(flight);
+                pawn.ExitMap(true, Rot4.North);
+            }),
+            ("left with a caravan", false, null, pawn => CaravanExitMapUtility.ExitMapAndCreateCaravan([pawn], Faction.OfPlayer, Map.Tile, Map.Tile, PlanetTile.Invalid, false)),
+            ("travels by pod", false, null, pawn =>
+            {
+                pawn.DeSpawn();
+                var flight = (TravellingTransporters)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.TravellingTransporters);
+                (flight.Tile, flight.destinationTile) = (Map.Tile, Map.Tile);
+                flight.SetFaction(Faction.OfPlayer);
+                Find.WorldObjects.Add(flight);
+                var seat = new ActiveTransporterInfo();
+                seat.innerContainer.TryAdd(pawn);
+                flight.AddTransporter(seat, true);
+            }),
+            (Lent, false, null, pawn => { loan.LentColonistsListForReading.Add(pawn); pawn.ExitMap(false, Rot4.Invalid); }),
+            ("teleported", false, null, pawn => { pawn.teleporting = true; pawn.ExitMap(false, Rot4.Invalid); pawn.teleporting = false; GenSpawn.Spawn(pawn, Map.Center, Map); }),
             ("recruited", false, GuestStatus.Prisoner, pawn => RecruitUtility.Recruit(pawn, Faction.OfPlayer)),
             ("enslaved", false, GuestStatus.Prisoner, pawn => pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Slave)),
             ("a colonist let out of prison", false, null, pawn => { pawn.guest.SetGuestStatus(Faction.OfPlayer, GuestStatus.Prisoner); GenGuest.PrisonerRelease(pawn); })])
         {
-            var person = New(kind == null ? PawnKindDefOf.Colonist : PawnKindDefOf.Pirate, kind == null ? Faction.OfPlayer : Find.FactionManager.RandomEnemyFaction());
+            var person = New(kind == null ? PawnKindDefOf.Colonist : PawnKindDefOf.Pirate, kind == null ? Faction.OfPlayer : kind == GuestStatus.Guest ? Find.FactionManager.RandomNonHostileFaction() : Find.FactionManager.RandomEnemyFaction());
             person.Name = new NameTriple("Violet", "Violet", "Smith");
             if (kind is { } status) person.guest.SetGuestStatus(Faction.OfPlayer, status);
             ((List<Planned>)Master.Plans).Add(new Planned { id = -9, title = "About Violet", tick = far, giveUpTick = far, steps = """[{"do":"letter","title":"Violet","text":"Violet sings."}]""" });
             action(person);
             int kept = ((List<Planned>)Master.Plans).RemoveAll(item => item.id == -9);
-            bool told = Master.Log.Any(line => line.text.StartsWith(Colony.Tag(person) + " was "));
-            Check(kept == (leaves ? 0 : 1) && told == leaves && Colony.People().Contains(person) != leaves, $"{way}: what was planned about them {(leaves ? "is withdrawn, and the AI is told" : "stays")}");
+            bool told = Master.Log.Any(line => line.text.StartsWith(Colony.Tag(person) + " "));
+            Check(kept == (leaves ? 0 : 1) && told == leaves && Colony.People().Contains(person) == (!leaves && way != Lent), $"{way}: what was planned about them {(leaves ? "is withdrawn, and the AI is told" : "stays")}");
+            person.GetCaravan()?.Destroy();
+            foreach (var flight in Find.WorldObjects.TravellingTransporters.ToList()) flight.Destroy();
             if (!person.Destroyed) person.Destroy();
+        }
+        Find.QuestManager.Remove(favour);
+
+        foreach (string name in (string[])["Will", "Red", "Hunter"])
+        {
+            Pawn gone = New(PawnKindDefOf.Colonist, Faction.OfPlayer), namesake = New(PawnKindDefOf.Colonist, Faction.OfPlayer);
+            gone.Name = new NameTriple(name, name, "Smith");
+            namesake.Name = new NameTriple(name, name, "Jones");
+            string word = Ask($"{name} sky", Option($"{name} you stay?", Gift), Option($"Help {name} #{gone.thingIDNumber}", Gift), Option("No"));
+            var words = Json.Array($"[{word}]");
+            Steps.Strip(words, gone);
+            Check(words is [JsonObject still] && Left(Json.List(still, "choices")) == $"{name} you stay?: items; No: ", $"\"{name}\" is only a person with a number: {words.ToJsonString()}");
+            Check(!Steps.Names($"{name} #{namesake.thingIDNumber} sings. {name} is happy.", gone) && Steps.Names($"{name} #{namesake.thingIDNumber} misses {name} #{gone.thingIDNumber}.", gone) && Steps.Names($"{name} is ill", gone, evenIfWord: true), $"and the number tells two people called {name} apart");
+            gone.Destroy();
+            namesake.Name = new NameTriple("Rose", "Rose", "Jones");
+            Check(!Steps.Names($"For Rose\nRose #{namesake.thingIDNumber} sings.", fresh[1]) && Steps.Names("For Rose", fresh[1]), "a rarer word is a name without one, unless the number is of somebody else");
+            namesake.Destroy();
         }
 
         int Births() => Master.Chronicle.Count(line => line.text.EndsWith(" had a child"));
@@ -1747,6 +1808,15 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Births() == births, "animals and guests who give birth are no milestone");
         TaleRecorder.RecordTale(TaleDefOf.GaveBirth, fresh[2], guest);
         Check(Births() == births + 1 && Master.Chronicle[^1].text.StartsWith(Colony.Tag(fresh[2])), "a colonist who gives birth is");
+        if (ModsConfig.BiotechActive)
+        {
+            var vat = GenSpawn.Spawn(ThingDefOf.GrowthVat, CellFinder.RandomClosewalkCellNear(fresh[2].Position, Map, 10), Map);
+            vat.SetFaction(Faction.OfPlayer);
+            var baby = (Pawn)PregnancyUtility.ApplyBirthOutcome(RitualOutcomeEffectDefOf.ChildBirth.BestOutcome, 1, null, null, null, vat);
+            Check(Births() == births + 1 && Master.Chronicle[^1].text == Colony.Tag(baby) + " was born in a growth vat", "so is a birth from a growth vat: " + Master.Chronicle[^1].text);
+            baby.Destroy();
+            vat.Destroy();
+        }
         foreach (var pawn in Map.mapPawns.AllPawnsSpawned.Where(pawn => pawn == guest || pawn.def == dog.def).ToList()) pawn.Destroy();
 
         var captive = New(PawnKindDefOf.Colonist, Faction.OfPlayer);

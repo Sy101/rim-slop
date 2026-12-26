@@ -298,8 +298,8 @@ public static class Character
             yield return List("Records", (all ? DefDatabase<RecordDef>.AllDefs.Where(def => def.type == RecordType.Int) : Records.Select(DefDatabase<RecordDef>.GetNamedSilentFail).Where(def => def != null))
                 .Select(def => (def, count: pawn.records.GetAsInt(def))).Where(each => each.count > 0).Select(each => $"{Text.Clean(each.def.label, 40)} {each.count}"));
         if (GameMaster.Current is not { } master) yield break;
-        var told = master.Chronicle.Where(line => Steps.Names(line.text, pawn)).TakeLast(all ? 20 : 5).ToList();
+        var told = master.Chronicle.Where(line => Steps.Names(line.text, pawn, evenIfWord: true)).TakeLast(all ? 20 : 5).ToList();
         foreach (var line in told) yield return $"{Briefing.Day(line.tick)}: {line.text}";
-        foreach (var line in master.Log.Reverse().Where(line => Steps.Names(line.text, pawn) && told.All(other => other.text != line.text)).Take(all ? 25 : 7)) yield return $"{Briefing.Day(line.tick)}: {Text.Clean(line.text, all ? 260 : 170)}";
+        foreach (var line in master.Log.Reverse().Where(line => Steps.Names(line.text, pawn, evenIfWord: true) && told.All(other => other.text != line.text)).Take(all ? 25 : 7)) yield return $"{Briefing.Day(line.tick)}: {Text.Clean(line.text, all ? 260 : 170)}";
     }
 }
