@@ -18,7 +18,7 @@ public static class Character
 
     public static IEnumerable<string> Lines()
     {
-        var all = Colony.People().Concat(Colony.Guests()).Distinct().ToList();
+        var all = Colony.People().Concat(Colony.Guests()).Concat(Colony.NotForSteps()).Distinct().ToList();
         var here = all.ToHashSet();
         return all.Select(pawn => $"{Tag(pawn)}: {string.Join("; ", Facts.Select(fact => Briefing.Safely("a line in PEOPLE", () => fact(pawn, here))).Where(fact => !fact.NullOrEmpty()))}");
     }
@@ -37,10 +37,18 @@ public static class Character
         (pawn, _) => pawn.Inspired ? "inspired: " + Text.Clean(pawn.InspirationDef.label, 40) : "",
         (pawn, _) => string.Join("/", (pawn.story?.traits?.allTraits ?? []).Select(trait => Text.Clean(trait.LabelCap, 30))).ToLowerInvariant(),
         (pawn, _) => string.Join(", ", (pawn.skills?.skills ?? []).Where(skill => !skill.TotallyDisabled && skill.Level >= 6).OrderByDescending(skill => skill.Level).Take(3).Select(skill => $"{skill.def.label} {skill.Level}")) is { Length: > 0 } best ? "good at " + best : "",
-        (pawn, _) => pawn.Downed ? "DOWNED" : "",
-        (pawn, _) => string.Join(", ", pawn.health.hediffSet.hediffs.Where(hediff => hediff.Visible && hediff.def.isBad && hediff is not Hediff_MissingPart).Select(hediff => Text.Clean(hediff.Label, 30)).Distinct()
-            .Concat(pawn.health.hediffSet.GetMissingPartsCommonAncestors().Select(missing => "no " + Text.Clean(missing.Part?.Label, 30))).Take(4)) is { Length: > 0 } ills ? "has " + ills : "",
+        (pawn, _) => Colony.WhyDown(pawn),
+        (pawn, _) => Ills(pawn) is { Length: > 0 } ills ? "has " + ills : "",
     ];
+
+    private static string Ills(Pawn pawn)
+    {
+        var missing = pawn.health.hediffSet.GetMissingPartsCommonAncestors().Select(part => "no " + Text.Clean(part.Part?.Label, 30)).ToList();
+        return string.Join(", ", pawn.health.hediffSet.hediffs.Where(hediff => hediff.Visible && hediff.def.isBad && hediff is not Hediff_MissingPart).OrderByDescending(Danger).Select(hediff => Text.Clean(hediff.Label, 30)).Distinct()
+            .Take(missing.Count > 0 ? 3 : 4).Concat(missing).Take(4));
+    }
+
+    private static float Danger(Hediff hediff) => hediff.def.lethalSeverity > 0 ? hediff.Severity / hediff.def.lethalSeverity : 0;
 
     private static string Tag(Pawn pawn) => Briefing.Safely("somebody's name", () => Colony.Tag(pawn)) ?? "#" + pawn.thingIDNumber;
 
@@ -155,14 +163,16 @@ public static class Character
         var age = pawn.ageTracker;
         string name = Text.Clean(pawn.Name?.ToStringFull ?? pawn.LabelShort, 80);
         string frozen = age.AgeChronologicalYears > age.AgeBiologicalYears ? $" (born {age.AgeChronologicalYears} years ago)" : "";
-        yield return $"{name} #{pawn.thingIDNumber}, {pawn.gender.GetLabel()}, {age.AgeBiologicalYears} years old{frozen}{(pawn.Dead ? "" : $", birthday in {(GenDate.TicksPerYear - age.AgeBiologicalTicks % GenDate.TicksPerYear) / GenDate.TicksPerDay} days")}. "
+        float rate = pawn.ParentHolder is Building_GrowthVat ? 0 : age.BiologicalTicksPerTick; // The game's rate leaves out how much faster a vat is.
+        string birthday = pawn.Dead || rate <= 0 ? "" : $", birthday in {(GenDate.TicksPerYear - age.AgeBiologicalTicks % GenDate.TicksPerYear) / rate / GenDate.TicksPerDay:0.#} days";
+        yield return $"{name} #{pawn.thingIDNumber}, {pawn.gender.GetLabel()}, {age.AgeBiologicalYears} years old{frozen}{birthday}. "
             + string.Join(", ", Ranks(pawn).Prepend(Xenotype(pawn)).Prepend(Status(pawn)).Where(part => part != "")) + ".";
         if (pawn.Faction is { IsPlayer: false } faction)
             yield return $"{(faction.HasName ? Text.Clean(faction.Name, 40) : "Their faction")} is {faction.PlayerRelationKind.ToString().ToLowerInvariant()} to the player.{(pawn.relations?.everSeenByPlayer == false ? " The player has never met this person." : "")}";
         if (pawn.Dead) { yield return "DEAD." + (pawn.Corpse?.MapHeld is { } grave ? $" The body is {Spot(grave)}." : ""); yield break; }
         string doing = pawn.Spawned ? Briefing.Safely("a person's job", () => Text.Clean(pawn.GetJobReport(), 100)) ?? "" : "";
         yield return $"Now: {(doing == "" ? "" : doing.TrimEnd('.') + ", ")}{Where(pawn)}{(pawn.Spawned && pawn.GetRoom() is { PsychologicallyOutdoors: false } room ? $", in the {Text.Clean(room.GetRoomRoleLabel(), 40)}" : "")}."
-            + (pawn.Downed ? " DOWNED." : "") + (pawn.Drafted ? " Drafted." : "") + (pawn.InMentalState ? $" Having a breakdown: {Text.Clean(pawn.MentalStateDef.label, 40)}." : "") + (pawn.Inspired ? $" Inspired: {Text.Clean(pawn.InspirationDef.label, 40)}." : "");
+            + (Colony.WhyDown(pawn) is { } down ? $" {down.CapitalizeFirst()}." : "") + (pawn.Drafted ? " Drafted." : "") + (pawn.InMentalState ? $" Having a breakdown: {Text.Clean(pawn.MentalStateDef.label, 40)}." : "") + (pawn.Inspired ? $" Inspired: {Text.Clean(pawn.InspirationDef.label, 40)}." : "");
         if (pawn.ownership?.OwnedBed is { } bed) yield return $"Sleeps in: {Text.Clean(bed.LabelShort, 40)}{(bed.GetRoom() is { PsychologicallyOutdoors: false } bedroom ? $", {Text.Clean(bedroom.GetRoomRoleLabel(), 40)}" : ", outdoors")}.";
         if (pawn.IsPrisonerOfColony && pawn.guest is { } guest)
             yield return guest.Recruitable ? $"As a prisoner: resistance to joining {Math.Max(0, guest.resistance):0.#}, will against slavery {Math.Max(0, guest.will):0.#}." : "As a prisoner: can never be recruited.";
@@ -209,8 +219,8 @@ public static class Character
         var body = pawn.health.hediffSet;
         static string On(Hediff hediff) => hediff.Part == null ? "" : " (" + Text.Clean(hediff.Part.Label, 30) + ")";
         var ills = body.hediffs.Where(hediff => hediff is not (Hediff_MissingPart or Hediff_Implant or Hediff_Psylink or Hediff_Pregnant or Hediff_Addiction)).ToList();
-        yield return List("Health", ills.Where(hediff => hediff.def.isBad).OrderByDescending(hediff => hediff.def.lethalSeverity > 0 ? hediff.Severity / hediff.def.lethalSeverity : 0).Select(hediff => Text.Clean(hediff.Label, 50) + On(hediff)
-            + (hediff.def.lethalSeverity > 0 ? $" {hediff.Severity / hediff.def.lethalSeverity:P0} of the way to death" + (hediff.TryGetComp<HediffComp_Immunizable>() is { Immunity: > 0 } fight ? $", immunity {fight.Immunity:P0}" : "") : "")
+        yield return List("Health", ills.Where(hediff => hediff.def.isBad).OrderByDescending(Danger).Select(hediff => Text.Clean(hediff.Label, 50) + On(hediff)
+            + (hediff.def.lethalSeverity > 0 ? $" {Danger(hediff):P0} of the way to death" + (hediff.TryGetComp<HediffComp_Immunizable>() is { Immunity: > 0 } fight ? $", immunity {fight.Immunity:P0}" : "") : "")
             + (hediff.Visible ? "" : " (the player can't see this yet)")).Distinct().Take(all ? 40 : 12));
         // Hidden ones are where mods keep their data.
         yield return List("Other conditions", ills.Where(hediff => !hediff.def.isBad && hediff.Visible).Select(hediff => Text.Clean(hediff.Label, 50) + On(hediff)).Distinct().Take(all ? 40 : 8));
