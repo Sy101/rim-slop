@@ -48,15 +48,15 @@ The Claude plan is the best tested. The Google AI plan, LM Studio and the API ke
 
 Using a plan starts that company's own program on your computer. The mod never reads your login, and tells Claude Code and Codex that it is the one asking. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
 
-**Use a plan at your own risk.** No company has approved this mod, and a ban is possible:
+**Use a plan at your own risk.** With a plan, nothing is sent until you click **Send**. You get a letter on the right of the screen, where your events appear, whenever the mod wants to ask something. To let it ask by itself, switch off **Ask me before each request** under **Advanced**.
+
+No company has approved this mod. We know of no confirmed ban for using a Claude or ChatGPT plan like this, but can't rule it out:
 
 - **Claude:** Anthropic asks developers to use API keys. Starting your own Claude Code, as this mod does, is a grey area.
 - **ChatGPT:** OpenAI lets existing local and open-source apps use a plan through Codex, but doesn't say clearly whether new ones may.
-- **Google AI:** Google allows automated use of Antigravity, but not as a mere pipe to its models. This mod comes close to that.
+- **Google AI:** Google allows automated use of Antigravity, but not as a mere pipe to its models. This mod comes close to that, and some users of similar setups report that they were suspended from Antigravity.
 
-A local model is the safest choice, because no company's account is involved. An API key is what most companies want apps to use. There is no Gemini key here, because Google says its API is not for consumer use, nor for apps that people under 18 are likely to use. Check the terms of your service, also for your age: Claude, Google, OpenRouter and Ollama ask for 18 or older.
-
-With a plan, nothing is sent until you click. To let the mod ask by itself, switch off **Ask me before each request** under **Advanced**.
+The safest choices are a local model, because no company's account is involved, or an API key, which is what most companies want apps to use. There is no Gemini key here, because Google says its API is not for consumer use, nor for apps that people under 18 are likely to use. Check the terms of your service, also for your age: Claude, Google, OpenRouter and Ollama ask for 18 or older.
 
 ### Play
 

@@ -335,11 +335,11 @@ public class UnwrittenMod : Mod
         if (settings.Untouched)
         {
             Hint(list, "A local model is free and the safest choice: no company's account is involved. If Ollama or LM Studio is already running with a model, it is chosen for you.");
-            Hint(list, "With a Claude, ChatGPT or Google AI plan there is a risk that the company bans you. You read about it before you choose one. With an API key you pay for each request.");
+            Hint(list, "You can also use your Claude, ChatGPT or Google AI plan. No company has approved this mod, so you first read what that means. With an API key you pay for each request.");
             return;
         }
         var service = settings.Service;
-        if (service.OnPlan) Warn(list, $"Use at your own risk: {service.Risk} {(settings.AskFirst ? "Nothing is sent until you click. You can change that" : "You can choose to send each request yourself")} under Advanced.");
+        if (service.OnPlan) Warn(list, $"{Sending(settings.AskFirst)} {service.Risk}");
 
         if (service.Local)
         {
@@ -374,11 +374,15 @@ public class UnwrittenMod : Mod
         Hint(list, settings.Usage, settings.UsageDetails);
     }
 
+    // What a player with a plan reads first.
+    private static string Sending(bool asks) => asks ? "Nothing is sent to the AI until you click \"Send\" (you get a notification on the right of the screen, where your events appear). You can change this under Advanced."
+        : "Requests are sent by themselves, because \"Ask me before each request\" is off under Advanced.";
+
     // A plan only after the player has read what can happen.
     internal void PickService(Settings settings, Service picked)
     {
         if (picked.OnPlan && (settings.Untouched || picked != settings.Service))
-            Find.WindowStack.Add(new Dialog_MessageBox($"{picked.Risk}\n\nA ban is possible, so use your plan at your own risk. A local model is the safest choice.\n\n{(settings.askFirst == false ? "You have switched off \"Ask me before each request\", so the mod sends them by itself." : "Unless you change it under Advanced, nothing is sent until you click.")}", "Use my plan", Pick, "Go back", null, picked.Label));
+            Find.WindowStack.Add(new Dialog_MessageBox($"{Sending(settings.askFirst ?? true)}\n\n{picked.Risk}\n\nThe safest choices are a local model or an API key.", "Use my plan", Pick, "Go back", null, picked.Label));
         else Pick();
 
         void Pick()
