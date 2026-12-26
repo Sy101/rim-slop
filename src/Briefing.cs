@@ -285,7 +285,8 @@ public static class Briefing
     // With a huge mod list or a low setting not everything fits, so each report shows a different mix.
     private static IEnumerable<T> InFairOrder<T>(IEnumerable<T> defs) where T : Def => defs.OrderBy(def => Catalog.FromTheGame(def) ? 0f : Rand.Range(-0.5f, 1f)).ThenBy(_ => Rand.Value);
 
-    internal static string Day(int tick) => "day " + Math.Max(0, GenDate.DaysPassedAt(tick));
+    // A colony starts at 6 in the morning. Counted from there, "day 65, 4h" would be the morning after the evening of day 65, and the AI takes it for day 66.
+    internal static string Day(int tick) => "day " + Math.Max(0, GenDate.DaysPassedAt(tick + 6 * GenDate.TicksPerHour));
     private static int Hour(int tick, Map map) => GenDate.HourInteger(GenDate.TickGameToAbs(tick), Find.WorldGrid.LongLatOf(map.Tile).x);
 
     // ---- Lookups ----
