@@ -1,0 +1,74 @@
+A real AI (an LLM such as Claude or ChatGPT) becomes your storyteller. It reads what is going on in your colony, remembers it, and decides what happens next: raids, traders, quests, weather, breakdowns, and small stories it writes itself.
+
+It runs on your own Claude or ChatGPT plan, a free model on your own PC, or an API key. There is no account with us, and nothing to pay us.
+
+[h2]What that looks like[/h2]
+From a 30-day test colony with Claude as the storyteller:
+[list]
+[*]The Fabybarg Tribe wanted 600 silver for the insult of holding one of their people. The colony paid. They came back for more anyway, and were beaten off.
+[*]Haf and Kaleun got into a fist fight, and ate at opposite ends of the room afterwards.
+[*]Runyan traced a strange noise to a crashed mechanoid ship. It was calling to someone. The colony could shield it, or let it talk. They let it talk.
+[*]Something answered. Runyan died in that attack, and so did Scotty. Haf carried Kaleun out alive.
+[*]Twelve days later, Kaleun got up early, cooked for two, and set one bowl in front of Haf.
+[/list]
+Nobody scripted this. The AI picked up what happened in the colony and built on it.
+
+[h2]What you need[/h2]
+[list]
+[*]RimWorld 1.7 and [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077]Harmony[/url]. DLCs are optional.
+[*]Windows. Nobody has tested Mac or Linux yet.
+[*]One of these:
+[/list]
+[table]
+[tr][th]AI[/th][th]What it costs[/th][th]What you need[/th][/tr]
+[tr][td]Claude plan[/td][td]Uses part of your plan[/td][td]Claude Code, signed in. Best tested[/td][/tr]
+[tr][td]ChatGPT plan[/td][td]Uses part of your plan[/td][td]Codex, signed in[/td][/tr]
+[tr][td]Model on your PC[/td][td]Free[/td][td]Ollama or LM Studio, and a good graphics card[/td][/tr]
+[tr][td]API key[/td][td]Paid per request[/td][td]A key from OpenAI, Google Gemini, Mistral, DeepSeek, Qwen or OpenRouter. Not tested in a real game yet[/td][/tr]
+[tr][td]Google AI plan[/td][td]Uses part of your plan[/td][td]Antigravity, signed in. Not recommended: Google may ban you from Antigravity for this[/td][/tr]
+[/table]
+The AI plans about once per in-game day, and sooner after big moments. The 30 days above took 42 requests. You can set a limit, and with an API key the mod shows an estimate of what you have spent.
+
+[h2]Set it up[/h2]
+[olist]
+[*]Start a colony or load one. A small window opens: click [b]Connect your AI[/b]. Claude Code, Codex, Ollama and LM Studio are found by themselves if you have them.
+[*]Click [b]Test the connection[/b].
+[*]Pick an AI storyteller. You can do that in a running colony too.
+[/olist]
+If the AI can't be reached, a normal storyteller of your choice stands in until it is back.
+
+[h2]Six storytellers[/h2]
+[list]
+[*][b]Large Language Muffalo[/b] is balanced. Or write your own personality for it, and give it your own picture.
+[*][b]Martha Mercy[/b] wants you to feel at home.
+[*][b]Selma Saga[/b] builds few events into one long tale.
+[*][b]Jasper Jest[/b] wants to laugh. His gifts have a catch.
+[*][b]Viktor Valor[/b] wants a worthy opponent, and announces most of his fights.
+[*][b]Drusilla Dread[/b] wants you to suffer, and is very polite about it.
+[/list]
+The game's difficulty still counts, and so do limits on how often and how hard big threats come. Not even Drusilla can send a raid every day on the game's own difficulties.
+
+[h2]More to do[/h2]
+[list]
+[*]Your colonists can pray to the storyteller: beg, offer a deal, give thanks or defy it. It answers in character.
+[*]The [b]Story[/b] button shows what the AI decided and why. What is coming stays hidden until you ask for spoilers.
+[*]It can write chapters about your colony, from what you saw yourself.
+[*]Events, quests and storytellers from other mods are picked up by themselves.
+[*]The AI writes in the language you play in. The mod's own windows are in English.
+[/list]
+
+[h2]Good to know[/h2]
+[list]
+[*][b]This is an early version.[/b] The balance of very long games is not proven yet.
+[*][b]Using a plan is at your own risk.[/b] The mod starts the company's own program on your PC and never reads your login. It is probably fine, but no company has approved this mod, and a ban is possible. A local model or an API key is safer.
+[*][b]Privacy:[/b] the AI service you choose gets a report on your colony. With a local model, nothing leaves your PC. API keys are stored as plain text in the mod's settings file, so don't share that file.
+[*][b]Removing it:[/b] you can do that at any time. Your colony goes on with the normal storyteller you chose. The game shows some red errors until you save again.
+[/list]
+
+[h2]Made with AI[/h2]
+The code was written with Claude Code. The storyteller portraits and the picture at the top were drawn with AI; the colony in that picture is a real screenshot. The screenshots on this page are from the game. All of the source code is on [url=https://github.com/Sy101/unwritten]GitHub[/url], so you can check what the mod does.
+
+[h2]Something wrong?[/h2]
+Click [b]Copy problem report[/b] in the Story tab, and post it in the comments or on [url=https://github.com/Sy101/unwritten/issues]GitHub[/url]. API keys and your user name are left out, but it contains your colony and spoilers, so read it first.
+
+[i]Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.[/i]
