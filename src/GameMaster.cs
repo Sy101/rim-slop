@@ -330,7 +330,7 @@ public class GameMaster : GameComponent
     // The second half of a double click is not meant for the next request, nor for "Plan now".
     public bool JustClicked => UnityEngine.Time.realtimeSinceStartup < clickedAt + 0.5f;
 
-    // The player sends what is ready: one click, one request. Does nothing if nothing waits, because the alert can still be Clicked for a moment after that.
+    // The player sends what is ready: one click, one request. Does nothing if nothing waits, because the alert can still be clicked for a moment after that.
     public void Click()
     {
         if (!AwaitsClick || JustClicked) return;
