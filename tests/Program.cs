@@ -344,23 +344,24 @@ static async Task<int> Checks()
     var asked = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));
     asked.Response.Close(Encoding.UTF8.GetBytes("""{"data":[{"id":"qwen3:8b"},{"id":5},{"id":"mistral"}]}"""), false);
     Check(asked.Request.Url.AbsolutePath == "/v1/models" && (await listing).SequenceEqual(["mistral", "qwen3:8b"]), "the models of a local server are listed");
-    async Task<Found> Look(string has, string models = null, bool onlyLocal = false, params string[] first)
+    async Task<Found> Look(string models, params string[] first)
     {
-        var looking = Service.OnThisComputer(onlyLocal, name => has.Split(' ').Contains(name) ? name : null, [.. first, address]);
-        if (models != null) (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
+        var looking = Service.OnThisComputer([.. first, address]);
+        (await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10))).Response.Close(Encoding.UTF8.GetBytes(models), false);
         return await looking;
     }
     const string One = """{"data":[{"id":"nomic-embed-text"},{"id":"gpt-oss:120b-cloud"},{"id":"glm-4.6:cloud"},{"id":"qwen3:8b"}]}""", Two = """{"data":[{"id":"qwen3:8b"},{"id":"mistral"}]}""", None = """{"data":[]}""";
-    Check((await Look("agy codex claude")).Service.Id == "claude" && await Look("agy codex") is { Service.Id: "codex", Model: "gpt-6.2-sol" }, "the best tested program on this computer comes first");
-    Check(await Look("agy", One) == new Found(Service.Get("local"), address, "qwen3:8b") && await Look("", Two, false, "http://127.0.0.1:47833/v1") == new Found(Service.Get("local"), address, ""), "a local model is found at the second address too, and only chosen if there is just one");
-    Check((await Look("agy", None)).Service.Id == "antigravity" && await Look("", None) == null, "Antigravity comes last, and without anything there is nothing");
-    Check(await Look("", """{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
-    Check(await Look("claude agy", None, onlyLocal: true) == null, "whoever chose a local model gets nothing else");
+    Check(await Look(One) == new Found(address, "qwen3:8b") && await Look(Two, "http://127.0.0.1:47833/v1") == new Found(address, ""), "a local model is found at the second address too, and only chosen if there is just one");
+    Check(await Look(None) == null, "without a local model there is nothing");
+    Check(await Look("""{"data":[{"id":"glm-4.6:cloud"}]}""") == null, "a model on Ollama's own servers is never taken for a local one");
     server.Stop();
     Check((await WebAi.Models(address, "")).Count == 0, "no server, no models");
     Check(Service.All.All(each => Uri.TryCreate(each.Page, UriKind.Absolute, out var page) && page.Scheme == "https"), "every service has a page to get it from");
     Check((await Web("low", Key, 20)).reply.Error.StartsWith("Could not reach Testco"), "a service that is not there is reported");
     Check(Service.All.All(each => each.Models.Length == 0 || each.Models.Any(model => model.id == each.DefaultModel)) && Service.All.Select(each => each.Id).Distinct().Count() == Service.All.Length, "every default model is in its list");
+
+    string Licence(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", file)).ReplaceLineEndings("\n");
+    Check(Licence("mod/LICENSE.txt") == Licence("LICENSE") && Licence("custom-events/mod/LICENSE.txt") == Licence("LICENSE"), "both mods come with the licence");
 
     CostsAddUp(Check);
     CustomEvents(Check);
@@ -382,7 +383,6 @@ static void CostsAddUp(Action<bool, string> check)
     }
     Web("OpenAI, thinking is part of what was written", "gpt-6.2-sol", """{"prompt_tokens":10000,"completion_tokens":2000,"total_tokens":12000,"completion_tokens_details":{"reasoning_tokens":1500}}""", 10000, 2000, 0.04);
     Web("OpenAI, 1,000 new, 4,000 from the cache and 7,000 into it", "gpt-6.2-sol", """{"prompt_tokens":12000,"completion_tokens":0,"total_tokens":12000,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}""", 12000, 0, 0.0199);
-    Web("Google, thinking is only in the total", "gemini-helium", """{"prompt_tokens":10000,"completion_tokens":500,"total_tokens":12500}""", 10000, 2500, 0.03375);
     const string Deep = """{"prompt_tokens":10000,"completion_tokens":1000,"total_tokens":11000,"prompt_cache_hit_tokens":4000,"prompt_cache_miss_tokens":6000,"prompt_tokens_details":{"cached_tokens":4000}}""";
     Web("DeepSeek", "deepseek-flash", Deep, 10000, 1000, 0.001512);
     Web("DeepSeek at its peak hours", "deepseek-flash", Deep, 10000, 1000, 0.003024, peak);
@@ -407,7 +407,7 @@ static void CostsAddUp(Action<bool, string> check)
 
     string[] own = ["claude", "claude-key", "codex", "antigravity", "local", "openrouter"];
     check(Service.All.Where(each => !own.Contains(each.Id)).SelectMany(each => each.Models).Where(model => !Costs.Knows(model.id)).Select(model => model.id).ToList() is { Count: 0 }, "cost: every model to choose from has a price");
-    check(string.Join(" ", Service.All.Where(each => each.Paid).Select(each => each.Id)) == "claude-key openai gemini qwen mistral deepseek openrouter", "cost: plans and local models have none");
+    check(string.Join(" ", Service.All.Where(each => each.Paid).Select(each => each.Id)) == "claude-key openai qwen mistral deepseek openrouter", "cost: plans and local models have none");
 }
 
 static void CustomEvents(Action<bool, string> check)

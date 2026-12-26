@@ -44,6 +44,7 @@ public sealed class EventWriter
         }
     }
     public bool AwaitsClick { get; private set; }
+    public bool Counted => counted;
     public bool Outdated => AwaitsClick && service != Settings.Current.Service;
     public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
 
@@ -109,7 +110,7 @@ public sealed class EventWriter
     {
         if (AwaitsClick)
         {
-            if (clicked || !Settings.Current.askFirst) Send();
+            if (clicked || !Settings.Current.AskFirst) Send();
         }
         else if (next != null)
         {
@@ -159,7 +160,8 @@ public sealed class EventWriter
         if (missing != null) { Problem = missing.TrimEnd('.'); return; }
         // The other half is for planning the days, which can't wait.
         bool room = Settings.Current.CallsUsed * 2 < Settings.Current.callLimit;
-        if (room && Settings.Current.askFirst && !clicked) { AwaitsClick = true; return; }
+        // With another service by now it is Outdated, and starts again with that one.
+        if (room && !clicked && (Settings.Current.AskFirst || service != Settings.Current.Service)) { AwaitsClick = true; return; }
         clicked = false;
         if (!room || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
         if (!counted) draft.tries++; // Not before, because waiting may go on over many saves and loads.

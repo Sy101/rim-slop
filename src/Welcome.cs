@@ -22,7 +22,7 @@ public class Dialog_Welcome : Window
         if (settings.MissingWith(UnwrittenMod.ShownPath(settings)) is { } missing)
             return settings.Untouched ? "With a Claude, ChatGPT or Google AI plan,\na free model on your own computer, or an API key." : missing;
         return service.Program == null ? $"{service.Label} is chosen, but not tested yet."
-            : $"{service.Label} was found, but not tested yet." + (service.Id == "antigravity" ? "\nAt your own risk: Google may ban you for this." : service.OnPlan ? "\nUsing a plan is at your own risk." : "");
+            : $"{service.Label} was found, but not tested yet." + (service.OnPlan ? "\nUsing a plan is at your own risk." : "");
     }
 
     public override void DoWindowContents(Rect inRect)

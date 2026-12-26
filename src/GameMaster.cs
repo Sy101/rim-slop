@@ -136,7 +136,13 @@ public class GameMaster : GameComponent
     private bool fighting;
     private readonly List<Pawn> goneMeanwhile = [];
     private bool planAgainSoon;
-    private bool readyToPlan, clicked;
+    private bool readyToPlan;
+    private Service clickedFor; // A click counts only for the service the player had then.
+    private bool Clicked
+    {
+        get => clickedFor == Settings.Current.Service;
+        set => clickedFor = value ? Settings.Current.Service : null;
+    }
     private object told;
     public ChoiceLetter_Send SendLetter;
     private float clickedAt = -1;
@@ -193,7 +199,7 @@ public class GameMaster : GameComponent
     public Rhythm Rhythm => rhythm?.Of == Backup ? rhythm : rhythm = new Rhythm(Backup);
 
     public bool Thinking => talk != null || scan != null;
-    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.askFirst && (readyToPlan || talk?.AwaitsClick == true || addOn.AwaitsClick);
+    public bool AwaitsClick => Active && Settings.Current.aiOn && Settings.Current.AskFirst && (readyToPlan || talk?.AwaitsClick == true || addOn.AwaitsClick);
     public string Problem => problem;
     public string Notes => notes;
     public int NextPlanTick => nextPlanTick;
@@ -251,7 +257,7 @@ public class GameMaster : GameComponent
     {
         if (Active) addOn.Update();
         else addOn.Stop();
-        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; writer?.Cancel(); writer = null; scan = null; readyToPlan = clicked = false; return; }
+        if (!Active || !Settings.Current.aiOn) { talk?.Cancel(); talk = null; writer?.Cancel(); writer = null; scan = null; readyToPlan = Clicked = false; return; }
         if (writer?.Poll() == true) ChapterDone();
         if (talk == null || !talk.Poll()) return;
         var done = talk;
@@ -272,8 +278,8 @@ public class GameMaster : GameComponent
         if (Settings.Current.Missing is { } missing) { PlanningFailed(missing + " See the settings.", unsent: true); return; }
         if (Settings.Current.AtLimit) { PlanningFailed(LimitText, limit: true); return; }
         if (Colony.Home == null) { nextPlanTick = Now + GenDate.TicksPerHour; return; }
-        if (Settings.Current.askFirst && !clicked) { readyToPlan = true; return; }
-        clicked = false;
+        if (Settings.Current.AskFirst && !Clicked) { readyToPlan = true; return; }
+        Clicked = false;
         try { scan = new Scan(); }
         catch (Exception e) { ReportFailed(e); }
     }
@@ -286,9 +292,9 @@ public class GameMaster : GameComponent
             var done = scan;
             scan = null;
             // Ticks run before GameComponentUpdate, so aiOn may be off already.
-            if (done.Map == null || done.Map != Colony.Home || !Settings.Current.aiOn) return;
+            if (done.Map == null || done.Map != Colony.Home || done.Service != Settings.Current.Service || !Settings.Current.aiOn) return;
             goneMeanwhile.Clear();
-            planAgainSoon = clicked = false;
+            planAgainSoon = Clicked = false;
             talk = new Conversation(this, done, done.Map);
         }
         catch (Exception e) { ReportFailed(e); }
@@ -303,7 +309,7 @@ public class GameMaster : GameComponent
 
     public static string LimitText => $"The request limit per {Settings.Current.callPeriod.ToString().ToLowerInvariant()} is reached.";
 
-    public void PlanNow(bool byPlayer = false) => (nextPlanTick, clicked) = (Now, clicked || byPlayer);
+    public void PlanNow(bool byPlayer = false) => (nextPlanTick, Clicked) = (Now, Clicked || byPlayer);
 
     // The second half of a double click is not meant for the next request.
     public bool JustClicked => UnityEngine.Time.realtimeSinceStartup < clickedAt + 0.5f;
@@ -313,7 +319,7 @@ public class GameMaster : GameComponent
         if (!AwaitsClick || JustClicked) return;
         clickedAt = UnityEngine.Time.realtimeSinceStartup;
         if (talk?.AwaitsClick == true) talk.Click();
-        else if (readyToPlan) (clicked, readyToPlan) = (true, false);
+        else if (readyToPlan) (Clicked, readyToPlan) = (true, false);
         else addOn.Click();
         TakeLetter();
     }
@@ -332,7 +338,7 @@ public class GameMaster : GameComponent
 
     private void PlanningFailed(string why, bool limit = false, bool unsent = false)
     {
-        clicked = false;
+        Clicked = false;
         bool known = (limit || unsent) && why == problem;
         problem = why;
         if (unsent) failures = Math.Max(failures, 1);

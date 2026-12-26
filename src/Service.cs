@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Unwritten;
 
-public sealed record Found(Service Service, string Address, string Model);
+public sealed record Found(string Address, string Model);
 
 public sealed record Service(string Id, string Name, string Uses, string Program, string Url, string DefaultModel, (string id, string label)[] Models)
 {
@@ -35,8 +35,6 @@ public sealed record Service(string Id, string Name, string Uses, string Program
         new("claude-key", "Claude Code", "paid API key or cloud service", "claude", null, "sonnet", ClaudeModels),
         new("openai", "OpenAI", "API key", null, "https://api.openai.com/v1", "gpt-6.2-sol",
             [("gpt-6-luna", "GPT-6 Luna"), ("gpt-6.2-sol", "GPT-6.2 Sol"), ("gpt-6.3-astra", "GPT-6.3 Astra")]),
-        new("gemini", "Google Gemini", "API key", null, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-helium",
-            [("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"), ("gemini-helium", "Gemini Helium"), ("gemini-4-carbon", "Gemini 4 Carbon")]),
         new("qwen", "Qwen", "API key, Singapore region", null, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen4-max",
             [("qwen3.8-flash", "Qwen 3.8 Flash"), ("qwen3.7-plus", "Qwen 3.7 Plus"), ("qwen4-max", "Qwen 4 Max")]),
         new("mistral", "Mistral", "API key", null, "https://api.mistral.ai/v1", "mistral-large-4-0",
@@ -58,7 +56,6 @@ public sealed record Service(string Id, string Name, string Uses, string Program
         "antigravity" => "https://antigravity.google/docs/getting-started/?tab=cli",
         "local" => "https://ollama.com/download",
         "openai" => "https://platform.openai.com/api-keys",
-        "gemini" => "https://aistudio.google.com/api-keys",
         "qwen" => "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
         "mistral" => "https://console.mistral.ai/api-keys",
         "deepseek" => "https://platform.deepseek.com/api_keys",
@@ -66,19 +63,24 @@ public sealed record Service(string Id, string Name, string Uses, string Program
         _ => null,
     };
 
-    // Antigravity comes last, because a ban is likeliest there.
-    public static async Task<Found> OnThisComputer(bool onlyLocal, Func<string, string> find, params string[] addresses)
+    // The player reads this before choosing a plan. Checked against each company's terms on 26 December 2026.
+    public string Risk => Id switch
     {
-        bool Has(string id) => !onlyLocal && find(Get(id).Program) != null;
-        foreach (string id in (string[])["claude", "codex"])
-            if (Has(id)) return new Found(Get(id), "", Get(id).DefaultModel);
+        "claude" => "The mod starts your own Claude Code and never sees your login. Anthropic has not approved it, and asks developers to use API keys instead. We know of no confirmed ban for using a plan like this, but can't rule it out.",
+        "codex" => "The mod starts your own Codex and never sees your login. OpenAI lets local and open-source apps use a plan, but says so clearly only for existing ones. We know of no confirmed ban for using a plan like this, but can't rule it out.",
+        "antigravity" => "The mod starts your own Antigravity and never sees your login. Google allows automated use, but not as a mere pipe to its models, and this mod comes close to that. Some users of similar setups report that they were suspended from Antigravity, so this is the riskiest of the three plans.",
+        _ => null,
+    };
+
+    public static async Task<Found> OnThisComputer(params string[] addresses)
+    {
         foreach (var (address, asked) in addresses.Select(address => (address, WebAi.Models(address, ""))).ToList())
         {
             // Embedding models can't write, and Ollama's cloud models run on its own servers, so the player has to pick those.
             var models = (await asked).Where(name => !name.Contains("embed", StringComparison.OrdinalIgnoreCase) && !name.EndsWith("cloud", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (models.Count > 0) return new Found(Get("local"), address, models.Count == 1 ? models[0] : "");
+            if (models.Count > 0) return new Found(address, models.Count == 1 ? models[0] : "");
         }
-        return Has("antigravity") ? new Found(Get("antigravity"), "", Get("antigravity").DefaultModel) : null;
+        return null;
     }
 
     public static Service Get(string id) => All.FirstOrDefault(each => each.Id == id) ?? All[0];

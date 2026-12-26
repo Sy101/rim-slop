@@ -31,7 +31,7 @@ public sealed class ChapterWriter
     }
 
     public static string WhyNot(GameMaster master) =>
-        !Settings.Current.aiOn ? "The AI is off." : Settings.Current.AtLimit ? GameMaster.LimitText
+        !Settings.Current.aiOn ? "The AI is off." : Settings.Current.Untouched ? Settings.NoneChosen : Settings.Current.AtLimit ? GameMaster.LimitText
         : !(master.Log.LastOrDefault(line => line.told)?.tick > Since(master)) ? "There is nothing new to tell yet." : null;
 
     private static int Since(GameMaster master) => master.Chapters.Count > 0 ? master.Chapters[^1].tick : -1;

@@ -138,6 +138,7 @@ public class Workshop : AddOn
         if (writer?.Outdated == true)
         {
             if (Settings.Current.Missing != null) return; // The player is still setting up the new service. Starting now would only give up.
+            if (writer.Counted) draft.tries--;
             Stop();
         }
         if (writer == null)

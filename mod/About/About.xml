@@ -18,9 +18,11 @@
     <li>brrainz.harmony</li>
     <li>Ludeon.RimWorld</li>
   </loadAfter>
-  <description>An AI storyteller for RimWorld. It reads what is going on in your colony and decides what happens next, using your own Claude, ChatGPT or Google AI plan (through Claude Code, Codex or Antigravity), a free open model on your own computer (through Ollama or LM Studio), or an API key.
+  <description>An AI storyteller for RimWorld. It reads what is going on in your colony and decides what happens next, using your own Claude, ChatGPT or Google AI plan (through Claude Code, Codex or Antigravity), a free open model on your own computer (through Ollama or LM Studio), or an API key. No company has approved this mod, so using a plan is at your own risk.
 
 Pick one of its storytellers: the balanced Large Language Muffalo, or one with a personality, from the forgiving Martha Mercy to the bloodthirsty Drusilla Dread. You can also write your own. Then use the Story button at the bottom of the screen to see what it is doing. If the AI is not available, a normal storyteller stands in.
+
+Free and open source (MIT licence), provided as is, without any warranty. Not affiliated with or endorsed by Anthropic, OpenAI, Google or any other AI company. You use your own account or key, and are responsible for its terms and costs.
 
 Portions of the materials used to create this content/mod are trademarks and/or copyrighted works of Ludeon Studios Inc. All rights reserved by Ludeon. This content/mod is not official and is not endorsed by Ludeon.</description>
 </ModMetaData>
