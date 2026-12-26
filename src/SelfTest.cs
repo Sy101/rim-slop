@@ -852,6 +852,14 @@ public partial class SelfTest(Game game) : GameComponent
             Set.service = "claude";
             Check(sending && !Master.Thinking && Asked == had + 1 && Master.Problem.Contains("Another AI service"), $"a plan the player has left gets no second request: {Asked - had}, {Master.Problem}");
         }
+        // A click while the game is paused is only for the service the player had then.
+        Set.askFirst = true;
+        asked = Asked;
+        Set.service = "claude-key";
+        Master.PlanNow(byPlayer: true);
+        Set.service = "claude";
+        foreach (int _ in Ticks(600)) yield return 0;
+        Check(Asked == asked && !Master.Thinking && Master.AwaitsClick, "a click for one service sends nothing to another");
         Set.askFirst = false;
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;

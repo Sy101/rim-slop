@@ -158,6 +158,7 @@ public class MainTabWindow_Story : MainTabWindow
     {
         string standIn = $"{master.Backup.LabelCap}, your backup storyteller, runs the story";
         if (!Settings.Current.aiOn) return $"{standIn}. Turn the AI on in the settings.";
+        if (Settings.Current.Untouched) return $"{standIn}. Choose an AI in the settings.";
         int left = master.NextPlanTick - Find.TickManager.TicksGame;
         string next = master.AwaitsClick ? "A request is ready. Click \"Send\" to send it." : master.Thinking ? "Waiting for its answer." : left <= 0 ? "It plans as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
         return string.Join(" ", new[] { master.Thinking ? "" : master.Problem, next, master.AiInCharge ? "" : standIn + " until then." }.Where(part => part != ""));

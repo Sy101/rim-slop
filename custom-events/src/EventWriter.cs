@@ -45,6 +45,7 @@ public sealed class EventWriter
         }
     }
     public bool AwaitsClick { get; private set; } // As in Conversation.
+    public bool Counted => counted; // As a try.
     public bool Outdated => AwaitsClick && service != Settings.Current.Service; // The player's click is not meant for that one.
     public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
 

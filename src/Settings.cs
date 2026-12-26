@@ -82,7 +82,8 @@ public class Settings : ModSettings
     public void Take(Found found)
     {
         if (!Untouched && !NeedsLocal) return;
-        (service, model, address, correctionModel) = ("local", ModelName.IsMatch(found.Model) ? found.Model : "", found.Address, "");
+        if (!Service.Local) correctionModel = ""; // Of the service before.
+        (service, model, address) = ("local", ModelName.IsMatch(found.Model) ? found.Model : "", found.Address);
     }
 
     // Why the chosen service can't be asked yet, or null.
@@ -375,7 +376,7 @@ public class UnwrittenMod : Mod
     }
 
     // What a player with a plan reads first.
-    private static string Sending(bool asks) => asks ? "Nothing is sent to the AI until you click \"Send\" (you get a notification on the right of the screen, where your events appear). You can change this under Advanced."
+    private static string Sending(bool asks) => asks ? "Nothing is sent to the AI on its own: the mod waits until you click \"Send\" (you get a notification on the right of the screen, where your events appear). You can change this under Advanced."
         : "Requests are sent by themselves, because \"Ask me before each request\" is off under Advanced.";
 
     // A plan only after the player has read what can happen.

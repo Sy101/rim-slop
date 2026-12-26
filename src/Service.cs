@@ -69,7 +69,7 @@ public sealed record Service(string Id, string Name, string Uses, string Program
     // Why a plan is at the player's own risk. They read this before they can choose it. Checked against each company's terms on 26 December 2026.
     public string Risk => Id switch
     {
-        "claude" => "The mod starts your own Claude Code and never sees your login. Anthropic has not approved it, and prefers API keys for apps. We know of no confirmed ban for using a plan like this, but can't rule it out.",
+        "claude" => "The mod starts your own Claude Code and never sees your login. Anthropic has not approved it, and asks developers to use API keys instead. We know of no confirmed ban for using a plan like this, but can't rule it out.",
         "codex" => "The mod starts your own Codex and never sees your login. OpenAI lets local and open-source apps use a plan, but says so clearly only for existing ones. We know of no confirmed ban for using a plan like this, but can't rule it out.",
         "antigravity" => "The mod starts your own Antigravity and never sees your login. Google allows automated use, but not as a mere pipe to its models, and this mod comes close to that. Some users of similar setups report that they were suspended from Antigravity, so this is the riskiest of the three plans.",
         _ => null,

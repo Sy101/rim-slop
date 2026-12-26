@@ -48,11 +48,11 @@ The Claude plan is the best tested. The Google AI plan, LM Studio and the API ke
 
 Using a plan starts that company's own program on your computer. The mod never reads your login, and tells Claude Code and Codex that it is the one asking. The Claude and ChatGPT plan services use only the plan: an API key or cloud service set up on your computer is ignored, because it would cost extra.
 
-**Use a plan at your own risk.** With a plan, nothing is sent until you click **Send**. You get a letter on the right of the screen, where your events appear, whenever the mod wants to ask something. To let it ask by itself, switch off **Ask me before each request** under **Advanced**.
+**Use a plan at your own risk.** With a plan, nothing is sent on its own: the mod waits until you click **Send**. You get a letter on the right of the screen, where your events appear, whenever it wants to ask something. To let it ask by itself, switch off **Ask me before each request** under **Advanced**.
 
 No company has approved this mod. We know of no confirmed ban for using a Claude or ChatGPT plan like this, but can't rule it out:
 
-- **Claude:** Anthropic asks developers to use API keys. Starting your own Claude Code, as this mod does, is a grey area.
+- **Claude:** Anthropic asks developers to use API keys. Starting your own Claude Code, as this mod does, is a grey area. One user of a similar app reports that their account was put on hold, for an unknown reason.
 - **ChatGPT:** OpenAI lets existing local and open-source apps use a plan through Codex, but doesn't say clearly whether new ones may.
 - **Google AI:** Google allows automated use of Antigravity, but not as a mere pipe to its models. This mod comes close to that, and some users of similar setups report that they were suspended from Antigravity.
 
@@ -345,7 +345,7 @@ Pull requests are welcome. Run both `dotnet run --project tests` and `./test.ps1
 
 ## Legal
 
-The code, texts and pictures of this mod are under the [MIT licence](LICENSE): do what you like with them, as long as you keep its text with your copy. It comes without any warranty, and you use it at your own risk. The licence covers only what is ours, not what belongs to RimWorld, such as the screenshot in `design/colony.png`. The storytellers' portraits were made with AI. RimWorld's own [licence](https://rimworldgame.com/eula/) says that mods must be free.
+The code, texts and pictures of this mod are under the [MIT licence](LICENSE): do what you like with them, but keep the licence with your copy, including the line that names this mod and links to it. That goes for forks and for mods that take over larger parts. If you publish one, please also name Unwritten and link to it in your mod's description. It comes without any warranty, and you use it at your own risk. The licence covers only what is ours, not what belongs to RimWorld, such as the screenshot in `design/colony.png`. The storytellers' portraits were made with AI. RimWorld's own [licence](https://rimworldgame.com/eula/) says that mods must be free.
 
 The add-on for custom events comes with Microsoft's Roslyn, which has its own MIT licence next to it.
 
