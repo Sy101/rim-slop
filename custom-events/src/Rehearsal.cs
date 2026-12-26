@@ -21,11 +21,12 @@ public sealed class RehearsalRun : IDisposable
     private static readonly TimeSpan MaxTime = TimeSpan.FromMinutes(30);
     private static readonly HashSet<Process> Processes = [];
 
-    private readonly string folder = Path.Combine(Path.GetTempPath(), Prefix + Environment.ProcessId);
+    private readonly string folder = Path.Combine(Path.GetTempPath(), NameFor(Environment.ProcessId.ToString()));
     private readonly string source, title;
+    private readonly int mapId;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Process process;
-    private bool disposed;
+    private bool disposed, playing;
     private Task starting;
 
     public string Broken { get; private set; }
@@ -37,7 +38,12 @@ public sealed class RehearsalRun : IDisposable
         lock (Processes) foreach (var process in Processes) Kill(process);
     };
 
-    public RehearsalRun(string source, string title) => (this.source, this.title) = (source, title);
+    public RehearsalRun(string source, string title, int mapId) => (this.source, this.title, this.mapId) = (source, title, mapId);
+
+    // The game ignores a save folder with a second "=" in it, and the hidden copy would then use the player's own.
+    public static string Refusal(string temp) => temp.Contains('=') ? "it can't be rehearsed, because the path of the folder for temporary files contains \"=\"" : null;
+
+    public static string NameFor(string processId) => Prefix + processId;
 
     // Without its graphics, the copy needs about half of what this game uses.
     public static bool EnoughMemory(out string why)
@@ -53,6 +59,7 @@ public sealed class RehearsalRun : IDisposable
     {
         if (starting == null)
         {
+            if ((Broken = Refusal(folder)) != null) return true;
             if (LongEventHandler.AnyEventNowOrWaiting || GameDataSaveLoader.SavingIsTemporarilyDisabled || Colony.Home == null) return false;
             Save();
             if (Broken != null) return true;
@@ -60,6 +67,11 @@ public sealed class RehearsalRun : IDisposable
         }
         if (!starting.IsCompleted) return false;
         if (starting.IsFaulted) { Broken = "the hidden copy of the game did not start: " + Text.Clean(starting.Exception.GetBaseException().Message, 150); return true; }
+        if (!playing && File.Exists(Path.Combine(folder, "report.json")))
+        {
+            playing = true;
+            clock.Restart(); // Many mods take long to load, which is not the event's fault.
+        }
         bool late = clock.Elapsed > MaxTime;
         if (!process.HasExited && !late) return false;
         Read(late);
@@ -119,6 +131,7 @@ public sealed class RehearsalRun : IDisposable
     {
         File.WriteAllText(Path.Combine(folder, "event.cs"), source);
         File.WriteAllText(Path.Combine(folder, "title.txt"), title);
+        File.WriteAllText(Path.Combine(folder, "map.txt"), mapId.ToString());
         string config = Path.Combine(folder, "Config"), own = GenFilePaths.ConfigFolderPath;
         Directory.CreateDirectory(config);
         foreach (var file in SettingsFiles().Select(name => new FileInfo(Path.Combine(own, name))).Where(file => file.Exists && file.Length < 5_000_000)) file.CopyTo(Path.Combine(config, file.Name), true);
@@ -193,7 +206,20 @@ public sealed class RehearsalRun : IDisposable
 [HarmonyPatch(typeof(GenScene), nameof(GenScene.GoToMainMenu))]
 public static class LeavingTheGame
 {
-    public static void Prefix() => Workshop.Current?.Stop();
+    public static void Prefix()
+    {
+        if (Rehearsal.On) Process.GetCurrentProcess().Kill(); // The game goes there when it can't load a colony.
+        Workshop.Current?.Stop();
+    }
+}
+
+// Hives, tunnels and the like bring their enemies long after the event placed them.
+[HarmonyPatch(typeof(Thing), nameof(Thing.DoTick))]
+public static class LateArrivals
+{
+    public static bool Prepare() => Rehearsal.On;
+    public static void Prefix(Thing __instance, out int __state) => __state = Rehearsal.IsOwn(__instance) ? Rehearsal.NextThing : -1;
+    public static void Postfix(int __state) { if (__state >= 0) Rehearsal.Claim(__state); }
 }
 
 public static class Rehearsal
@@ -211,20 +237,28 @@ public static class Rehearsal
     private static string stage = "";
     private static bool threat;
 
+    private static readonly AccessTools.FieldRef<UniqueIDsManager, int> NextThingId = AccessTools.FieldRefAccess<UniqueIDsManager, int>("nextThingID");
+    private static readonly HashSet<int> LoggedOnce = (HashSet<int>)AccessTools.Field(typeof(Log), "usedKeys").GetValue(null);
+
+    private static readonly Stopwatch Pace = new();
     private static int mapId;
-    private static HashSet<int> strangers;
-    private static readonly Dictionary<int, float> Enemies = [];
-    private static readonly Dictionary<int, string> EnemyNames = [];
-    private static float items;
+    private static HashSet<int> own = []; // Only what the event made or turned is judged: raids, hives and quests come by themselves too.
+    private static Dictionary<int, (string name, float worth)> enemies = [];
+    private static readonly Dictionary<string, (HashSet<int> own, Dictionary<int, (string name, float worth)> enemies)> Saved = [];
+    private static float gifts;
     private static float limit; // The most that Points has been: it falls as soon as the enemies hurt someone.
     private static readonly Dictionary<int, Dictionary<string, string>> memories = [];
 
     private static string InFolder(string name) => Path.Combine(GenFilePaths.SaveDataFolderPath, name);
     private static Workshop Workshop => Workshop.Current;
 
+    public static bool InOwnFolder(string folder, string parent) => int.TryParse(parent, out _) && Path.GetFileName(folder) == RehearsalRun.NameFor(parent);
+
     public static void Watchdog()
     {
-        if (!int.TryParse(Environment.GetEnvironmentVariable("UNWRITTEN_PARENT"), out int parent)) return;
+        string id = Environment.GetEnvironmentVariable("UNWRITTEN_PARENT");
+        if (!InOwnFolder(GenFilePaths.SaveDataFolderPath, id)) Process.GetCurrentProcess().Kill(); // It would play with the player's own saves.
+        int parent = int.Parse(id);
         new Thread(() =>
         {
             while (Clock.Elapsed.TotalMinutes < 35)
@@ -260,8 +294,9 @@ public static class Rehearsal
     private static IEnumerable<int> Script()
     {
         Stage("before");
-        DebugSettings.enableStoryteller = false; // Raids and allies that come by themselves would count as the event's.
-        // Nor may the man in black, who comes through the queue. Also out of the def, because every load builds the storyteller anew.
+        Clock.Restart();
+        DebugSettings.enableStoryteller = false; // Raids and allies that come by themselves would get in the event's way.
+        // So would the man in black, who comes through the queue. Also out of the def, because every load builds the storyteller anew.
         Find.Storyteller.storytellerComps.RemoveAll(comp => comp is StorytellerComp_Triggered);
         Find.Storyteller.def.comps.RemoveAll(comp => comp is StorytellerCompProperties_Triggered);
         string source = File.ReadAllText(InFolder("event.cs")), code = EventBuilder.Fingerprint(source), title = File.ReadAllText(InFolder("title.txt"));
@@ -270,16 +305,15 @@ public static class Rehearsal
         if (built.Broken != null) Problems.Add(built.Broken);
         if (Problems.Count > 0) yield break;
         Workshop.Clear();
-        var clock = Stopwatch.StartNew();
+        Pace.Restart();
         foreach (int _ in Ticks(WarmUpTicks)) yield return 0;
-        double normalSpeed = clock.Elapsed.TotalMilliseconds / WarmUpTicks;
+        double normalSpeed = Pace.Elapsed.TotalMilliseconds / WarmUpTicks;
+        Save("without");
         NewErrors();
 
         Stage("when it began");
-        var map = Colony.Home;
-        strangers = map.mapPawns.AllPawnsSpawned.Select(pawn => pawn.thingIDNumber).ToHashSet();
+        var map = Colony.HomeOf(int.Parse(File.ReadAllText(InFolder("map.txt"))));
         mapId = map.uniqueID;
-        items = Items(map);
         int id = Workshop.Start(code, title, map).id;
         foreach (int _ in Hour()) yield return 0;
 
@@ -287,39 +321,33 @@ public static class Rehearsal
         foreach (int _ in SaveAndLoad("middle")) yield return 0;
         Stage("while it went on");
         int passed = 1;
-        clock.Restart();
+        Pace.Restart();
         for (int attempt = 0; attempt < 3; attempt++)
         {
             if (attempt > 0)
             {
                 foreach (int _ in Load("middle")) yield return 0;
-                Enemies.Clear();
                 passed = 1;
-                clock.Restart();
+                Pace.Restart();
             }
             for (; Question(id) == null && Workshop.Running.Count > 0 && Clock.Elapsed.TotalMinutes < MaxMinutes; passed++) foreach (int _ in Hour()) yield return 0;
+            if (Question(id) == null && Workshop.Running.Count > 0) TooSlow();
             Story.Add($"try {attempt + 1}: {(Question(id) is { } asked ? "asked \"" + asked.title + "\"" : "ended")} after {passed} hours. {WhatHappened(id)}");
             if (Question(id) != null || !source.Contains("Ask(")) break;
             if (attempt == 2) Problems.Add($"the question in Ask never came in three tries, so nothing after it could be tested. {Story[^1]}");
         }
         if (Problems.Count > 0) yield break;
-        CheckSpeed(clock, passed - 1, normalSpeed, "");
-        var before = Enemies.ToDictionary(pair => pair.Key, pair => pair.Value);
+        CheckSpeed(passed - 1, normalSpeed, "");
         if (Question(id) != null) foreach (int _ in SaveAndLoad("question")) yield return 0;
 
         List<string> options = Question(id) is { } open ? [.. open.options, ""] : [null];
         for (int i = 0; i < options.Count; i++)
         {
             string answer = options[i] == null ? "" : options[i] == "" ? " after no answer" : $" after the answer \"{options[i]}\"";
-            if (i > 0)
-            {
-                foreach (int _ in Load("question")) yield return 0;
-                Enemies.Clear();
-                foreach (var pair in before) Enemies.Add(pair.Key, pair.Value);
-            }
+            if (i > 0) foreach (int _ in Load("question")) yield return 0;
             Stage("while it went on" + answer);
             if (options[i] != null) Pick(id, options[i]);
-            clock.Restart();
+            Pace.Restart();
             int hours = 0, most = RunningEvent.MaxDays * 24 - passed + 8;
             for (int rest = 0; hours < most && rest < 6 && Clock.Elapsed.TotalMinutes < MaxMinutes; hours++)
             {
@@ -327,17 +355,23 @@ public static class Rehearsal
                 if (Question(id) is { } next && Rand.Chance(0.3f)) Pick(id, next.options.RandomElementWithFallback(""));
                 if (Workshop.Running.Count == 0) rest++;
             }
-            if (Clock.Elapsed.TotalMinutes >= MaxMinutes && (Workshop.Running.Count > 0 || i < options.Count - 1)) { Stage("slow"); Process.GetCurrentProcess().Kill(); }
-            CheckSpeed(clock, hours, normalSpeed, answer);
-            Story.Add($"over{answer}, {hours} hours later. Enemies {Enemies.Values.Sum():0} points. {WhatHappened(id)}");
+            if (Clock.Elapsed.TotalMinutes >= MaxMinutes && (Workshop.Running.Count > 0 || i < options.Count - 1)) TooSlow();
+            CheckSpeed(hours, normalSpeed, answer);
+            Story.Add($"over{answer}, {hours} hours later. Enemies {enemies.Values.Sum(enemy => enemy.worth):0} points. {WhatHappened(id)}");
             Stage("when it was saved and loaded afterwards" + answer);
             foreach (int _ in SaveAndLoad("end")) yield return 0;
         }
     }
 
-    private static void CheckSpeed(Stopwatch clock, int hours, double normal, string answer)
+    private static void TooSlow()
     {
-        double speed = clock.Elapsed.TotalMilliseconds / Math.Max(1, hours * GenDate.TicksPerHour);
+        Stage("slow");
+        Process.GetCurrentProcess().Kill();
+    }
+
+    private static void CheckSpeed(int hours, double normal, string answer)
+    {
+        double speed = Pace.Elapsed.TotalMilliseconds / Math.Max(1, hours * GenDate.TicksPerHour);
         if (hours >= 6 && speed > normal * 3 + 5) Problems.Add($"the game became much slower{answer}: {speed:0.0} instead of {normal:0.0} ms per tick");
     }
 
@@ -378,23 +412,38 @@ public static class Rehearsal
     private static IEnumerable<int> Hour()
     {
         foreach (int _ in Ticks(GenDate.TicksPerHour)) yield return 0;
-        foreach (string error in NewErrors()) Problems.Add($"{stage}, the game reported an error: {error}");
+        var wrong = new List<string>();
         if (Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().Any(letter => Workshop.Running.All(run => run.id != letter.run)))
-            Problems.Add($"{stage}, the event ended while its question was still open, so the answer would do nothing");
-        if (Place is not { } map) yield break;
-
-        foreach (var pawn in map.mapPawns.AllPawnsSpawned) if (IsEnemy(pawn) && !strangers.Contains(pawn.thingIDNumber))
+            wrong.Add($"{stage}, the event ended while its question was still open, so the answer would do nothing");
+        if (Place is { } map)
         {
-            EnemyNames[pawn.thingIDNumber] = $"{pawn.kindDef.defName} of {pawn.Faction?.Name ?? "nobody"}{(pawn.InMentalState ? " in " + pawn.MentalStateDef.defName : "")}";
-            Enemies.TryAdd(pawn.thingIDNumber, pawn.kindDef.combatPower * (pawn.genes?.Xenotype?.combatPowerFactor ?? 1));
+            CountEnemies();
+            float worth = enemies.Values.Sum(enemy => enemy.worth), normal = StorytellerUtility.DefaultThreatPointsNow(map);
+            threat |= worth > normal * 0.5f;
+            if (worth > limit * 1.15f + 30) wrong.Add($"{stage}, too strong: its enemies cost {worth:0} points together, and Points is {limit:0} here: {string.Join(", ", enemies.Values.Select(enemy => $"{enemy.name} {enemy.worth:0}").Take(15))}");
+            if (gifts > Steps.GiftLimit(map) * 1.2f) wrong.Add($"{stage}, too generous: it gave things worth {gifts:0} silver within an hour, the limit is {Steps.GiftLimit(map):0}");
+            gifts = 0;
         }
-        float enemies = Enemies.Values.Sum(), normal = StorytellerUtility.DefaultThreatPointsNow(map);
-        threat |= enemies > normal * 0.5f;
-        if (enemies > limit * 1.15f + 30) Problems.Add($"{stage}, too strong: its enemies cost {enemies:0} points together, and Points is {limit:0} here: {string.Join(", ", EnemyNames.Where(pair => Enemies.ContainsKey(pair.Key)).Select(pair => $"{pair.Value} {Enemies[pair.Key]:0}").Take(15))}");
+        foreach (int _ in CheckErrors()) yield return 0;
+        Problems.UnionWith(wrong); // Not before: a problem ends the rehearsal at the next pause, and the errors would be missing.
+    }
 
-        float now = Items(map);
-        if (now - items > Steps.GiftLimit(map) * 1.2f) Problems.Add($"{stage}, too generous: things worth {now - items:0} silver appeared within an hour, the limit is {Steps.GiftLimit(map):0}");
-        items = now;
+    public static int NextThing => NextThingId(Find.UniqueIDsManager);
+    public static bool IsOwn(Thing thing) => own.Contains(thing.thingIDNumber);
+
+    public static void Claim(int first)
+    {
+        int next = NextThing;
+        if (next == first) return;
+        own.UnionWith(Enumerable.Range(first, next - first));
+        CountEnemies(); // At once: a raid can be beaten within the hour.
+    }
+
+    private static void CountEnemies()
+    {
+        if (Place is not { } map) return;
+        foreach (var pawn in map.mapPawns.AllPawns) if (IsOwn(pawn) && IsEnemy(pawn))
+            enemies.TryAdd(pawn.thingIDNumber, ($"{pawn.kindDef.defName} of {pawn.Faction?.Name ?? "nobody"}{(pawn.InMentalState ? " in " + pawn.MentalStateDef.defName : "")}", pawn.kindDef.combatPower * (pawn.genes?.Xenotype?.combatPowerFactor ?? 1)));
     }
 
     private static Map Place => Find.Maps.Find(map => map.uniqueID == mapId);
@@ -414,22 +463,32 @@ public static class Rehearsal
         var map = run.Map;
         int alive = Alive();
         limit = Math.Max(limit, run.Points);
-        float buildings = map.wealthWatcher.WealthBuildings;
+        float items = Items(map), buildings = map.wealthWatcher.WealthBuildings;
+        int first = NextThing;
         var calm = map.mapPawns.AllPawnsSpawned.Where(pawn => !IsEnemy(pawn)).ToList();
         string problem = run.Call(part);
-        strangers.ExceptWith(calm.Where(IsEnemy).Select(pawn => pawn.thingIDNumber));
+        own.UnionWith(calm.Where(IsEnemy).Select(pawn => pawn.thingIDNumber));
+        Claim(first);
+        CountEnemies();
+        gifts += Items(map) - items;
         memories[run.id] = run.memory;
         if (problem != null) Problems.Add($"{stage}: {problem}");
         if (Alive() < alive) Problems.Add($"{stage}, it killed or removed {alive - Alive()} colonists directly");
-        map.wealthWatcher.ForceRecount(true);
         if (map.wealthWatcher.WealthBuildings < buildings * 0.85f) Problems.Add($"{stage}, it destroyed a large part of the colony's buildings directly");
         return problem;
     }
 
     private static IEnumerable<int> SaveAndLoad(string name)
     {
-        GameDataSaveLoader.SaveGame(name);
+        Save(name);
         foreach (int _ in Load(name)) yield return 0;
+        foreach (int _ in CheckErrors()) yield return 0;
+    }
+
+    private static void Save(string name)
+    {
+        GameDataSaveLoader.SaveGame(name);
+        Saved[name] = ([.. own], new(enemies));
     }
 
     private static IEnumerable<int> Load(string name)
@@ -437,14 +496,39 @@ public static class Rehearsal
         GameDataSaveLoader.LoadGame(name);
         yield return 0;
         while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-        foreach (string error in NewErrors()) Problems.Add($"{stage}, the game reported an error: {error}");
-        if (Place is { } map) items = Items(map);
+        (own, enemies) = ([.. Saved[name].own], new(Saved[name].enemies));
     }
+
+    // Other mods have errors of their own. So the same time is played without the event, and only what doesn't show up there is its fault.
+    private static IEnumerable<int> CheckErrors()
+    {
+        var found = NewErrors();
+        if (found.Count == 0) yield break;
+        string was = stage;
+        int until = Find.TickManager.TicksGame + GenDate.TicksPerDay; // Chance falls differently each time, so theirs may come later.
+        Pace.Stop();
+        Save("with");
+        found.AddRange(NewErrors());
+        Stage("before"); // The event is not to blame for a crash here.
+        foreach (int _ in Load("without")) yield return 0;
+        KnownErrors.ExceptWith(found.Select(Kind));
+        LoggedOnce.Clear();
+        foreach (int _ in Ticks(until - Find.TickManager.TicksGame)) yield return 0;
+        Save("without"); // The next time goes on from here.
+        NewErrors();
+        Stage(was);
+        found.RemoveAll(error => KnownErrors.Contains(Kind(error)));
+        Problems.UnionWith(found.Take(5).Select(error => $"{stage}, the game reported an error: {Text.Clean(error, 500)}"));
+        if (found.Count > 0) yield break;
+        foreach (int _ in Load("with")) yield return 0;
+        Pace.Start();
+    }
+
+    private static string Kind(string error) => Regex.Replace(error.Split('\n')[0], @"\d+", "#");
 
     private static List<string> NewErrors()
     {
-        var found = Log.Messages.Where(message => message.type == LogMessageType.Error)
-            .Where(message => KnownErrors.Add(Regex.Replace(message.text.Split('\n')[0], @"\d+", "#"))).Select(message => Text.Clean(message.text, 500)).Take(5).ToList();
+        var found = Log.Messages.Where(message => message.type == LogMessageType.Error).Select(message => message.text).Where(text => KnownErrors.Add(Kind(text))).ToList();
         Log.Clear();
         Log.ResetMessageCount();
         return found;

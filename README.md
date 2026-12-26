@@ -308,7 +308,7 @@ Leave out both options if you use Steam's default folder. `HarmonyDir` is only n
 |---|---|
 | `dotnet run --project tests` | Seconds, without the game: talking to AI services, reading answers, and what custom events may do. Build both mods first |
 | `./test.ps1` | About a minute, in the real game with a fake AI and its own save folder. Unwritten alone, without the add-on |
-| `./test.ps1 -Custom` | About four minutes: a custom event from idea to event, with a real rehearsal. Then the same colony without the add-on, and with it again |
+| `./test.ps1 -Custom` | About five minutes: a custom event from idea to event, with real rehearsals. Then the same colony without the add-on, and with it again |
 | `./test.ps1 -Live` | A few days with the real Claude Code. Uses your plan |
 | `./test.ps1 -Long` | A developed colony plays 30 days by itself with the real Claude Code. Uses your plan. Add `-Fake` for a free run with a fake AI |
 | `dotnet run --project tests -- ask claude haiku low report.txt` | Sends one saved report to a real service and prints the answer. Set `UNWRITTEN_PERSONALITY` to a name such as `Unwritten_Martha` to ask as that storyteller. `./test.ps1` leaves reports in `%TEMP%\unwritten-test\<your checkout>\test\fake\prompt-*.txt`. An API key goes in `UNWRITTEN_KEY` |

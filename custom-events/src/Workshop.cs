@@ -289,6 +289,7 @@ public class Workshop : AddOn
     {
         drafts.Clear();
         running.Clear();
+        foreach (var letter in Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().ToList()) letter.Withdraw();
     }
 
     public override void ExposeData()

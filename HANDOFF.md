@@ -226,7 +226,9 @@ Recipes only combine what we built. As a last resort the AI may also invent an e
 - They use the service the player chose. The models for writing and for fixing them can be set on their own.
 - They may only use half of the request limit, the rest is for planning. After each one, made or given up, the next idea waits a week.
 - Nobody plays in the hidden copy, so what depends on the player (rescuing, capturing) is not rehearsed, only the answers to letters are.
-- In the hidden copy no storyteller sends anything, and the man in black stays away too. What comes by itself would count as the event's own: his gear made a good event "too generous".
+- In the hidden copy no storyteller sends anything, and the man in black stays away too. They would get in the event's way.
+- **What counts as the event's:** gifts are what the colony owns more right after a call of the event than right before it. Enemies are those it made or turned in a call, and those that come out of things it placed (hives). What fallen enemies drop, what the colony makes, and raids, hives and quests that come by themselves don't count. A new error is checked by playing the same time once more without the event: if it shows up there too, it belongs to another mod.
+- So these slip through: valuables that a visitor the event sent only drops later, and enemies that come later through a quest or a condition on the map it started.
 - The hidden copy loads "autostart" by itself, which needs dev mode in its own Prefs. In a small colony it was ready after 10 s and used 1 GB instead of 2.
 - `LongEventHandler` waits until the window is drawn, so never use it for something that must also work while the screen is locked. The hidden copy never draws, so it empties the text, otherwise the first autosave would block it forever.
 - The hidden copy gets the settings of a mod only if none of its code names a network class (`CanGoOnline`), because API keys look like any other setting. So RimTalk, Camera+ and our own mod run with their defaults there. Any other file in the config folder stays behind too, also those a mod names itself.
