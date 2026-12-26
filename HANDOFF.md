@@ -28,10 +28,10 @@ Gaps our mod should avoid:
 One small test decision each on Haiku and Sonnet took about 3 seconds through headless Claude Code. A real colony summary will be larger. Flags used:
 
 ```
-claude -p "<colony summary>" --model haiku --effort low --safe-mode --tools "" --strict-mcp-config --no-session-persistence --system-prompt "<storyteller rules>" --output-format json --json-schema "<schema>"
+claude -p --model haiku --effort low --safe-mode --tools "" --strict-mcp-config --no-session-persistence --system-prompt "<storyteller rules>" --input-format stream-json --output-format stream-json --verbose --json-schema "<schema>"
 ```
 
-The answer is in the `structured_output` field.
+The report goes in as one JSON line on the input. The answer is in the `structured_output` field of the line with `"type":"result"`.
 
 ### Other AI services
 Checked on 24 December 2026. The list is in `Service.cs`.
@@ -242,6 +242,15 @@ A small loop of our own. The AI answers each round with either lookups (a coloni
 Claude Code is used only as "text in, JSON out", with its own tools switched off, so no MCP server is needed. Codex and Antigravity are used the same way.
 
 Tested outside the game: 4 of 4 runs gave a valid recipe first time, in 8 to 13 seconds. Sonnet used one lookup round each time; Haiku used none.
+
+### Saving tokens
+Looked into on 26 December 2026, with real requests to Claude Code 2.1.358. The report is about two thirds of what a plan costs and the answer most of the rest. The rules cost next to nothing while they are cached, so shortening them, or sending parts of them only sometimes, is not worth it.
+
+- **The same facts, written shorter:** a line of the report can begin with a heading and a line break. Lines with the same heading (a mod, a day) go below it together (`Briefing.UnderHeadings`). The size limits still count the heading for every line. Otherwise older entries would fill the room, and nothing would be saved.
+- **Follow-ups:** what is added to a talk is a part of its own (`Programs.Ask`), because Claude's cache matches only whole parts. As one text that grows, the report was paid again with every lookup and correction. The web services and the other programs still get one text.
+- **Session title:** Claude Code sends the whole report a second time, to Haiku, to give the session a name. `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` stops it.
+- **Cache for 5 minutes, not an hour** (`CLAUDE_CODE_PROMPT_CACHE_TTL`): on a plan, Claude Code pays twice the price to keep something for an hour, and 1.25 times for 5 minutes. Only the rules are used again by the next plan. A plan comes about every 0.7 days of the game, which is 12 minutes at normal speed, 4 at fast and 2 at the fastest, pauses not counted. The input costs about a third less if the next plan comes within 5 minutes, and a little more if it takes longer.
+- **Not known:** how much a plan's limits count what is read from the cache. Anthropic doesn't say.
 
 ### What it costs with an API key
 - **Tokens, not guesses:** every answer says how many tokens it used, also a useless one. Claude Code (`modelUsage`, with `costBasis`) and OpenRouter (`usage.cost`) report the amount too. For the others the price list is in `Costs.cs`, with its sources and date. Look the prices up again now and then, and when a model is added. Without a price only the tokens are shown.
