@@ -61,7 +61,8 @@ public static class Programs
         Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1" or ".js";
 
     // Never throws: every problem comes back as AiReply.Error. "heard" gets what came back, word for word.
-    public static async Task<AiReply> Ask(Service service, string program, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
+    // "talk" is the report and what was added to it since, each part as it was sent before: Claude then reads the earlier ones from its cache, which costs much less.
+    public static async Task<AiReply> Ask(Service service, string program, string model, string effort, string rules, string schema, IReadOnlyList<string> talk, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
     {
         try
         {
@@ -74,14 +75,18 @@ public static class Programs
                 [
                     .. NoSettings(service), "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
                     "--disable-slash-commands", "--no-session-persistence", "--system-prompt", rules,
-                    "--output-format", "json", "--json-schema", schema,
+                    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", schema,
                 ],
             };
+            string message = string.Concat(talk);
             // Antigravity has no place for rules, and reads one JSON message per line.
             if (service.Id == "antigravity")
                 message = new JsonObject { ["event"] = "user", ["message"] = new JsonObject { ["content"] = $"{Protocol.InText(rules, schema)}\n\n=== THE REPORT ===\n{message}" } }.ToJsonString() + "\n";
+            else if (service.Program == "claude")
+                message = new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = new JsonArray([.. talk.Select(part => new JsonObject { ["type"] = "text", ["text"] = part })]) } }.ToJsonString() + "\n";
 
             var (output, errors, exitCode) = await Run(service, program, arguments, message, timeout, cancel);
+            if (service.Program == "claude") output = LastWord(output);
             heard?.Invoke($"(code {exitCode}) {output}\n{errors}");
             return service.Id switch
             {
@@ -280,6 +285,13 @@ public static class Programs
         if (service.Models.Any(each => each.id == model)) model += "-" + (effort is "xhigh" or "max" ? "high" : effort);
         const string NoTools = """{"toolPermission":"strict","permissions":{"allow":[],"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}""";
         return ["--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--no-server", "--model", model, "--settings", NoTools];
+    }
+
+    // Claude Code tells in one JSON line each what it does. Only the result counts, or what is no such line if it never got that far.
+    private static string LastWord(string output)
+    {
+        var lines = output.Split('\n');
+        return lines.LastOrDefault(line => line.Contains("\"type\":\"result\"")) ?? string.Join('\n', lines.Where(line => !line.StartsWith('{')));
     }
 
     public static AiReply ReadClaude(string name, string output, string errors, int exitCode)

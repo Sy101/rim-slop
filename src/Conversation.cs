@@ -42,7 +42,7 @@ public sealed class Conversation
     private readonly GameMaster master;
     private readonly Scan scan;
     private readonly Map map;
-    private readonly StringBuilder message = new();
+    private readonly List<string> talk = []; // The report, and then a part for each time the AI is asked again.
     private readonly CancellationTokenSource cancel = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly int condensedUntil;
@@ -72,7 +72,7 @@ public sealed class Conversation
         (this.master, this.scan, this.map, rules, schema) = (master, scan, map, Protocol.RulesFor(master.Personality), Protocol.Schema);
         master.AddOn.Offer(ref rules, ref schema);
         if (heard.Count > 0) (rules, schema) = (rules + Protocol.AnswerRulesFor(heard.Any(plea => !plea.Direct), heard.Any(plea => plea.Direct)), Protocol.WithAnswer(schema));
-        message.Append(Briefing.Write(master, scan, map, out condensedUntil)).Append(master.Prayers.Report(heard));
+        talk.Add(Briefing.Write(master, scan, map, out condensedUntil) + master.Prayers.Report(heard));
         Send();
     }
 
@@ -128,11 +128,12 @@ public sealed class Conversation
         if (clock.Elapsed > 2.5 * planning.timeout) { Problem = "Planning took too long."; return; }
         if (missing != null) { (Problem, Unsent) = (missing + " See the settings.", true); return; }
         if (!Settings.Current.TryUseCall()) { (Problem, HitLimit) = (GameMaster.LimitText, true); return; }
-        string text = message.ToString();
+        string[] parts = [.. talk];
+        string text = string.Concat(parts);
         var (model, effort, timeout) = corrected ? correcting : planning;
         var asking = asked = ProblemReport.Sent(corrected ? "Correcting a plan" : lookupRounds > 0 ? "Planning, after a lookup" : "Planning", service, program, model, effort, text);
         waiting = asking.Reply = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, rules, schema, text, timeout, cancel.Token, asking.Hear)
+            ? Programs.Ask(service, program, model, effort, rules, schema, parts, timeout, cancel.Token, asking.Hear)
             : WebAi.Ask(service.Name, address, key, model, effort, rules, schema, text, timeout, cancel.Token, asking.Hear));
     }
 
@@ -143,9 +144,8 @@ public sealed class Conversation
         {
             // Never a plan, whatever else is in it: it would leave the day without events, and maybe wipe the notes.
             if (lookupRounds++ == MaxLookupRounds) { Problem = "The AI kept asking for details instead of making a plan."; return; }
-            message.Append("\n\n=== YOU ASKED, HERE ARE THE RESULTS ===");
-            foreach (var lookup in lookups) message.Append('\n').Append(Briefing.Lookup(lookup, master, scan));
-            message.Append(lookupRounds == MaxLookupRounds ? "\n\nNo more lookups now. Answer with a plan." : "\n\nAnswer with a plan, or look up more.");
+            talk.Add("\n\n=== YOU ASKED, HERE ARE THE RESULTS ===" + string.Concat(lookups.Select(lookup => "\n" + Briefing.Lookup(lookup, master, scan)))
+                + (lookupRounds == MaxLookupRounds ? "\n\nNo more lookups now. Answer with a plan." : "\n\nAnswer with a plan, or look up more."));
             SendNext();
             return;
         }
@@ -156,8 +156,8 @@ public sealed class Conversation
         {
             corrected = true;
             firstAnswer = answer;
-            message.Append("\n\n=== YOUR PLAN ===\n").Append(answer.ToJsonString()).Append("\n\n=== MISTAKES ===\n- ").Append(string.Join("\n- ", errors.Take(15)))
-                .Append("\n\nSend the whole plan again with these fixed. This is the last chance: events that are still wrong are replaced by an ordinary one.");
+            talk.Add($"\n\n=== YOUR PLAN ===\n{answer.ToJsonString()}\n\n=== MISTAKES ===\n- {string.Join("\n- ", errors.Take(15))}"
+                + "\n\nSend the whole plan again with these fixed. This is the last chance: events that are still wrong are replaced by an ordinary one.");
             SendNext();
             return;
         }

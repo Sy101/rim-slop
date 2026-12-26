@@ -38,19 +38,21 @@ public static class EventCompiler
         var tree = CSharpSyntaxTree.ParseText(source, options);
         var root = tree.GetCompilationUnitRoot();
         CheckSource(root, problems);
-        if (problems.Count > 0) return (null, problems, names);
 
         var compilation = CSharpCompilation.Create("UnwrittenEvent" + Guid.NewGuid().ToString("N"), [CSharpSyntaxTree.ParseText(Usings, options), tree],
             references.Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, allowUnsafe: false, nullableContextOptions: NullableContextOptions.Disable));
         var errors = compilation.GetDiagnostics().Where(found => found.Severity == DiagnosticSeverity.Error).ToList();
-        if (errors.Count > 0) return (null, errors.Take(20).Select(error => Describe(error, tree)).ToList(), names);
+        problems.AddRange(errors.Take(20).Select(error => Describe(error, tree)));
+        bool broken = problems.Count > 0;
 
         var model = compilation.GetSemanticModel(tree);
-        CheckWrites(root, model, problems);
+        if (errors.Count == 0) CheckWrites(root, model, problems);
         foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             if (model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: "Def", TypeArguments: [var type] } && call.ArgumentList.Arguments is [{ Expression: LiteralExpressionSyntax { Token.Value: string name } }])
                 names.Add((type.ToDisplayString(), name));
+        // The AI gets everything that can be known at once, because each round is a request. The rest needs a finished library.
+        if (broken) return (null, problems.Distinct().ToList(), names);
 
         var guarded = compilation.ReplaceSyntaxTree(tree, CSharpSyntaxTree.Create((CompilationUnitSyntax)new Guards(model).Visit(root), options));
         using var stream = new MemoryStream();

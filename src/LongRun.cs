@@ -319,9 +319,10 @@ public partial class SelfTest
         private static bool Prepare() => Long;
 
         // Runs in the background.
-        private static void Postfix(string rules, string schema, string message, ref Task<AiReply> __result)
+        private static void Postfix(string rules, string schema, IReadOnlyList<string> talk, ref Task<AiReply> __result)
         {
             int number;
+            string message = string.Concat(talk);
             lock (Shots) { number = ++run.requests; run.sent += rules.Length + schema.Length + message.Length; }
             string plans = Path.Combine(LongFolder, "plans");
             File.WriteAllText(Path.Combine(plans, "rules.txt"), rules + "\n\n" + schema);
