@@ -147,17 +147,15 @@ public static class Catalog
     {
         string line = def.defName;
         string label = Text.Clean(def.label, 50);
-        if (label != "" && Text.Plain(label) != Text.Plain(def.defName)) line += " - " + label;
+        if (label != "" && !Text.Plain(def.defName).EndsWith(Text.Plain(label), StringComparison.Ordinal)) line += " - " + label;
         if (def is IncidentDef incident)
         {
             line += incident.category == IncidentCategoryDefOf.ThreatBig ? " [big threat]"
                 : incident.category == IncidentCategoryDefOf.ThreatSmall ? " [small threat]"
                 : incident.diseaseIncident != null ? " [disease]" : "";
             if (TakesFaction(incident)) line += " [faction]";
-            if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)}) {Text.Clean(incident.letterText, 90)}";
         }
-        else if (!FromTheGame(def)) line += $" (mod: {Text.Clean(def.modContentPack?.Name, 40)})";
-        return line.Trim();
+        return line;
     }
 
     public static bool FromTheGame(Def def) => def.modContentPack == null || def.modContentPack.IsOfficialMod;

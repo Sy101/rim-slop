@@ -17,7 +17,7 @@ using System.Xml;
 using Unwritten;
 
 if (args is ["--setting-sources", "", "auth", "status"] or ["auth", "status"] or ["login", "status" or "--status"]) return FakeSignIn(args[^1] == "--status" ? "antigravity" : args[0] == "login" ? "codex" : "claude");
-if (args is ["app-server", ..] || args.Contains("--verbose")) return FakeLimits(args[0] == "app-server", args);
+if (args is ["app-server", ..] || args.Contains("--verbose") && !args.Contains("--json-schema")) return FakeLimits(args[0] == "app-server", args);
 if (args.Length > 0 && args[0] is "--setting-sources" or "-p" or "exec" or "--input-format") return FakeProgram(args);
 if (args.Length == 5 && args[0] is "ask" or "ask-custom") return await AskReal(args[1], args[2], args[3], args[4], args[0] == "ask-custom");
 return await Checks();
@@ -33,12 +33,14 @@ static async Task<int> AskReal(string id, string model, string effort, string re
     string schema = custom ? EventProtocol.WithCustom(Protocol.Schema) : Protocol.Schema;
     if (prayed || written) schema = Protocol.WithAnswer(schema);
     var reply = service.Program != null
-        ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default)
+        ? await Programs.Ask(service, Programs.Find(service.Program, ""), model, effort, rules, schema, TalkIn(text), TimeSpan.FromSeconds(600), default)
         : await WebAi.Ask(service.Name, address, Environment.GetEnvironmentVariable("UNWRITTEN_KEY") ?? "", model, effort, rules, schema, text, TimeSpan.FromSeconds(600), default);
     Console.OutputEncoding = new UTF8Encoding(false);
     Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s\n{reply.Error}{reply.Answer}");
     return reply.Error == null ? 0 : 1;
 }
+
+static string[] TalkIn(string text) => Regex.Split(text, @"(?=\n\n=== (?:YOU ASKED|YOUR PLAN))");
 
 static Dictionary<string, string> Personalities()
 {
@@ -75,10 +77,18 @@ static int FakeProgram(string[] args)
     string folder = Environment.GetEnvironmentVariable("UNWRITTEN_FAKE") ?? throw new Exception("UNWRITTEN_FAKE is not set");
     Console.OutputEncoding = new UTF8Encoding(false);
     string prompt = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8).ReadToEnd();
+    bool claude = args[0] is "--setting-sources" or "-p";
+    var parts = claude ? JsonNode.Parse(prompt)["message"]["content"].AsArray().Select(part => (string)part["text"]).ToList() : [];
+    if (claude)
+    {
+        prompt = string.Concat(parts);
+        Console.Write("""{"type":"system","subtype":"init","tools":["StructuredOutput"]}""" + "\n");
+    }
     int number = Directory.GetFiles(folder, "prompt-*.txt").Length + 1;
     File.WriteAllText(Path.Combine(folder, $"prompt-{number:00}.txt"), prompt);
+    File.WriteAllText(Path.Combine(folder, $"parts-{number:00}.txt"), parts.Count.ToString());
     File.WriteAllLines(Path.Combine(folder, $"args-{number:00}.txt"), args);
-    File.WriteAllLines(Path.Combine(folder, $"env-{number:00}.txt"), Environment.GetEnvironmentVariables().Keys.Cast<string>());
+    File.WriteAllLines(Path.Combine(folder, $"env-{number:00}.txt"), Environment.GetEnvironmentVariables().Keys.Cast<string>().Append("TTL=" + Environment.GetEnvironmentVariable("CLAUDE_CODE_PROMPT_CACHE_TTL")));
 
     string next = Directory.GetFiles(folder, "answer-*.json").Order().FirstOrDefault();
     var script = next == null ? [] : JsonNode.Parse(File.ReadAllText(next)).AsObject();
@@ -91,14 +101,14 @@ static int FakeProgram(string[] args)
         case "crash": Console.Error.WriteLine("Fake crash"); return 3;
         case "garbage": Console.Write("Sure! Here is <b>your</b> plan: {\"events\": [oops"); return 0;
         case "limit": Console.Write("""{"type":"result","is_error":true,"result":"Usage limit reached"}"""); return 1;
-        case "wrong": Console.Write("""{"is_error":false,"structured_output":{"lookups":5,"events":[7,{"title":{},"steps":"x"},{"in_hours":"soon","steps":[null,{"do":"event","name":12},{"do":"rm -rf"}]}],"rolls":"all","weather":[{"name":null}],"notes":[],"reason":3}}"""); return 0;
+        case "wrong": Console.Write("""{"type":"result","is_error":false,"structured_output":{"lookups":5,"events":[7,{"title":{},"steps":"x"},{"in_hours":"soon","steps":[null,{"do":"event","name":12},{"do":"rm -rf"}]}],"rolls":"all","weather":[{"name":null}],"notes":[],"reason":3}}"""); return 0;
     }
     var answer = script["answer"]?.DeepClone() ?? JsonNode.Parse("""{"lookups":[],"events":[],"rolls":[],"notes":"","reason":"A quiet day."}""");
     Console.Write(args[0] switch
     {
         "exec" => answer.ToJsonString() + "\n",
         "--input-format" => "{\"event\":\"init\",\"init\":{}}\n" + new JsonObject { ["event"] = "result", ["result"] = new JsonObject { ["status"] = "SUCCESS", ["response"] = $"```json\n{answer.ToJsonString()}\n```" } }.ToJsonString() + "\n",
-        _ => new JsonObject { ["is_error"] = false, ["structured_output"] = answer, ["modelUsage"] = script["modelUsage"]?.DeepClone() ?? JsonNode.Parse("""{"claude-sonnet-5-6":{"inputTokens":2000,"outputTokens":800,"cacheReadInputTokens":9000,"cacheCreationInputTokens":1000,"costUSD":0.032,"costBasis":"list"}}""") }.ToJsonString(),
+        _ => new JsonObject { ["type"] = "result", ["is_error"] = false, ["structured_output"] = answer, ["modelUsage"] = script["modelUsage"]?.DeepClone() ?? JsonNode.Parse("""{"claude-sonnet-5-6":{"inputTokens":2000,"outputTokens":800,"cacheReadInputTokens":9000,"cacheCreationInputTokens":1000,"costUSD":0.032,"costBasis":"list"}}""") }.ToJsonString(),
     });
     return 0;
 }
@@ -182,12 +192,13 @@ static async Task<int> Checks()
     void Next(string mode, string answer = "null") => File.WriteAllText(Path.Combine(folder, $"answer-{++count:00}.json"), $$"""{"mode":"{{mode}}","answer":{{answer}}}""");
     string heard = null;
     Task<AiReply> Ask(double seconds = 20, CancellationToken cancel = default) => AskAs("claude", "claude-haiku-5-5", "max", seconds, cancel);
-    Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, "Héllo \"wörld\" \ud83d\ude00\nline 2", TimeSpan.FromSeconds(seconds), cancel, text => heard = text);
+    Task<AiReply> AskAs(string id, string model, string effort, double seconds = 20, CancellationToken cancel = default) => Programs.Ask(Service.Get(id), me, model, effort, Protocol.Rules, Protocol.Schema, ["Héllo \"wörld\" ", "\ud83d\ude00\nline 2"], TimeSpan.FromSeconds(seconds), cancel, text => heard = text);
 
     Next("answer", """{"reason":"é😀"}""");
     var reply = await Ask();
     Check(reply.Error == null && (string)reply.Answer["reason"] == "é😀", "an answer arrives, accents and emoji intact");
     Check(File.ReadAllText(Path.Combine(folder, "prompt-01.txt")) == "Héllo \"wörld\" \ud83d\ude00\nline 2", "the report arrives intact");
+    Check(File.ReadAllText(Path.Combine(folder, "parts-01.txt")) == "2", "what was added to it later is a part of its own, so that Claude reads the rest from its cache");
     string sent = File.ReadAllText(Path.Combine(folder, "args-01.txt")).ReplaceLineEndings("\n");
     Check(sent.Contains("--model\nclaude-haiku-5-5\n--effort\nmax\n"), "the model and reasoning level are passed on");
     Check(sent.Contains("--tools\n\n") && sent.Contains(Protocol.Schema.ReplaceLineEndings("\n")), "tools are off and the schema survives quoting");
@@ -206,7 +217,7 @@ static async Task<int> Checks()
     Check((await Ask(20, stop.Token)).Error == "Cancelled.", "a talk can be cancelled");
     await Task.Delay(300);
     Check(Running() <= 1, "no process is left running");
-    Check((await Programs.Ask(Service.All[0], Path.Combine(folder, "nothing.exe"), "haiku", "low", "", "", "", TimeSpan.FromSeconds(2), default)).Error.StartsWith("Could not run"), "a missing program is reported");
+    Check((await Programs.Ask(Service.All[0], Path.Combine(folder, "nothing.exe"), "haiku", "low", "", "", [], TimeSpan.FromSeconds(2), default)).Error.StartsWith("Could not run"), "a missing program is reported");
     Check(Programs.Find("claude", @"C:\Windows\System32\cmd.exe") != null && Programs.Find("claude", Path.Combine(folder, "x.cmd")) == null, "scripts are refused");
 
     string Sent(string what) => File.ReadAllText(Directory.GetFiles(folder, what + "-*.txt").Order().Last());
@@ -238,6 +249,7 @@ static async Task<int> Checks()
         var passed = Sent("env").ReplaceLineEndings("\n").Split('\n');
         Check(reply.Error == null && !passed.Any(name => starts.Any(name.StartsWith)) && plan.All(passed.Contains), $"{id}: keys, cloud services and other addresses are not passed on, plan logins are {reply.Error}");
         Check(passed.Contains("CLAUDE_CODE_ENTRYPOINT") && passed.Contains("CODEX_INTERNAL_ORIGINATOR_OVERRIDE"), $"{id}: is told who asks");
+        Check(passed.Contains("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") && passed.Contains("TTL=5m"), $"{id}: is told not to name the session, and how long to keep the report");
     }
     Next("answer", """{"reason":"x"}""");
     reply = await AskAs("claude-key", "x", "low");
@@ -495,6 +507,9 @@ static void CustomEvents(Action<bool, string> check)
         var (image, problems) = Build(Start(body, more));
         check(image != null && Guards(image) >= guards, $"guarded: {what} {problems}");
     }
+
+    var (nothing, all, wanted) = EventCompiler.Build(Start("int x = Colonists.Cont; Def<ThingDef>(\"Steeel\");", "private int days;"), references, Allowed.Names);
+    check(nothing == null && all.Any(problem => problem.Contains("no fields")) && all.Any(problem => problem.Contains("CS1061")) && wanted.Contains(("Verse.ThingDef", "Steeel")), "different kinds of mistakes are told at once: " + string.Join(" | ", all));
 
     static int Guards(byte[] image)
     {

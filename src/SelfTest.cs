@@ -336,6 +336,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(notes.Length == GameMaster.MaxNotes && LastReport.Contains(notes), "long notes are in the next report");
         Check(LastReport.Contains("The player's language is English."), "the report says which language to write in");
         Check(System.Text.RegularExpressions.Regex.IsMatch(LastReport, @"WEATHER \(now: \w+, for \d+ more hours\)"), "the report says how long the weather lasts, because the AI may have promised it to the player");
+        Check(File.ReadAllText(Path.Combine(Fake, $"parts-{Asked:00}.txt")) == "3", "each answer to a question is a part of its own, so that the report is read from the cache");
         Check(Asked == asks + 3 && Master.Problem.Contains("kept asking") && Master.Notes == notes, "a third question is a failed try and keeps the notes: " + Master.Problem);
         Say(JsonNode.Parse("{}"));
         foreach (int _ in PlanRound()) yield return 0;
@@ -1400,7 +1401,7 @@ public partial class SelfTest(Game game) : GameComponent
         string World(string fields) => $$"""{{{fields}},"title":"Far away","text":"News from the road."}""";
         string Change(string action, string name, string owner = "") => World($"\"do\":\"settlement\",\"action\":\"{action}\",\"name\":\"{name}\",\"faction\":\"{owner}\"");
         string Relate(string one, string other, string to = "hostile") => World($"\"do\":\"relations\",\"name\":\"{one}\",\"faction\":\"{other}\",\"to\":\"{to}\"");
-        string Camp(string name, string kind) => World($"\"do\":\"camp\",\"name\":\"{name}\",\"kind\":\"{kind}\",\"hours\":100");
+        string Camp(string owner, string kind) => World($"\"do\":\"camp\",\"faction\":\"{owner}\",\"kind\":\"{kind}\",\"hours\":100");
         void Refused(string step, string because, string what)
         {
             string problems = Problems($"[{step}]");
@@ -1459,6 +1460,13 @@ public partial class SelfTest(Game game) : GameComponent
             && Problems($$"""[{{Change("take", "Eastwatch", "Southern League")}},{"do":"letter","title":"Help?","text":"Well?","choices":[{"label":"Yes","steps":[{{Change("take", "Eastwatch", "Northern Pact")}}]},{"label":"No","steps":[]}]}]""") == "", "the player may end a war or win a settlement back in the same event");
         Refused(Change("found", "Eastwatch", "Southern League"), "already is a settlement called", "a new settlement needs a name of its own");
         Refused(Camp("Red Knives", "work site"), "only: ", "a camp a faction can't have tells what it can have");
+        foreach (var (name, faction) in new[] { ("The old mill", "Red Knives"), ("Red Knives", "") })
+        {
+            var step = new JsonObject { ["do"] = "camp", ["name"] = name, ["faction"] = faction, ["kind"] = "outpost", ["title"] = "t", ["text"] = "t" };
+            var check = new Check(scan, Map) { At = "test" };
+            Steps.CheckList([step], check);
+            Check(check.Errors.Count == 0 && (string)step["name"] == "Red Knives" && step["faction"] == null, "the owner of a camp is found in either field: " + string.Join("; ", check.Errors));
+        }
         var campDeal = JsonNode.Parse($$"""{"do":"letter","title":"Tip","text":"Pay?","choices":[{"label":"Yes","steps":[{{Pay}},{{Camp("Red Knives", "bandit camp")}}]},{"label":"No","steps":[]}]}""").AsObject();
         Check(Excuse(Checked(campDeal)) != "", "a paid tip about a camp has a reason ready too");
         void RunWorld(string step) => Steps.RunList(Json.Array($"[{step}]"), new Scene(Master, Map, new Planned { title = "World" }));
@@ -1548,6 +1556,11 @@ public partial class SelfTest(Game game) : GameComponent
             Check(check.Errors.Count == 0 && (worked == null ? !trouble.Contains("broke and") : trouble == "" && !waits && worked()), $"building block {kind}{(waits ? " (waits for a better moment)" : "")} {trouble}");
             yield return 0;
         }
+        var grouped = new System.Text.StringBuilder();
+        Briefing.Part(grouped, "TEST", ["From the mod A:\tfirst", "of the\ngame", "From the mod B:\tother", "From the mod A:\tsecond", "From the mod A:\tno room"], 90);
+        Check(grouped.ToString() == "\n--- TEST ---\nof the\ngame\nFrom the mod A:\nfirst\nsecond\nFrom the mod B:\nother\n(and 1 more not listed)\n", "a heading is written once, above all that belongs to it: " + grouped);
+        int midnight = Find.TickManager.TicksGame + (24 - GenLocalDate.HourInteger(Map)) * GenDate.TicksPerHour;
+        Check(Briefing.Day(midnight) != Briefing.Day(midnight - GenDate.TicksPerHour) && Briefing.Day(midnight) == Briefing.Day(midnight + 23 * GenDate.TicksPerHour), "a new day begins at midnight");
         RunWorld(Camp("Southern League", "outpost"));
         Refused(Camp("Red Knives", "outpost"), "3 camps", "a fourth camp is too many");
         string world = Briefing.Write(Master, scan, Map, out _);
@@ -1556,6 +1569,8 @@ public partial class SelfTest(Game game) : GameComponent
         Check(PartOf("FACTIONS AMONG").Contains("Northern Pact and Southern League: allies") && PartOf("FACTIONS AMONG").Contains("Red Knives with everyone"), "and how factions stand with each other:" + PartOf("FACTIONS AMONG"));
         Check(world.Contains("The next settlement change may come 72 hours from now"), "and when the next settlement change is allowed: " + world.Split('\n')[^1]);
         string league = Briefing.Lookup(JsonNode.Parse("""{"kind":"faction","query":"southern league"}""").AsObject(), Master, scan);
+        Master.Record("Rose thanked the traders from the coast");
+        Check(Briefing.Lookup(JsonNode.Parse("""{"kind":"log","query":"traders rose"}""").AsObject(), Master, scan).Contains("Rose thanked"), "the history is searched for words, in any order");
         Check(league.Contains("Oldbridge: ") && league.Contains("Allies: Northern Pact") && league.Contains("Red Knives"), "a lookup tells the same about one faction: " + league);
         Set.settlementsListed = 1;
         world = Briefing.Write(Master, scan, Map, out _);

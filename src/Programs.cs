@@ -55,7 +55,8 @@ public static class Programs
     private static bool IsScript(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1" or ".js";
 
-    public static async Task<AiReply> Ask(Service service, string program, string model, string effort, string rules, string schema, string message, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
+    // Claude's cache matches whole parts, so each part of the talk has to stay as it was sent before.
+    public static async Task<AiReply> Ask(Service service, string program, string model, string effort, string rules, string schema, IReadOnlyList<string> talk, TimeSpan timeout, CancellationToken cancel, Action<string> heard = null)
     {
         try
         {
@@ -68,14 +69,18 @@ public static class Programs
                 [
                     .. NoSettings(service), "-p", "--model", model, "--effort", effort, "--safe-mode", "--tools", "", "--strict-mcp-config",
                     "--disable-slash-commands", "--no-session-persistence", "--system-prompt", rules,
-                    "--output-format", "json", "--json-schema", schema,
+                    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", schema,
                 ],
             };
+            string message = string.Concat(talk);
             // Antigravity has no place for rules, and reads one JSON message per line.
             if (service.Id == "antigravity")
                 message = new JsonObject { ["event"] = "user", ["message"] = new JsonObject { ["content"] = $"{Protocol.InText(rules, schema)}\n\n=== THE REPORT ===\n{message}" } }.ToJsonString() + "\n";
+            else if (service.Program == "claude")
+                message = new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = new JsonArray([.. talk.Select(part => new JsonObject { ["type"] = "text", ["text"] = part })]) } }.ToJsonString() + "\n";
 
             var (output, errors, exitCode) = await Run(service, program, arguments, message, timeout, cancel);
+            if (service.Program == "claude") output = LastWord(output);
             heard?.Invoke($"(code {exitCode}) {output}\n{errors}");
             return service.Id switch
             {
@@ -118,6 +123,10 @@ public static class Programs
         foreach (string name in start.Environment.Keys.Where(name => notThePlan.Any(each => name.StartsWith(each, StringComparison.OrdinalIgnoreCase))).ToList()) start.Environment.Remove(name);
         start.Environment["CLAUDE_CODE_ENTRYPOINT"] = "unwritten";
         start.Environment["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] = "Unwritten";
+        // Claude Code would send the whole report a second time, to a small model, only to name the session.
+        start.Environment["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1";
+        // Keeping a report for an hour, as it does on a plan, costs 2 times its price, 5 minutes 1.25 times. Only the rules are used again later.
+        start.Environment["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m";
 
         using var process = Process.Start(start);
         lock (Running) Running.Add(process);
@@ -265,6 +274,13 @@ public static class Programs
         if (service.Models.Any(each => each.id == model)) model += "-" + (effort is "xhigh" or "max" ? "high" : effort);
         const string NoTools = """{"toolPermission":"strict","permissions":{"allow":[],"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}""";
         return ["--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--no-server", "--model", model, "--settings", NoTools];
+    }
+
+    // With stream-json, Claude Code also writes a line for each thing it does.
+    private static string LastWord(string output)
+    {
+        var lines = output.Split('\n');
+        return lines.LastOrDefault(line => line.Contains("\"type\":\"result\"")) ?? string.Join('\n', lines.Where(line => !line.StartsWith('{')));
     }
 
     public static AiReply ReadClaude(string name, string output, string errors, int exitCode)

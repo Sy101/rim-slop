@@ -45,7 +45,7 @@ public sealed class ChapterWriter
         if (!settings.TryUseCall()) { Problem = GameMaster.LimitText; return; }
         var sent = asked = ProblemReport.Sent("Writing a chapter", service, program, model, effort, message);
         sent.Reply = Task.Run(() => service.Program != null
-            ? Programs.Ask(service, program, model, effort, rules, Protocol.ChapterSchema, message, timeout, cancel.Token, sent.Hear)
+            ? Programs.Ask(service, program, model, effort, rules, Protocol.ChapterSchema, [message], timeout, cancel.Token, sent.Hear)
             : WebAi.Ask(service.Name, address, key, model, effort, rules, Protocol.ChapterSchema, message, timeout, cancel.Token, sent.Hear));
     }
 

@@ -143,7 +143,8 @@ public static partial class Steps
     {
         (part, tile) = (null, PlanetTile.Invalid);
         string kind = Json.Str(step, "kind");
-        owner = Colony.Faction(Json.Str(step, "name"), out string problem);
+        // The rules ask for "faction". CheckCamp moves it to "name", where saved plans have it.
+        owner = Colony.Faction(Json.Str(step, "faction") is { Length: > 0 } named ? named : Json.Str(step, "name"), out string problem);
         if (owner == null) return problem;
         if (kind is not ("bandit camp" or "outpost" or "work site")) return "kind must be bandit camp, outpost or work site";
         var faction = owner;
@@ -170,8 +171,9 @@ public static partial class Steps
         Words(step, true, check);
         Strength(step);
         Range(step, check, "hours", 72, 720, 360);
-        if (FindCamp(step, check.Map, out var owner, out _, out _) is { } problem) check.Fail(problem);
-        else step["name"] = owner.Name;
+        if (FindCamp(step, check.Map, out var owner, out _, out _) is { } problem) { check.Fail(problem); return; }
+        step["name"] = owner.Name;
+        step.Remove("faction"); // Or the report would name the owner twice.
     }
 
     private static Outcome RunCamp(JsonObject step, Scene scene)
