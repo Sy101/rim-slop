@@ -30,7 +30,8 @@ public static class Allowed
         UnityEngine: Color Vector2 Vector3 Mathf
         System: Object String Char Boolean Byte Int32 Int64 UInt32 Single Double Math MathF Nullable`1 Array IDisposable.Dispose Random IComparable`1 IEquatable`1
          Func`1 Func`2 Func`3 Func`4 Func`5 Action Action`1 Action`2 Action`3 Action`4 Predicate`1 Comparison`1 ReadOnlySpan`1..ctor NotSupportedException..ctor InvalidOperationException..ctor
-         ValueTuple`1 ValueTuple`2 ValueTuple`3 ValueTuple`4 ValueTuple`5 Index Range Environment.get_CurrentManagedThreadId ParamArrayAttribute
+         ValueTuple`1 ValueTuple`2 ValueTuple`3 ValueTuple`4 ValueTuple`5 Index Range Environment.get_CurrentManagedThreadId ParamArrayAttribute Convert.ToInt32
+        System.Globalization: CultureInfo.get_InvariantCulture
         System.Collections: IEnumerable IEnumerator
         System.Collections.Generic: List`1 List`1/Enumerator Dictionary`2 Dictionary`2/Enumerator Dictionary`2/KeyCollection Dictionary`2/KeyCollection/Enumerator Dictionary`2/ValueCollection Dictionary`2/ValueCollection/Enumerator
          HashSet`1 HashSet`1/Enumerator Queue`1 Queue`1/Enumerator Stack`1 Stack`1/Enumerator KeyValuePair`2 IEnumerable`1 IEnumerator`1 ICollection`1 IList`1 IDictionary`2 ISet`1 IReadOnlyList`1 IReadOnlyCollection`1
@@ -49,6 +50,8 @@ public static class Allowed
         -*.ExposeData -*.PostExposeData -*.PostLoad -*.ResolveReferences -*.ClearCachedData -*.FinalizeLoading -*.FinalizeInit -*.ConstructComponents -*.InitializeComps
         -Verse.Map.Dispose -Verse.TickManager.DoSingleTick -Verse.TickManager.DebugSetTicksGame -Verse.TickManager.TickManagerUpdate -Verse.Rand.PopState -Verse.Rand.PushState -Verse.Rand.set_Seed
         -RimWorld.StatExtension.SetStatBaseValue -RimWorld.FactionManager.Remove -RimWorld.FactionManager.Add -RimWorld.FactionUtility.ResetAllFactionRelations
+        -Verse.ListerThings.Add -Verse.ListerThings.Remove -Verse.ListerThings.Clear -Verse.ListerBuildings.Add -Verse.ListerBuildings.Remove -Verse.MapPawns.RegisterPawn -Verse.MapPawns.DeRegisterPawn
+        -Verse.ThingGrid.Register -Verse.ThingGrid.Deregister -Verse.EdificeGrid.Register -Verse.EdificeGrid.DeRegister
         """;
 
     public static readonly HashSet<string> Names = [.. Read(Game), .. Read(Basics), .. Refused.Split((char[])[' ', '\n', '\r'], System.StringSplitOptions.RemoveEmptyEntries)];

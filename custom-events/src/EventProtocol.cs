@@ -47,7 +47,8 @@ Rules, checked by the game:
 - No fields, automatic properties, own types, constructors, operators, try, throw, goto, query syntax, delegate { }, attributes, reflection, files or threads. Constants and helper methods are fine.
 - Only these game types: [TYPES]
   and the usual basics: strings, numbers, Math, Mathf, List, Dictionary, HashSet, LINQ. Using the result of a member is fine as long as you only touch members of allowed types.
-- Never change a definition (ThingDef and so on): they are shared by everything of that kind.
+- The language is C# 11: new List<string> { "x" }, not ["x"]. CultureInfo has only InvariantCulture and Convert only ToInt32. There is no Enum (use ToString() and ==), Environment, DateTime or TimeSpan.
+- Never change a definition (ThingDef and so on): they are shared by everything of that kind. Never change a list the game keeps, such as ThingsOfDef(...) or AllFactionsListForReading: copy it with ToList(), and use Destroy, DeSpawn and so on for what is in it. Never subscribe to events of the game.
 - Use Rand for chance.
 - Everything can be null or gone by the time you use it: people die, leave or are in a caravan, things burn. Check before you use it. If something essential can't be done, call End() and return.
 - Never kill colonists directly and never destroy a large part of the colony. Danger must come from things the player can react to. Leave a way out.

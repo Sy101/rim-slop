@@ -149,7 +149,7 @@ If you pay with a key, the settings and the **Story** tab show the tokens used s
 
 As a last resort, when neither the game's events nor the AI's own mix of building blocks can do what the story needs, the AI may write a new event as program code, 3 to 15 days ahead. The code may only use an approved part of the game: no files, internet or other programs. A hidden second copy of RimWorld then plays it through with a copy of your colony, and only what passes ever happens.
 
-Each one takes several requests and memory for the second copy. The game is saved as "Before a custom event" just before one starts, except in commitment mode. Only Claude has written real ones so far, and big modded colonies are not tested.
+Each one takes several requests and memory for the second copy. The game is saved as "Before a custom event" just before one starts, except in commitment mode. If you load that save, the event won't come again. Only Claude has written real ones so far, and big modded colonies are not tested.
 
 To install it, run this too, copy `custom-events/mod` into RimWorld's `Mods` folder as `UnwrittenCustomEvents`, and turn it on below Unwritten in the mod list:
 
