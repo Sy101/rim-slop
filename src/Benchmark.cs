@@ -43,7 +43,7 @@ public partial class SelfTest
         for (int i = 0; i < 5000; i++) Master.Log[i].tick -= (5000 - i) * GenDate.TicksPerDay / 50;
         AccessTools.Field(typeof(GameMaster), "condensedUntil").SetValue(Master, Master.Log[0].tick);
         for (int i = 0; i < 200; i++) Master.Decide($"Decision {i}: {words}");
-        for (int i = 0; i < 60; i++) Master.Milestone($"Moment {i}: {words}");
+        for (int i = 0; i < 1500; i++) Master.Milestone($"Moment {i}: {words}");
         for (int i = 0; i < 1000; i++) ((List<long>)AccessTools.Field(typeof(Settings), "callTimes").GetValue(Set)).Add(DateTime.UtcNow.AddDays(-3).Ticks);
 
         var harmony = new Harmony("Sy101.Unwritten.Bench");

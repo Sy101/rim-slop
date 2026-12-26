@@ -157,6 +157,9 @@ static async Task<int> Checks()
     string whole = Protocol.WithAnswer(EventProtocol.WithCustom(Protocol.Schema));
     Check(JsonNode.Parse(Protocol.Schema) is JsonObject && JsonNode.Parse(Protocol.ChapterSchema) is JsonObject && Protocol.ChapterRules.Contains("[PERSONALITY]") && JsonNode.Parse(whole)["properties"] is JsonObject parts && parts["answer"] != null && parts["custom"] != null && (Protocol.RulesFor(new string('x', 1500)) + EventProtocol.CustomRules + Protocol.AnswerRulesFor(true, true) + whole).Length < 25_000 && EventProtocol.WriterRules.Length + string.Join(" ", Allowed.GameTypes).Length < 25_000, "the schema is valid and fits on a Windows command line");
 
+    string[] skyless = [Protocol.RulesFor("I like the weather.", weather: false), EventProtocol.WithCustom(Protocol.WithAnswer(Protocol.SchemaFor(false)))];
+    Check(skyless[0].Split('\n').Where(line => line.Contains("weather", StringComparison.OrdinalIgnoreCase)).Select(line => line.Trim()).SequenceEqual(["I like the weather."]) && !skyless[1].Contains("weather") && JsonNode.Parse(skyless[1])["properties"]["rolls"] != null, "weather that is left to the game is in no rule and not in the schema");
+
     const string Private = "sk-live-abcdef123456", Plain = "Zq8/x+Yw=0pLm";
     string Hide(string text) => Text.WithoutPrivate(text, [Private, Plain, "", "x", null], ["Jörg O'Neil", "jo", "", null]);
     foreach (string leak in (string[])[

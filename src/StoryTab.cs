@@ -22,6 +22,7 @@ public class MainTabWindow_Story : MainTabWindow
     private readonly List<TabRecord> tabs = [];
     private Vector2 scroll;
     private float height;
+    private List<(int tick, string when, string text, bool quiet, LogLine chapter)> history = [];
     internal string message = "";
 
     public override Vector2 RequestedTabSize => new(760, 560);
@@ -36,6 +37,7 @@ public class MainTabWindow_Story : MainTabWindow
         foreach (var each in Enum.GetValues<Page>().Where(each => each != Page.Talk || Settings.Current.talk))
             tabs.Add(new TabRecord(each switch { Page.Decisions => "AI decisions", Page.Chronicle => "Colony history", Page.Talk => "Talk", _ => "Coming up" }, () => { page = each; scroll = Vector2.zero; }, () => page == each));
         spoilers = false;
+        history = [];
     }
 
     public override void DoWindowContents(Rect inRect)
@@ -103,7 +105,7 @@ public class MainTabWindow_Story : MainTabWindow
 
             var copy = new Rect(body.xMax - 125, body.y, 125, 28);
             TooltipHandler.TipRegion(copy, "Copy the history as text, from the first day on, to keep or share it. To copy a chapter, open it.");
-            if (Button(copy, "Copy history", master.Chronicle.Count > 0))
+            if (Button(copy, "Copy history", master.History.Count > 0))
             {
                 GUIUtility.systemCopyBuffer = History(master);
                 Messages.Message("The colony history is on your clipboard.", MessageTypeDefOf.NeutralEvent, historical: false);
@@ -115,7 +117,9 @@ public class MainTabWindow_Story : MainTabWindow
             WriteMessage(new Rect(body.x, body.y, body.width, 30), master);
             body.yMin += 40;
         }
-        DrawLines(body, Lines(master).ToList(), page switch
+        // A long history takes too much time to put together every frame, because of the names in it.
+        if (page == Page.Chronicle && history.Count != master.History.Count + master.Chapters.Count) history = Lines(master).ToList();
+        DrawLines(body, page == Page.Chronicle ? history : Lines(master).ToList(), page switch
         {
             Page.Talk => $"Write to {Prayers.Name}. Each message is a request of its own, and may change the story.",
             Page.Decisions => "Nothing yet. What the AI decides, and why, appears here.",
@@ -127,7 +131,7 @@ public class MainTabWindow_Story : MainTabWindow
     }
 
     internal static string History(GameMaster master) =>
-        $"{Faction.OfPlayer.Name}: colony history\n\n" + string.Join("\n", master.Chronicle.Select(line => $"{When(line.tick)}: {Text.ForPlayer(line.text)}"));
+        $"{Faction.OfPlayer.Name}: colony history\n\n" + string.Join("\n", master.History.Select(line => $"{When(line.tick)}: {Text.ForPlayer(line.text)}"));
 
     // The game's own button looks the same whether it can be clicked or not.
     private static bool Button(Rect rect, string label, bool active)
@@ -172,7 +176,7 @@ public class MainTabWindow_Story : MainTabWindow
                 break;
             case Page.Chronicle:
                 int number = master.Chapters.Count;
-                foreach (var line in master.Chronicle.Concat(master.Chapters).OrderBy(line => line.tick).Reverse())
+                foreach (var line in master.History.Concat(master.Chapters).OrderBy(line => line.tick).Reverse())
                     yield return master.Chapters.Contains(line) ? (line.tick, null, $"Chapter {number--}: {ChapterWriter.TitleOf(line)}", false, line) : (line.tick, null, Text.ForPlayer(line.text), false, null);
                 break;
             case Page.Talk:

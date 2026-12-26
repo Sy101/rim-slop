@@ -695,6 +695,7 @@ public static partial class Steps
 
     private static void CheckWeather(JsonObject step, Check check)
     {
+        if (Settings.Current.leftToGame.Contains("weather")) { check.Fail("the player leaves the weather to the game"); return; }
         Name(step, check, Rolls.PossibleWeather(check.Map), "a weather that fits this place and season");
         Range(step, check, "hours", 1, 72, 12);
     }
