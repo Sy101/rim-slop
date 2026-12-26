@@ -7,6 +7,7 @@ using RimWorld;
 using RimWorld.Planet;
 using RimWorld.QuestGen;
 using Verse;
+using Verse.AI;
 
 namespace Unwritten;
 
@@ -111,7 +112,32 @@ public static class Recorder
         question = null;
         if (asked.master != GameMaster.Current) return;
         if (Traces() == asked.traces) asked.master.Record($"The player was asked, and nothing came of {(asked.title.NullOrEmpty() ? "it" : $"\"{asked.title}\"")} so far");
-        else if (!asked.title.NullOrEmpty() && !asked.text.NullOrEmpty()) Find.LetterStack.ReceiveLetter(Colony.ForPlayer(asked.title), Colony.ForPlayer(asked.text), LetterDefOf.NeutralEvent);
+        else TellAlone(asked.title, asked.text);
+    }
+
+    private static void TellAlone(string title, string text)
+    {
+        if (!title.NullOrEmpty() && !text.NullOrEmpty()) Find.LetterStack.ReceiveLetter(Colony.ForPlayer(title), Colony.ForPlayer(text), LetterDefOf.NeutralEvent);
+    }
+
+    // An ambush on a caravan makes its map and sends its letter in such a later step, so the words go along with it.
+    [HarmonyPatch(typeof(LongEventHandler), nameof(LongEventHandler.QueueLongEvent), typeof(Action), typeof(string), typeof(bool), typeof(Action<Exception>), typeof(bool), typeof(bool), typeof(Action))]
+    private static class LaterHook
+    {
+        private static void Prefix(ref Action action, bool doAsynchronously)
+        {
+            if (!WordsLeft || doAsynchronously) return;
+            var (later, laterTitle, laterText) = (action, title, text);
+            title = null;
+            action = () =>
+            {
+                (title, text) = (laterTitle, laterText);
+                bool untold;
+                try { later(); }
+                finally { untold = TakeWords(); }
+                if (untold) TellAlone(laterTitle, laterText);
+            };
+        }
     }
 
     // Some modded events say they happened but did nothing, for example if the player switched them off.
@@ -260,7 +286,7 @@ public static class Recorder
             {
                 if (def == TaleDefOf.SoldPrisoner)
                 {
-                    if (args is [_, Pawn sold, ..]) Gone(master, sold, "sold");
+                    if (args is [_, Pawn sold, ..]) Gone(master, sold, "was sold");
                     return;
                 }
                 var pawns = (args ?? []).OfType<Pawn>().ToList();
@@ -284,16 +310,58 @@ public static class Recorder
         // A colonist who is let out of prison, or a slave who was one before, stays.
         private static void Postfix(Thing __0) => Safely(master =>
         {
-            if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "let go or sent away");
+            if (__0 is Pawn { RaceProps.Humanlike: true, IsFreeNonSlaveColonist: false } gone) Gone(master, gone, "was let go or sent away");
+        });
+    }
+
+    [HarmonyPatch]
+    private static class ChangingSidesHook
+    {
+        private static IEnumerable<MethodBase> TargetMethods() =>
+            [AccessTools.Method(typeof(MentalBreakWorker_RunWild), nameof(MentalBreakWorker_RunWild.TryStart)), AccessTools.Method(typeof(LeaveQuestPartUtility), nameof(LeaveQuestPartUtility.MakePawnLeave))];
+
+        private static void Prefix(Pawn __0, out bool __state) => __state = IsWithUs(__0);
+
+        private static void Postfix(Pawn __0, bool __state, MethodBase __originalMethod) => Safely(master =>
+        {
+            if (__state && __0.Faction != Faction.OfPlayer) Gone(master, __0, __originalMethod.DeclaringType == typeof(MentalBreakWorker_RunWild) ? "ran wild" : "left");
+        });
+    }
+
+    [HarmonyPatch(typeof(Pawn), nameof(Pawn.ExitMap))]
+    private static class ExitHook
+    {
+        private static void Prefix(Pawn __instance, out bool __state) => __state = IsWithUs(__instance);
+
+        private static void Postfix(Pawn __instance, bool __state) => Safely(master =>
+        {
+            if (__state && !__instance.teleporting && IsAway(__instance)) Gone(master, __instance, (__instance.IsPrisoner || __instance.IsSlave) && !ThingOwnerUtility.AnyParentIs<ActiveTransporterInfo>(__instance) ? "escaped" : "left");
+        });
+    }
+
+    // A quest makes everybody it brought leave, also the dead and those who left before.
+    private static bool IsWithUs(Pawn pawn) => pawn is { Dead: false, RaceProps.Humanlike: true } && !IsAway(pawn)
+        && (pawn.IsFreeNonSlaveColonist || ((pawn.Faction == Faction.OfPlayer || pawn.HostFaction == Faction.OfPlayer) && pawn.guest?.Released != true)); // Not IsColonist, which is false for a slave on the way out.
+
+    // Not PawnUtility.IsTravelingInTransportPodWorldObject, which is also true in a shuttle that takes guests home for good.
+    private static bool IsAway(Pawn pawn) => pawn.IsWorldPawn() && !pawn.IsCaravanMember() && !ThingOwnerUtility.AnyParentIs<TravellingTransporters>(pawn) && !pawn.IsBorrowedByAnyFaction();
+
+    // The game has a tale only for births by a person.
+    [HarmonyPatch(typeof(PregnancyUtility), nameof(PregnancyUtility.ApplyBirthOutcome))]
+    private static class VatBirthHook
+    {
+        private static void Postfix(Thing birtherThing, Thing __result) => Safely(master =>
+        {
+            if (birtherThing is Building_GrowthVat { Faction.IsPlayer: true } && __result is Pawn child) master.Milestone(Colony.Tag(child) + " was born in a growth vat");
         });
     }
 
     // The game doesn't tell the player what happens to those far away, such as the kidnapped, so neither do we.
     private static bool Unheard(Pawn pawn) => pawn.Faction == Faction.OfPlayer && pawn.IsWorldPawn() && !PawnUtility.ShouldSendNotificationAbout(pawn);
 
-    private static void Gone(GameMaster master, Pawn pawn, string how)
+    private static void Gone(GameMaster master, Pawn pawn, string what)
     {
-        master.Record($"{Colony.Tag(pawn)} was {how}", told: true);
+        master.Record($"{Colony.Tag(pawn)} {what}", told: true);
         master.Forget(pawn);
     }
 

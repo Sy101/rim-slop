@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -190,14 +191,13 @@ public static partial class Steps
                 if (left.Count == 0) scene.Item.why = "";
             }
             string whyNot = Json.Str(step, "if_not");
-            if (Recorder.Asking && left.Count > 0)
-            {
-                if (whyNot != "") ForgetWhyNot(left);
-                scene.Master.PlanRest(scene.Item, left, 1, retry: false); // The game stands still until the player has answered.
-                return;
-            }
             if (outcome == Outcome.Failed) Excuse(scene.Item.title, whyNot, left);
             else if (whyNot != "") ForgetWhyNot(left);
+            if ((Recorder.Asking || LongEventHandler.AnyEventNowOrWaiting) && left.Count > 0)
+            {
+                scene.Master.PlanRest(scene.Item, left, 1, retry: false); // The game stands still until the player has answered, or the map of the event is there.
+                return;
+            }
         }
     }
 
@@ -266,7 +266,8 @@ public static partial class Steps
         bool changed = false;
         foreach (var step in steps.OfType<JsonObject>().ToList())
         {
-            if (((string[])["title", "text", "who", "with"]).Any(key => Names(Json.Str(step, key), gone))) { steps.Remove(step); changed = true; continue; }
+            string about = string.Join("\n", ((string[])["title", "text", "who", "with"]).Select(key => Json.Str(step, key)));
+            if (Names(about, gone)) { steps.Remove(step); changed = true; continue; }
             if (Names(Json.Str(step, "if_not"), gone)) (step["if_not"], changed) = (WhyNot, true);
             foreach (string inner in (string[])["steps", "otherwise"]) if (step[inner] is JsonArray list) changed |= Strip(list, gone);
             if (step["choices"] is not JsonArray choices) continue;
@@ -274,7 +275,7 @@ public static partial class Steps
             {
                 bool stripped = choice["steps"] is JsonArray list && Strip(list, gone);
                 changed |= stripped;
-                if (!Names(Json.Str(choice, "label"), gone) && !(stripped && DoNothing(Json.List(choice, "steps")))) continue;
+                if (!Names(about + "\n" + Json.Str(choice, "label"), gone) && !(stripped && DoNothing(Json.List(choice, "steps")))) continue;
                 choices.Remove(choice);
                 changed = true;
             }
@@ -314,7 +315,26 @@ public static partial class Steps
         steps.All(step => Json.Str(step, "do") is var kind && (kind is "take_items" or "delay" || (kind == "chance" && DoNothing(Branches(step)))));
 
     // With the same capitals, so that "the sun rose" is not about Rose.
-    public static bool Names(string text, Pawn pawn) => Text.Mentions(text, "#" + pawn.thingIDNumber) || Text.Mentions(text, Text.Clean(pawn.LabelShort, 30));
+    public static bool Names(string text, Pawn pawn, bool evenIfWord = false)
+    {
+        if (Text.Mentions(text, "#" + pawn.thingIDNumber)) return true;
+        string name = Text.Clean(pawn.LabelShort, 30);
+        return Text.Mentions(text, name) && (evenIfWord || !IsWord(name)) && !Regex.Matches(text, @"#\d+").Any(number => Colony.Anyone(number.Value).Any(other => other.LabelShort == pawn.LabelShort));
+    }
+
+    private static LoadedLanguage language;
+    private static HashSet<string> words;
+
+    // Will, Red or Hunter. shortcut: only words the game's own interface uses, add a list if other names cancel too much.
+    private static bool IsWord(string name)
+    {
+        if (language != LanguageDatabase.activeLanguage)
+        {
+            language = LanguageDatabase.activeLanguage;
+            words = language.keyedReplacements.Values.SelectMany(line => Regex.Matches(line.value ?? "", @"[^\W\d_]+")).Select(word => word.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        return words.Contains(name);
+    }
 
     private static void Range(JsonObject step, Check check, string key, float min, float max, float usual)
     {

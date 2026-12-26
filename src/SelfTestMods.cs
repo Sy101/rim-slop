@@ -209,6 +209,30 @@ public partial class SelfTest
         Run(odd.defName);
         Find.WindowStack.TryRemove(typeof(Dialog_NodeTree), false);
         Check(Told() == 1, "a window about something that is already there does not hold the words back");
+        foreach (string later in (string[])["letter", "silent", "broken"])
+        {
+            Forget();
+            IncidentWorker_Odd.Does = _ =>
+            {
+                Find.UniqueIDsManager.GetNextSignalTagID();
+                LongEventHandler.QueueLongEvent(() =>
+                {
+                    if (later == "letter") Find.LetterStack.ReceiveLetter("Mod letter", "Mod facts.", LetterDefOf.NeutralEvent);
+                    if (later == "broken") throw new InvalidOperationException("broken later");
+                }, "GeneratingMapForNewEncounter", false, null);
+            };
+            using (Log.LockMessages())
+            {
+                Run(odd.defName);
+                Find.LetterStack.ReceiveLetter("Between", "Other facts.", LetterDefOf.NeutralEvent);
+                bool early = Told() > 0;
+                while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+                Find.LetterStack.ReceiveLetter("Afterwards", "Other facts.", LetterDefOf.NeutralEvent);
+                string text = (Letter("Odd title") as ChoiceLetter)?.Text.Resolve() ?? "";
+                Check(!early && Told() == (later == "broken" ? 0 : 1) && text.Contains("Mod facts") == (later == "letter") && !text.Contains("Other"), $"when an event goes on after loading ({later}), the AI's words come then, once: {early}, {Told()}. {text.Replace('\n', ' ')}");
+            }
+            foreach (string label in (string[])["Between", "Afterwards", "Mod letter"]) if (Letter(label) is { } extra) Find.LetterStack.RemoveLetter(extra);
+        }
         foreach (string label in (string[])["Odd rest", "Other letter"]) if (Letter(label) is { } extra) Find.LetterStack.RemoveLetter(extra);
         Forget();
 
@@ -223,6 +247,29 @@ public partial class SelfTest
         DefDatabase<IncidentDef>.GetNamed("UnwrittenTest_OddRaid").Worker.TryExecute(new IncidentParms { target = Map, points = 100 });
         Check(IncidentWorker_OddRaid.Came > usual * 2.7f, $"but not when the AI didn't send it: {IncidentWorker_OddRaid.Came:0}");
         Find.Storyteller.difficulty.threatScale = scale;
+        Forget();
+
+        var home = Map;
+        var travellers = Enumerable.Range(0, 2).Select(_ => PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer)).ToList();
+        TileFinder.TryFindNewSiteTile(out var tile, home.Tile, 3, 12);
+        var caravan = CaravanMaker.MakeCaravan(travellers, Faction.OfPlayer, tile, true);
+        Find.Storyteller.difficulty.threatScale = 5;
+        Steps.RunList(Json.Array($$"""[{"do":"event","name":"ManhunterAmbush","target":"caravan{{caravan.ID}}","title":"Odd title","text":"Odd text."},{"do":"letter","title":"Odd rest","text":"The rest."}]"""),
+            new Scene(Master, home, new Planned { title = "Odd", promised = true, giveUpTick = Find.TickManager.TicksGame + 60_000 }));
+        bool first = Told() == 0 && Letter("Odd rest") == null;
+        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
+        var ambush = Letter("Odd title") as ChoiceLetter;
+        Check(first && Told() == 1 && ambush.def != LetterDefOf.NeutralEvent && Letter("Odd rest") == null && Master.Plans.Any(item => item.steps.Contains("Odd rest")), $"an ambush on a caravan is one letter, and what follows it waits: {first}, {Told()}, {ambush?.def}, {Master.Decisions[^1].text}");
+        ((List<Planned>)Master.Plans).RemoveAll(item => item.steps.Contains("Odd rest"));
+        Find.Storyteller.difficulty.threatScale = scale;
+        if (travellers[0].Map is { } field)
+        {
+            Current.Game.CurrentMap = home;
+            var place = field.Parent;
+            foreach (var pawn in field.mapPawns.AllPawnsSpawned.ToList()) pawn.Destroy();
+            Current.Game.DeinitAndRemoveMap(field, false);
+            if (!place.Destroyed) place.Destroy();
+        }
         Forget();
 
         var one = Map.mapPawns.FreeColonistsSpawned.First();
