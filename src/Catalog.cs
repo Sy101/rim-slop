@@ -177,6 +177,7 @@ public sealed class Scan
     private const double MillisecondsPerTick = 1.0;
 
     public readonly Map Map = Colony.Home; // The "home" in Events.
+    public readonly Service Service = Settings.Current.Service; // The one the player's click was for.
     public readonly List<(string place, IncidentDef def)> Events = [];
     public readonly List<QuestScriptDef> Quests = [];
     private readonly Queue<(string place, IIncidentTarget target, Def def)> left = new();

@@ -25,7 +25,8 @@ public class Settings : ModSettings
 
     public bool welcomed; // Has seen Dialog_Welcome.
     public bool aiOn = true;
-    public bool askFirst; // Every request waits for the player's click.
+    public bool? askFirst; // Every request waits for the player's click. Null until they decide.
+    public bool AskFirst => askFirst ?? Service.OnPlan;
     public string service = "claude";
     public bool serviceChosen; // By the player, so it is never changed for them.
     public string model = "sonnet";
@@ -73,22 +74,23 @@ public class Settings : ModSettings
         set => keys[Service.Id] = value;
     }
 
-    // Still as the mod came. Any of these is a choice that another service would undo.
-    public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && correctionModel == ""
-        && callTimes.Count == 0; // Whoever has used it chose it, also before we kept note of that.
+    // No AI yet. Only a local model is ever chosen for the player: a plan can be banned, and a key costs money.
+    public bool Untouched => !serviceChosen && !Service.Local;
+    public const string NoneChosen = "No AI is chosen yet.";
     public bool NeedsLocal => Service.Local && model == "" && address == Service.LocalAddress;
 
     public void Take(Found found)
     {
-        if (!Untouched && !(NeedsLocal && found.Service.Local)) return;
-        (service, model) = (found.Service.Id, ModelName.IsMatch(found.Model) ? found.Model : "");
-        if (found.Service.Local) address = found.Address;
+        if (!Untouched && !NeedsLocal) return;
+        if (!Service.Local) correctionModel = ""; // Of the service before.
+        (service, model, address) = ("local", ModelName.IsMatch(found.Model) ? found.Model : "", found.Address);
     }
 
     // Why the chosen service can't be asked yet, or null.
     public string Missing => MissingWith(ProgramPath);
     public string MissingWith(string path) =>
-        Service.Program != null ? path == null ? $"{Service.Name} was not found on this computer." : null
+        Untouched ? NoneChosen
+        : Service.Program != null ? path == null ? $"{Service.Name} was not found on this computer." : null
         : !Service.Local ? Key == "" ? $"There is no API key for {Service.Name} yet." : null
         : !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ? "The local model has no valid address yet."
         : Model == "" ? "No local model is chosen yet." : null;
@@ -152,7 +154,9 @@ public class Settings : ModSettings
     {
         Scribe_Values.Look(ref welcomed, "welcomed");
         Scribe_Values.Look(ref aiOn, "aiOn", true);
-        Scribe_Values.Look(ref askFirst, "askFirst");
+        string ask = askFirst?.ToString();
+        Scribe_Values.Look(ref ask, "askFirst");
+        askFirst = bool.TryParse(ask, out bool asks) ? asks : null;
         Scribe_Values.Look(ref service, "service", "claude");
         Scribe_Values.Look(ref serviceChosen, "serviceChosen");
         Scribe_Values.Look(ref model, "model", "sonnet");
@@ -189,7 +193,8 @@ public class Settings : ModSettings
         keys ??= [];
         spent ??= [];
         address ??= "";
-        service = Service.Id;
+        if (service != Service.Id) (service, model, correctionModel, serviceChosen) = (Service.Id, Service.DefaultModel, "", false); // One we no longer have. The player chooses again.
+        keys.RemoveAll(each => Service.Get(each.Key).Id != each.Key);
         program = program.Replace("\n", "\\n"); // The game turns the \n in a path like C:\npm into a line break.
         // Before the default was 40 it was 20, and not written down. Whoever chose a day or a week meant those 20.
         if (callLimit == 0) callLimit = callPeriod == Period.Hour ? 40 : 20;
@@ -297,15 +302,14 @@ public class UnwrittenMod : Mod
         return found.path;
     }
 
-    // Until the player chooses, it is what they already have. Looks every few seconds, because they may be installing or starting it right now.
+    // Until the player chooses, it is the local model they already have. Looks every few seconds, because they may be installing or starting it right now.
     internal void LookAround(Settings settings)
     {
         if (!settings.Untouched && !settings.NeedsLocal) return;
         if (looked == null)
         {
             if (Time.realtimeSinceStartup < lookAgain) return;
-            bool onlyLocal = !settings.Untouched;
-            looked = Task.Run(() => Service.OnThisComputer(onlyLocal, name => Programs.Find(name, ""), Service.LocalAddress, Service.LmStudioAddress));
+            looked = Task.Run(() => Service.OnThisComputer(Service.LocalAddress, Service.LmStudioAddress));
         }
         if (!looked.IsCompleted) return;
         if (looked is { IsCompletedSuccessfully: true, Result: { } found }) settings.Take(found);
@@ -313,7 +317,7 @@ public class UnwrittenMod : Mod
     }
 
     // Only the first time, or the text would change every few seconds.
-    internal bool Looking => looked != null && !lookedOnce && Settings.Current.Untouched && ShownPath(Settings.Current) == null;
+    internal bool Looking => looked != null && !lookedOnce && Settings.Current.Untouched;
 
     // The last test found nothing wrong, and nothing has changed since.
     internal bool Works => test is { IsCompletedSuccessfully: true, Result: null } && tested == Tested(Settings.Current);
@@ -327,17 +331,16 @@ public class UnwrittenMod : Mod
         list.CheckboxLabeled("Let the AI tell the story", ref settings.aiOn, "When off, your backup storyteller runs the game and no AI is asked. What is already planned still happens. You choose the backup on the game's storyteller screen.");
         list.GapLine();
 
-        Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
-            {
-                (settings.serviceChosen, looked, lookAgain) = (true, null, 0); // What is being looked for was for the old choice.
-                if (each == settings.Service) return;
-                (settings.service, settings.model, settings.correctionModel, settings.program) = (each.Id, each.DefaultModel, "", "");
-                installed = null;
-            },
+        Choose(list, "AI service", settings.Untouched ? "Choose" : settings.Service.Label, Service.All, each => each.Label, each => PickService(settings, each),
             "With a plan, the mod starts that company's own program on your computer, signed in as you. A local model is free, and nothing leaves your computer. With an API key, you pay the service for each request.");
+        if (settings.Untouched)
+        {
+            Hint(list, "A local model is free and the safest choice: no company's account is involved. If Ollama or LM Studio is already running with a model, it is chosen for you.");
+            Hint(list, "You can also use your Claude, ChatGPT or Google AI plan. No company has approved this mod, so you first read what that means. With an API key you pay for each request.");
+            return;
+        }
         var service = settings.Service;
-        if (service.OnPlan) Warn(list, "Use at your own risk: " + (service.Id == "antigravity" ? "Google may ban you from Antigravity for using it through another app, like this mod."
-            : "using your plan through a mod is probably fine, but you never know, and a ban is possible.") + " An API key or a local model is safer. You can also choose to send each request yourself, under Advanced.");
+        if (service.OnPlan) Warn(list, $"{Sending(settings.AskFirst)} {service.Risk}");
 
         if (service.Local)
         {
@@ -370,6 +373,26 @@ public class UnwrittenMod : Mod
         if (Widgets.ButtonText(period, PeriodLabel(settings.callPeriod)))
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues<Period>().Select(each => new FloatMenuOption(PeriodLabel(each), () => settings.callPeriod = each)).ToList()));
         Hint(list, settings.Usage, settings.UsageDetails);
+    }
+
+    // What a player with a plan reads first.
+    private static string Sending(bool asks) => asks ? "Nothing is sent to the AI on its own: the mod waits until you click \"Send\" (you get a notification on the right of the screen, where your events appear). You can change this under Advanced."
+        : "Requests are sent by themselves, because \"Ask me before each request\" is off under Advanced.";
+
+    // A plan only after the player has read what can happen.
+    internal void PickService(Settings settings, Service picked)
+    {
+        if (picked.OnPlan && (settings.Untouched || picked != settings.Service))
+            Find.WindowStack.Add(new Dialog_MessageBox($"{Sending(settings.askFirst ?? true)}\n\n{picked.Risk}\n\nThe safest choices are a local model or an API key.", "Use my plan", Pick, "Go back", null, picked.Label));
+        else Pick();
+
+        void Pick()
+        {
+            (settings.serviceChosen, looked, lookAgain) = (true, null, 0); // What is being looked for was for the old choice.
+            if (picked == settings.Service) return;
+            (settings.service, settings.model, settings.correctionModel, settings.program) = (picked.Id, picked.DefaultModel, "", "");
+            installed = null;
+        }
     }
 
     private void PlanUsage(Listing_Standard list, Settings settings)
@@ -485,22 +508,27 @@ public class UnwrittenMod : Mod
     private void AdvancedPage(Listing_Standard list, Settings settings)
     {
         var service = settings.Service;
-        list.Label("Which model does what");
-        Hint(list, $"Next to each model is its reasoning level: how long it thinks before it answers. A plan may take up to {settings.Timeout.TotalSeconds:0} seconds.",
-            "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
-        Job(list, settings, "Plan the story", settings.model, settings.Planning.model, value => settings.model = value,
-            settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Efforts.First(each => each.id == value).seconds), null,
-            "Decides what happens in your colony, and writes a chapter when you ask for one. This is the model from the AI page.");
-        Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
-            settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
-            "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
+        if (!settings.Untouched)
+        {
+            list.Label("Which model does what");
+            Hint(list, $"Next to each model is its reasoning level: how long it thinks before it answers. A plan may take up to {settings.Timeout.TotalSeconds:0} seconds.",
+                "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
+            Job(list, settings, "Plan the story", settings.model, settings.Planning.model, value => settings.model = value,
+                settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Efforts.First(each => each.id == value).seconds), null,
+                "Decides what happens in your colony, and writes a chapter when you ask for one. This is the model from the AI page.");
+            Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
+                settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
+                "When something in a plan is not possible, it goes back once, with the reasons. This model then writes the whole plan again.");
+        }
         AddOnPage(list);
         list.GapLine();
 
-        if (service.Program != null) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
+        if (service.Program != null && !settings.Untouched) settings.program = Field(list, $"{service.Name} location", settings.program, "Leave this empty to let the mod find it.");
         if (service.Program != null && settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, missing);
         if (service.Local) ApiKey(list, settings);
-        list.CheckboxLabeled("Ask me before each request", ref settings.askFirst, "Nothing is sent to the AI until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. A chapter needs no second click. If you don't click, your backup storyteller takes over once the last plan has run out.");
+        bool ask = settings.AskFirst;
+        list.CheckboxLabeled("Ask me before each request", ref ask, "On from the start if you use a plan. Nothing is sent to the AI on its own: the mod waits until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. A chapter needs no second click. If you don't click, your backup storyteller takes over once the last plan has run out.");
+        if (ask != settings.AskFirst) settings.askFirst = ask;
         list.GapLine();
 
         list.Label("The most the AI is told about your colony", -1, new TipSignal("More detail gives it a better picture, but every plan costs more" + (service.Local ? " and needs a longer context length." : ".")));

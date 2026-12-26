@@ -4,8 +4,8 @@ using System.Threading.Tasks;
 
 namespace Unwritten;
 
-// An AI on the player's computer. Model: empty if the player has to choose one.
-public sealed record Found(Service Service, string Address, string Model);
+// A local model server on the player's computer. Model: empty if the player has to choose one.
+public sealed record Found(string Address, string Model);
 
 // Where the AI comes from. Either Program is set (it runs on the player's own sign-in there) or Url (empty when the player fills it in).
 public sealed record Service(string Id, string Name, string Uses, string Program, string Url, string DefaultModel, (string id, string label)[] Models)
@@ -38,8 +38,6 @@ public sealed record Service(string Id, string Name, string Uses, string Program
         new("claude-key", "Claude Code", "paid API key or cloud service", "claude", null, "sonnet", ClaudeModels),
         new("openai", "OpenAI", "API key", null, "https://api.openai.com/v1", "gpt-6.2-sol",
             [("gpt-6-luna", "GPT-6 Luna"), ("gpt-6.2-sol", "GPT-6.2 Sol"), ("gpt-6.3-astra", "GPT-6.3 Astra")]),
-        new("gemini", "Google Gemini", "API key", null, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-helium",
-            [("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"), ("gemini-helium", "Gemini Helium"), ("gemini-4-carbon", "Gemini 4 Carbon")]),
         new("qwen", "Qwen", "API key, Singapore region", null, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen4-max",
             [("qwen3.8-flash", "Qwen 3.8 Flash"), ("qwen3.7-plus", "Qwen 3.7 Plus"), ("qwen4-max", "Qwen 4 Max")]),
         new("mistral", "Mistral", "API key", null, "https://api.mistral.ai/v1", "mistral-large-4-0",
@@ -61,7 +59,6 @@ public sealed record Service(string Id, string Name, string Uses, string Program
         "antigravity" => "https://antigravity.google/docs/getting-started/?tab=cli",
         "local" => "https://ollama.com/download",
         "openai" => "https://platform.openai.com/api-keys",
-        "gemini" => "https://aistudio.google.com/api-keys",
         "qwen" => "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
         "mistral" => "https://console.mistral.ai/api-keys",
         "deepseek" => "https://platform.deepseek.com/api_keys",
@@ -69,19 +66,25 @@ public sealed record Service(string Id, string Name, string Uses, string Program
         _ => null,
     };
 
-    // What the player already has on this computer, the best tested first, or null. The Google AI plan comes last, because a ban is likeliest there.
-    public static async Task<Found> OnThisComputer(bool onlyLocal, Func<string, string> find, params string[] addresses)
+    // Why a plan is at the player's own risk. They read this before they can choose it. Checked against each company's terms on 26 December 2026.
+    public string Risk => Id switch
     {
-        bool Has(string id) => !onlyLocal && find(Get(id).Program) != null;
-        foreach (string id in (string[])["claude", "codex"])
-            if (Has(id)) return new Found(Get(id), "", Get(id).DefaultModel);
+        "claude" => "The mod starts your own Claude Code and never sees your login. Anthropic has not approved it, and asks developers to use API keys instead. We know of no confirmed ban for using a plan like this, but can't rule it out.",
+        "codex" => "The mod starts your own Codex and never sees your login. OpenAI lets local and open-source apps use a plan, but says so clearly only for existing ones. We know of no confirmed ban for using a plan like this, but can't rule it out.",
+        "antigravity" => "The mod starts your own Antigravity and never sees your login. Google allows automated use, but not as a mere pipe to its models, and this mod comes close to that. Some users of similar setups report that they were suspended from Antigravity, so this is the riskiest of the three plans.",
+        _ => null,
+    };
+
+    // The local model that is already running on this computer, or null. A plan or a key is never taken without asking.
+    public static async Task<Found> OnThisComputer(params string[] addresses)
+    {
         foreach (var (address, asked) in addresses.Select(address => (address, WebAi.Models(address, ""))).ToList())
         {
             // Embedding models can't write, and Ollama also lists models that run on its own servers: those are only for whoever picks them.
             var models = (await asked).Where(name => !name.Contains("embed", StringComparison.OrdinalIgnoreCase) && !name.EndsWith("cloud", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (models.Count > 0) return new Found(Get("local"), address, models.Count == 1 ? models[0] : "");
+            if (models.Count > 0) return new Found(address, models.Count == 1 ? models[0] : "");
         }
-        return Has("antigravity") ? new Found(Get("antigravity"), "", Get("antigravity").DefaultModel) : null;
+        return null;
     }
 
     public static Service Get(string id) => All.FirstOrDefault(each => each.Id == id) ?? All[0];

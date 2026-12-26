@@ -53,7 +53,7 @@ public class MainTabWindow_Story : MainTabWindow
 
         if (Widgets.ButtonText(new Rect(inRect.width - 125, 0, 125, 32), "Settings")) Find.WindowStack.Add(new Dialog_ModSettings(UnwrittenMod.Instance));
         bool send = master.AwaitsClick;
-        string whyNot = send ? null : !settings.aiOn ? "The AI is off." : master.Thinking ? "The AI is already planning." : settings.AtLimit ? GameMaster.LimitText : null;
+        string whyNot = send ? null : !settings.aiOn ? "The AI is off." : settings.Untouched ? Settings.NoneChosen : master.Thinking ? "The AI is already planning." : settings.AtLimit ? GameMaster.LimitText : null;
         var planNow = new Rect(inRect.width - 260, 0, 125, 32);
         TooltipHandler.TipRegion(planNow, whyNot ?? (send ? Alert_Send.What : "Let the AI plan again now, instead of waiting for the next time."));
         if (Widgets.ButtonText(planNow, send ? "Send" : "Plan now", active: whyNot == null) && !master.JustClicked)
@@ -142,7 +142,7 @@ public class MainTabWindow_Story : MainTabWindow
 
     private void WriteMessage(Rect row, GameMaster master)
     {
-        string whyNot = !Settings.Current.aiOn ? "The AI is off." : master.Prayers.Waiting.Any(plea => plea.Direct) ? $"{Prayers.Name} has not answered yet. Time has to run for that." : Settings.Current.AtLimit ? GameMaster.LimitText : null;
+        string whyNot = !Settings.Current.aiOn ? "The AI is off." : Settings.Current.Untouched ? Settings.NoneChosen : master.Prayers.Waiting.Any(plea => plea.Direct) ? $"{Prayers.Name} has not answered yet. Time has to run for that." : Settings.Current.AtLimit ? GameMaster.LimitText : null;
         bool enter = Event.current.type == EventType.KeyDown && Event.current.keyCode is KeyCode.Return or KeyCode.KeypadEnter && GUI.GetNameOfFocusedControl() == "UnwrittenTalk";
         if (enter) Event.current.Use();
         GUI.SetNextControlName("UnwrittenTalk");
@@ -158,6 +158,7 @@ public class MainTabWindow_Story : MainTabWindow
     {
         string standIn = $"{master.Backup.LabelCap}, your backup storyteller, runs the story";
         if (!Settings.Current.aiOn) return $"{standIn}. Turn the AI on in the settings.";
+        if (Settings.Current.Untouched) return $"{standIn}. Choose an AI in the settings.";
         int left = master.NextPlanTick - Find.TickManager.TicksGame;
         string next = master.AwaitsClick ? "A request is ready. Click \"Send\" to send it." : master.Thinking ? "Waiting for its answer." : left <= 0 ? "It plans as soon as time runs." : $"Next plan in {left.ToStringTicksToPeriod()}.";
         return string.Join(" ", new[] { master.Thinking ? "" : master.Problem, next, master.AiInCharge ? "" : standIn + " until then." }.Where(part => part != ""));
