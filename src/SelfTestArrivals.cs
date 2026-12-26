@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
 using Verse;
-using Verse.AI.Group;
 
 namespace Unwritten;
 
@@ -39,7 +38,6 @@ public partial class SelfTest
             AccessTools.Field(typeof(DangerWatcher), "lastUpdateTick").SetValue(Map.dangerWatcher, -10000);
             AccessTools.Field(typeof(DangerWatcher), "lastColonistHarmedTick").SetValue(Map.dangerWatcher, -10000);
         }
-        void SetTie(Faction faction, FactionRelationKind kind) => faction.RelationWith(Faction.OfPlayer).kind = Faction.OfPlayer.RelationWith(faction).kind = kind;
         Faction Called(string name) => Find.FactionManager.AllFactionsVisible.First(faction => faction.Name == name);
         var (north, south, knives) = (Called("Northern Pact"), Called("Southern League"), Called("Red Knives"));
         var (tieNorth, tieSouth) = (north.PlayerRelationKind, south.PlayerRelationKind);

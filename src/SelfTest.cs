@@ -245,20 +245,16 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!RollBreak(three) && Master.Held.Count(roll => roll.kind == "mental_break") == 1, "rolling again does not add a second one");
         string Snapshot() => string.Join("|", Master.Plans.Select(item => $"{item.id},{item.tick},{item.title},{item.steps}")) + "#" + string.Join("|", Master.Held.Select(roll => $"{roll.id},{roll.what},{roll.step}"))
             + "#" + string.Join("|", Master.Sky.Select(entry => entry.weather)) + "#" + Master.Notes + "#" + Master.Log.Count + "#" + string.Join("|", Master.Chronicle.Select(line => line.text)) + "#" + Master.NextPlanTick + "#" + Master.lastSettlementTick
-            + "#" + Master.Log.Count(line => line.told) + "#" + Master.MarkedFrom + "#" + string.Join("|", Master.Chapters.Select(line => line.text.Replace("\r", "")));
+            + "#" + Master.Log.Count(line => line.told) + "#" + string.Join("|", Master.Chapters.Select(line => line.text.Replace("\r", "")));
         Master.lastSettlementTick = 123;
         ((List<LogLine>)Master.Chapters).Add(new LogLine { tick = Find.TickManager.TicksGame, text = "The Landing\nThey fell.\n\nThey got up." });
         string before = Snapshot();
         for (int round = 0; round < 2; round++) // Twice, because a line break in a saved text changes again the second time.
         {
             GameDataSaveLoader.SaveGame("unwritten");
-            GameDataSaveLoader.LoadGame("unwritten");
-            yield return 0;
-            while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-            foreach (int _ in Frames(5)) yield return 0;
+            foreach (int _ in Load("unwritten")) yield return 0;
         }
         Check(before == Snapshot(), "plans, held rolls, weather and memory survive saving and loading" + (before == Snapshot() ? "" : $"\n  {before}\n  {Snapshot()}"));
-        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
         people = Map.mapPawns.FreeColonistsSpawned.ToList();
         (one, two, three) = (people.Find(pawn => pawn.thingIDNumber == one.thingIDNumber), people.Find(pawn => pawn.thingIDNumber == two.thingIDNumber), people.Find(pawn => pawn.thingIDNumber == three.thingIDNumber));
         question = Letter("A stranger asks") as ChoiceLetter_Story;
@@ -352,7 +348,6 @@ public partial class SelfTest(Game game) : GameComponent
         foreach (int _ in PlanRound()) yield return 0;
         Check(Master.Problem == "" && Master.AiInCharge, "a quiet day is a plan: " + Master.Problem);
 
-        int errorsBefore = Log.Messages.Count(message => message.type == LogMessageType.Error);
         Say(null, "wrong");
         Say(null, "wrong");
         foreach (int _ in PlanRound()) yield return 0;
@@ -714,10 +709,9 @@ public partial class SelfTest(Game game) : GameComponent
         ScreenshotTaker.TakeNonSteamShot("story-send");
         foreach (int _ in Frames(20)) yield return 0;
         Find.MainTabsRoot.EscapeCurrentTab(false);
-        var talking = AccessTools.Field(typeof(GameMaster), "talk");
         Ready()[0].Choices.First().action();
         Check(Ready().Length == 0 && !Kept(), "sent from the letter, it is gone");
-        for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+        for (int i = 0; i < 3000 && talk.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
         for (var clock = Stopwatch.StartNew(); !Master.AwaitsClick && Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
         foreach (int _ in Frames(20)) yield return 0;
         Check(Asked == asked + 1 && Master.Thinking && Master.AwaitsClick, $"what the AI looked up needs a click of its own: {Asked - asked} requests");
@@ -766,11 +760,11 @@ public partial class SelfTest(Game game) : GameComponent
             Say(JsonNode.Parse("""{"lookups":[{"kind":"log","query":"x"}],"events":[],"rolls":[],"notes":"","reason":""}"""));
             int had = Asked;
             Master.PlanNow(byPlayer: true);
-            for (int i = 0; i < 3000 && talking.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
+            for (int i = 0; i < 3000 && talk.GetValue(Master) == null; i++) foreach (int _ in Ticks(1)) yield return 0;
             for (var clock = Stopwatch.StartNew(); !Master.AwaitsClick && Master.Thinking && clock.Elapsed.TotalSeconds < 60;) yield return 0;
             bool waits = Master.Thinking && Master.AwaitsClick && Asked == had + 1;
             var giveUp = AccessTools.Field(typeof(Conversation), "giveUpTick");
-            if (late) giveUp.SetValue(talking.GetValue(Master), Find.TickManager.TicksGame - 1);
+            if (late) giveUp.SetValue(talk.GetValue(Master), Find.TickManager.TicksGame - 1);
             else Set.service = "claude-key";
             foreach (int _ in Frames(5)) yield return 0;
             Set.service = "claude";
@@ -1036,6 +1030,10 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Master.Problem == "" && Master.AiInCharge, "once the report works again, the AI is back: " + Master.Problem);
     }
 
+    private static int Steel(Map map) => Colony.Stock(map, ThingDefOf.Steel).Sum(thing => thing.stackCount) + map.listerThings.ThingsInGroup(ThingRequestGroup.ActiveTransporter).OfType<IThingHolder>().Sum(pod => ThingOwnerUtility.GetAllThingsRecursively(pod).Where(thing => thing.def == ThingDefOf.Steel).Sum(thing => thing.stackCount));
+
+    private static void SetTie(Faction faction, FactionRelationKind kind) => faction.RelationWith(Faction.OfPlayer).kind = Faction.OfPlayer.RelationWith(faction).kind = kind;
+
     private static (Settlement place, Map map) SecondColony()
     {
         TileFinder.TryFindNewSiteTile(out var tile, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
@@ -1096,7 +1094,6 @@ public partial class SelfTest(Game game) : GameComponent
         for (int i = 0; i < settlers; i++) Settler();
         while (Master.Thinking) yield return 0;
         Check(Colony.Home == away && Master.Problem == "" && plans.Count == 2 && plans.All(item => item.mapId == homeId) && Master.Sky.Any(entry => entry.mapId == homeId) && Master.Sky.All(entry => entry.mapId != awayId), "a plan and its weather belong to the colony the report was about: " + Master.Problem);
-        int Steel(Map map) => Colony.Stock(map, ThingDefOf.Steel).Sum(thing => thing.stackCount) + map.listerThings.ThingsInGroup(ThingRequestGroup.ActiveTransporter).OfType<IThingHolder>().Sum(pod => ThingOwnerUtility.GetAllThingsRecursively(pod).Where(thing => thing.def == ThingDefOf.Steel).Sum(thing => thing.stackCount));
         foreach (var thing in Colony.Stock(away, ThingDefOf.Steel).ToList()) thing.Destroy();
         var bar = ThingMaker.MakeThing(ThingDefOf.Steel);
         bar.stackCount = 60;
@@ -1106,11 +1103,7 @@ public partial class SelfTest(Game game) : GameComponent
         Due("Gift");
 
         GameDataSaveLoader.SaveGame("unwritten-two");
-        GameDataSaveLoader.LoadGame("unwritten-two");
-        yield return 0;
-        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-        foreach (int _ in Frames(5)) yield return 0;
-        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        foreach (int _ in Load("unwritten-two")) yield return 0;
         plans = (List<Planned>)Master.Plans;
         (home, away) = (Find.Maps.Find(map => map.uniqueID == homeId), Find.Maps.Find(map => map.uniqueID == awayId));
         colony = (Settlement)away.Parent;
@@ -1208,13 +1201,8 @@ public partial class SelfTest(Game game) : GameComponent
         log.InsertRange(0, news);
         log.Insert(0, secret);
         string crowded = Briefing.Write(Master, scan, Map, out int until);
-        var markedFrom = AccessTools.Field(typeof(GameMaster), "markedFrom");
-        object marked = markedFrom.GetValue(Master);
-        markedFrom.SetValue(Master, covered + 2);
-        bool oldSave = Briefing.Write(Master, scan, Map, out _).Contains(secret.text);
-        markedFrom.SetValue(Master, marked);
         log.RemoveRange(0, news.Count + 1);
-        Check(!crowded.Contains(secret.text) && oldSave, "what the player didn't see is not condensed for the history they read, except from before lines were marked");
+        Check(!crowded.Contains(secret.text), "what the player didn't see is not condensed for the history they read");
         Check(until > covered + 1 && until <= covered + 60 && news.All(line => crowded.Contains(line.text) == line.tick < until), $"old lines that don't fit wait for the next plan: {until - covered - 1} of {news.Count} shown");
         var many = Enumerable.Range(1, 60).Select(i => new HediffDef { defName = "UnwrittenTest_Illness" + i }).ToList();
         foreach (var illness in many) Catalog.Illnesses.Add(illness, []);
@@ -1329,10 +1317,9 @@ public partial class SelfTest(Game game) : GameComponent
         IncidentWorker_Picky.Needs = float.MaxValue;
         const string Bye = """{"do":"letter","title":"Goodbye","text":"They wave."}""";
         void InVain(string title, string steps) => Steps.RunList(Json.Array($"[{steps}]"), new Scene(Master, Map, new Planned { title = title, giveUpTick = Find.TickManager.TicksGame }));
-        int Steel() => Colony.Stock(Map, ThingDefOf.Steel).Sum(thing => thing.stackCount) + Map.listerThings.ThingsInGroup(ThingRequestGroup.ActiveTransporter).OfType<IThingHolder>().Sum(pod => ThingOwnerUtility.GetAllThingsRecursively(pod).Where(thing => thing.def == ThingDefOf.Steel).Sum(thing => thing.stackCount));
-        int steelBefore = Steel();
+        int steelBefore = Steel(Map);
         InVain("Late but fine", Comes + """,{"do":"items","name":"Steel","amount":5}""");
-        Check(Steel() == steelBefore + 5 && Told("Late but fine") == 1, $"a step that waited in vain doesn't cancel the gift after it, and the player hears what is missing: steel {steelBefore} to {Steel()}, told {Told("Late but fine")}");
+        Check(Steel(Map) == steelBefore + 5 && Told("Late but fine") == 1, $"a step that waited in vain doesn't cancel the gift after it, and the player hears what is missing: steel {steelBefore} to {Steel(Map)}, told {Told("Late but fine")}");
         InVain("Only words", Comes + $$""",{{Bye}},{"do":"goodwill","name":"{{friend.Name}}","amount":1}""");
         Check(Letter("Goodbye") != null && Told("Only words") == 1, $"nor a letter after it, and some goodwill doesn't replace what was promised: told {Told("Only words")}");
         InVain("Bad luck", Comes + $$""",{"do":"chance","percent":0,"steps":[{{Breaks}}],"otherwise":[{{Bye}}]}""");
@@ -1538,17 +1525,16 @@ public partial class SelfTest(Game game) : GameComponent
         Check(Colony.Home == home && distant.GetComp<CompBreakdownable>().BrokenDown, "a held breakdown happens in the colony it is about: " + Master.Decisions[^1].text);
         Steps.RunList([new JsonObject { ["do"] = "party" }], new Scene(Master, home, new Planned { title = "Far party", rollKey = "party:map-1", giveUpTick = Find.TickManager.TicksGame + 60_000 }));
         Check(Master.Decisions[^1].text.Contains("the place for it is gone") && !Master.Plans.Any(item => item.title == "Far party"), "a held party is never moved to another colony: " + Master.Decisions[^1].text);
-        var lastThreat = AccessTools.Field(typeof(StoryState), "lastThreatBigTick");
-        object threatAtHome = lastThreat.GetValue(home.StoryState);
-        lastThreat.SetValue(home.StoryState, -1);
-        lastThreat.SetValue(away.StoryState, Find.TickManager.TicksGame);
+        object threatAtHome = LastBig.GetValue(home.StoryState);
+        LastBig.SetValue(home.StoryState, -1);
+        LastBig.SetValue(away.StoryState, Find.TickManager.TicksGame);
         Check(Master.AllowedTick(home, Rare.BigThreat) >= Find.TickManager.TicksGame + GameMaster.Gap(Rare.BigThreat), "a raid on one colony keeps the next one away from the other too");
-        lastThreat.SetValue(away.StoryState, -1);
+        LastBig.SetValue(away.StoryState, -1);
         var ship = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Ship_Reactor), new IntVec3(10, 0, 10), away, WipeMode.Vanish);
         ship.SetFaction(Faction.OfPlayer);
         ship.TryGetComp<CompHibernatable>().Startup();
         Check(Master.AllowedTick(home, Rare.BigThreat) >= Find.TickManager.TicksGame + 14 * GenDate.TicksPerDay + GameMaster.Gap(Rare.BigThreat), "and so does a ship that starts up there");
-        lastThreat.SetValue(home.StoryState, threatAtHome);
+        LastBig.SetValue(home.StoryState, threatAtHome);
         Current.Game.DeinitAndRemoveMap(away, false);
         if (!colony.Destroyed) colony.Destroy();
         Check(Map == home, "the test goes on at home");
@@ -1731,7 +1717,6 @@ public partial class SelfTest(Game game) : GameComponent
             AccessTools.Field(typeof(IncidentWorker), "lastCheckCanRunTick").SetValue(((StorytellerCompProperties_FactionInteraction)help.props).incident.Worker, -1);
             return Enumerable.Range(0, 2000).Sum(_ => Find.Storyteller.MakeIncidentsForInterval(help, [Map]).Count(incident => incident.def.defName == "RaidFriendly"));
         }
-        void SetTie(Faction faction, FactionRelationKind kind) => faction.RelationWith(Faction.OfPlayer).kind = Faction.OfPlayer.RelationWith(faction).kind = kind;
         var kinds = Find.FactionManager.AllFactionsVisible.Where(faction => !faction.IsPlayer).ToDictionary(faction => faction, faction => faction.PlayerRelationKind);
         foreach (var faction in kinds.Keys.Where(faction => kinds[faction] == FactionRelationKind.Ally)) SetTie(faction, FactionRelationKind.Neutral);
         var enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.def.permanentEnemy && faction.def.humanlikeFaction);
@@ -1772,8 +1757,7 @@ public partial class SelfTest(Game game) : GameComponent
         Check(!plans.Any(item => item.id == -7) && deal.tick > Find.TickManager.TicksGame && plans.Remove(deal) && LastReport.Contains("Paid deal (the player chose this"), "the AI can cancel its own ideas, but not what the player picked: " + Master.Problem);
 
         int gap = GameMaster.Gap(Rare.BigThreat);
-        var lastBig = AccessTools.Field(typeof(StoryState), "lastThreatBigTick");
-        object realLastBig = lastBig.GetValue(Map.StoryState);
+        object realLastBig = LastBig.GetValue(Map.StoryState);
         NoThreats();
         void StartTalk()
         {
@@ -1787,7 +1771,7 @@ public partial class SelfTest(Game game) : GameComponent
         before = Asked;
         AccessTools.Field(typeof(GameMaster), "failures").SetValue(Master, 1);
         StartTalk();
-        lastBig.SetValue(Map.StoryState, Find.TickManager.TicksGame + 36 * GenDate.TicksPerHour - gap);
+        LastBig.SetValue(Map.StoryState, Find.TickManager.TicksGame + 36 * GenDate.TicksPerHour - gap);
         Master.PlanSoon();
         HalfADay();
         while (Master.Thinking) yield return 0;
@@ -1797,7 +1781,7 @@ public partial class SelfTest(Game game) : GameComponent
         Say(Answer($$"""[{"title":"Second raid","in_hours":30,"steps":[{{Raid}}]},{"title":"Bad part","in_hours":30,"steps":[{"do":"nonsense"}]}]"""));
         Say(null, "crash");
         before = Asked;
-        lastBig.SetValue(Map.StoryState, -1);
+        LastBig.SetValue(Map.StoryState, -1);
         StartTalk();
         int other = Find.TickManager.TicksGame + 36 * GenDate.TicksPerHour + gap;
         plans.Add(new Planned { id = -8, title = "Other raid", tick = other, giveUpTick = other, steps = $"[{Raid}]" });
@@ -1807,7 +1791,7 @@ public partial class SelfTest(Game game) : GameComponent
         while (Master.Thinking) yield return 0;
         Check(Asked == before + 2 && Master.Problem == "" && LastReport.Contains("unknown step") && !LastReport.Contains("too close to another") && !plans.Any(item => item.title == "Second raid"), "without a correction, the first answer is checked again for the time it is used: " + Master.Problem);
         plans.Clear();
-        lastBig.SetValue(Map.StoryState, realLastBig);
+        LastBig.SetValue(Map.StoryState, realLastBig);
 
         var gold = ThingMaker.MakeThing(ThingDefOf.Gold);
         gold.stackCount = 60;
@@ -1878,7 +1862,7 @@ public partial class SelfTest(Game game) : GameComponent
         Set.callLimit = int.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_CALLS") ?? "6");
         Set.model = Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_MODEL") ?? "sonnet";
         Set.effort = Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_EFFORT") ?? "low";
-        Set.timeoutSeconds = Settings.Efforts.First(each => each.id == Set.effort).seconds;
+        Set.timeoutSeconds = Settings.Seconds(Set.effort);
         int plans = int.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_PLANS") ?? "3");
         var folder = Path.Combine(GenFilePaths.SaveDataFolderPath, "live");
         Directory.CreateDirectory(folder);

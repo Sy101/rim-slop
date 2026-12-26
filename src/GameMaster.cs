@@ -116,7 +116,6 @@ public class GameMaster : GameComponent
     private int lastPlanTick = -GenDate.TicksPerDay;
     private int coveredUntil;
     private int condensedUntil;
-    private int markedFrom; // Lines before this tick are from a version that didn't mark what was told.
     private int failures;
     private readonly AddOn addOn = AddOn.Make();
     private Fights fights = new();
@@ -211,7 +210,6 @@ public class GameMaster : GameComponent
     public Prayers Prayers => prayers;
     public int NextId() => nextId++;
     public int CondensedUntil => condensedUntil;
-    public int MarkedFrom => markedFrom;
     public bool ChronicleFull => chronicle.Sum(line => line.text.Length) > FullChronicle;
 
     public override void GameComponentTick()
@@ -487,10 +485,10 @@ public class GameMaster : GameComponent
         return true;
     }
 
-    public void ForgetHold(Pawn pawn)
+    public void ForgetHold(int pawnId)
     {
-        breakHeldSince.Remove(pawn.thingIDNumber);
-        held.RemoveAll(roll => roll.kind == "mental_break" && roll.key == pawn.thingIDNumber.ToString());
+        breakHeldSince.Remove(pawnId);
+        held.RemoveAll(roll => roll.kind == "mental_break" && roll.key == pawnId.ToString());
     }
 
     private void DecideRoll(RollChoice choice)
@@ -531,8 +529,7 @@ public class GameMaster : GameComponent
         foreach (int id in breakHeldSince.Keys.ToList())
         {
             if (people.TryGetValue(id, out var pawn) && Colony.MoodAllows(pawn) != MentalBreakIntensity.None) continue;
-            breakHeldSince.Remove(id);
-            held.RemoveAll(roll => roll.kind == "mental_break" && roll.key == id.ToString());
+            ForgetHold(id);
         }
     }
 
@@ -655,7 +652,6 @@ public class GameMaster : GameComponent
         Scribe_Values.Look(ref lastPlanTick, "lastPlanTick", -GenDate.TicksPerDay);
         Scribe_Values.Look(ref coveredUntil, "coveredUntil");
         Scribe_Values.Look(ref condensedUntil, "condensedUntil");
-        Scribe_Values.Look(ref markedFrom, "markedFrom", -1);
         Scribe_Values.Look(ref failures, "failures");
         addOn.ExposeData();
         Scribe_Deep.Look(ref fights, "fights");
@@ -667,7 +663,6 @@ public class GameMaster : GameComponent
         Scribe_Collections.Look(ref threats, "threats", LookMode.Deep);
         Scribe_Values.Look(ref threatsInAll, "threatsInAll", -1);
         if (Scribe.mode != LoadSaveMode.PostLoadInit) return;
-        if (markedFrom < 0) markedFrom = Now;
         plans = Whole(plans);
         held = Whole(held);
         sky = Whole(sky);
@@ -683,9 +678,6 @@ public class GameMaster : GameComponent
 
     public override void LoadedGame()
     {
-        // Older versions kept the letter about a request in the save.
-        Find.LetterStack.LettersListForReading.RemoveAll(letter => letter is ChoiceLetter_Send);
-        foreach (var letter in Find.Archive.ArchivablesListForReading.OfType<ChoiceLetter_Send>().ToList()) Find.Archive.Remove(letter);
         foreach (var item in plans.Where(item => !Steps.Known(item)).ToList())
         {
             plans.Remove(item);

@@ -149,7 +149,7 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref address, "address", Service.LocalAddress);
         Scribe_Collections.Look(ref keys, "keys", LookMode.Value, LookMode.Value);
         Scribe_Values.Look(ref effort, "effort", "low");
-        Scribe_Values.Look(ref callLimit, "callLimit");
+        Scribe_Values.Look(ref callLimit, "callLimit", 40);
         Scribe_Values.Look(ref callPeriod, "callPeriod", Period.Hour);
         Scribe_Values.Look(ref timeoutSeconds, "timeoutSeconds", 90);
         Scribe_Values.Look(ref planDays, "planDays", 1);
@@ -181,8 +181,6 @@ public class Settings : ModSettings
         address ??= "";
         service = Service.Id;
         program = program.Replace("\n", "\\n"); // The game turns the \n in a path like C:\npm into a line break.
-        // Old settings only hold a limit that was changed. The default was 20 then, which is what a chosen day or week meant.
-        if (callLimit == 0) callLimit = callPeriod == Period.Hour ? 40 : 20;
         callLimit = Mathf.Clamp(callLimit, 1, MaxCallLimit);
         timeoutSeconds = Mathf.Clamp(timeoutSeconds, 5, 600);
         planDays = Mathf.Clamp(planDays, 0.5f, 3);
@@ -360,7 +358,7 @@ public class UnwrittenMod : Mod
         if (program == null) return;
         if (service.Id == "antigravity") { Hint(list, "To see how much of your plan is used, run \"agy usage\" in a terminal."); return; }
         if (!service.OnPlan) return;
-        if (plan == null || planOf != (service, program)) (planOf, plan) = ((service, program), Task.Run(() => Programs.PlanLimits(service, program, default)));
+        if (plan == null || planOf != (service, program)) (planOf, plan) = ((service, program), Task.Run(() => Programs.PlanLimits(service, program)));
         if (!plan.IsCompleted)
         {
             foreach (string name in (string[])[Programs.FiveHours, Programs.Weekly]) Bar(Row(list, name, null), 0, "Looking...");
@@ -467,7 +465,7 @@ public class UnwrittenMod : Mod
         Hint(list, $"Next to each model is its reasoning level: how long it thinks before it answers. A plan may take up to {settings.Timeout.TotalSeconds:0} seconds.",
             "Higher can give better results, but takes longer and costs more. A model that doesn't know the level uses the nearest one or its own. The colony lives on without new events meanwhile.");
         Job(list, settings, "Plan the story", settings.model, settings.Planning.model, value => settings.model = value,
-            settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Efforts.First(each => each.id == value).seconds), null,
+            settings.effort, value => (settings.effort, settings.timeoutSeconds) = (value, Settings.Seconds(value)), null,
             "Decides what happens in your colony, and writes a chapter when you ask for one. This is the model from the AI page.");
         Job(list, settings, "Correct a plan", settings.correctionModel, settings.Correcting.model, value => settings.correctionModel = value,
             settings.correctionEffort, value => settings.correctionEffort = value, "Same as planning",
@@ -530,7 +528,7 @@ public class UnwrittenMod : Mod
         string key = settings.Key;
         if (key == "" && !settings.Service.Local)
         {
-            Todo(list, $"There is no API key for {settings.Service.Name} yet.", KeyTooltip, ("Get a key", () => Application.OpenURL(settings.Service.Page)), ("Paste", Paste));
+            Todo(list, settings.Missing, KeyTooltip, ("Get a key", () => Application.OpenURL(settings.Service.Page)), ("Paste", Paste));
             Hint(list, "Create a key on that page and copy it. Then come back and click \"Paste\".");
             return;
         }
@@ -586,7 +584,7 @@ public class UnwrittenMod : Mod
         return (row.LeftPartPixels(width), row.RightPartPixels(width));
     }
 
-    private static string Field(Listing_Standard list, string label, string now, string tooltip = null) => Widgets.TextField(Row(list, label, tooltip), now);
+    private static string Field(Listing_Standard list, string label, string now, string tooltip) => Widgets.TextField(Row(list, label, tooltip), now);
 
     private static string PeriodLabel(Period period) => $"per real {period.ToString().ToLowerInvariant()}";
 

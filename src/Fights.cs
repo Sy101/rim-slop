@@ -6,7 +6,6 @@ using RimWorld;
 using RimWorld.Planet;
 using Verse;
 using Verse.AI;
-using Verse.AI.Group;
 
 namespace Unwritten;
 
@@ -221,7 +220,6 @@ public class Fights : IExposable
             fight.lastDanger = Now;
             foreach (var pawn in attackers) Add(fight, pawn);
         }
-        if (!fights.Any(fight => fight.foes != null)) return;
         foreach (var fight in fights.Where(fight => fight.foes != null).ToList())
         {
             var map = Find.Maps.Find(map => map.uniqueID == fight.mapId);

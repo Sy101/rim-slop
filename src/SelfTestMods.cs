@@ -594,10 +594,7 @@ public partial class SelfTest
             Find.WindowStack.TryRemove(typeof(Page_SelectStorytellerInGame), false);
             GameDataSaveLoader.SaveGame("unwritten-mods");
             Master.Backup = StorytellerDefOf.Cassandra;
-            GameDataSaveLoader.LoadGame("unwritten-mods");
-            yield return 0;
-            while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-            foreach (int _ in Frames(5)) yield return 0;
+            foreach (int _ in Load("unwritten-mods")) yield return 0;
             Check(Master.Backup == chosen, $"after loading the backup is still {Master.Backup.label}");
             Say("After saving and loading: " + NewErrors());
         }

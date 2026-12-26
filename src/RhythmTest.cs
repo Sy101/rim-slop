@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
@@ -120,14 +119,6 @@ public partial class SelfTest
         Check(new GameMaster(Current.Game).Backup.defName == "Randy", "and a new colony begins with it");
         instance.SetValue(null, ours);
         bool OursTells() => Find.Storyteller.def == Catalog.Ours && Find.Storyteller.storytellerComps.Count == Catalog.Ours.comps.Count(comp => comp.Enabled);
-        IEnumerable<int> Load(string name)
-        {
-            GameDataSaveLoader.LoadGame(name);
-            yield return 0;
-            while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-            foreach (int _ in Frames(5)) yield return 0;
-            Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
-        }
         foreach (int _ in Load("unwritten-backup")) yield return 0;
         Check(OursTells(), "and so does loading: " + Find.Storyteller.def);
         Check(Master.Backup.defName == "Phoebe" && Master.Threats is [{ what: "RaidEnemy", by: "you", place: "home" }] && Master.ThreatsInAll == 1, $"the colony keeps its own backup storyteller and its threats: {Master.Backup.defName}, {Master.Threats.Count}");
@@ -157,17 +148,6 @@ public partial class SelfTest
         Check(teller.Element("def")?.Value == "Phoebe" && teller.Element("unwrittenStoryteller")?.Value == "Unwritten_Muffalo", "without the mod, the game would find the backup storyteller in it");
         text = text.Replace("<def>Phoebe</def>", "<def>Unwritten_Muffalo</def>");
         File.WriteAllText(save, System.Text.RegularExpressions.Regex.Replace(text, @"<unwrittenStoryteller>\w+</unwrittenStoryteller>|<backup>\w+</backup>|<threatsInAll>\d+</threatsInAll>|<threats>.*?</threats>|<personality>.*?</personality>|<portrait>.*?</portrait>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
-        string file = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*_UnwrittenMod.xml").Single(), own = File.ReadAllText(file);
-        File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<standIn>\w+</standIn>", "<harshness>Harsh</harshness><standIn>Randy</standIn>"));
-        var old = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
-        Check(old.backup == "Randy" && old.callLimit == Set.callLimit, "old settings with a harshness still load");
-        foreach (var (written, limit, period) in new[] { ("", 40, Period.Hour), ("<callPeriod>Day</callPeriod>", 20, Period.Day), ("<callLimit>35</callLimit>", 35, Period.Hour), ("<callLimit>40</callLimit><callPeriod>Week</callPeriod>", 40, Period.Week) })
-        {
-            File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(own, @"<callLimit>\d+</callLimit>|<callPeriod>\w+</callPeriod>", "").Replace("<standIn>", written + "<standIn>"));
-            old = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
-            Check((old.callLimit, old.callPeriod) == (limit, period), $"settings with \"{written}\" give {limit} requests per {period}: {old.callLimit} per {old.callPeriod}");
-        }
-        File.WriteAllText(file, own);
         Find.StoryWatcher.statsRecord.numThreatBigs = 7;
         foreach (int _ in Load("unwritten-backup")) yield return 0;
         Check(OursTells(), "a save from before still loads our storyteller: " + Find.Storyteller.def);

@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
 using Verse;
-using Verse.AI;
 
 namespace Unwritten;
 
@@ -728,7 +727,7 @@ public static partial class Steps
         if (!Unhappy(pawn))
         {
             scene.Master.Note($"{pawn.LabelShort} feels better, so there is no breakdown.");
-            scene.Master.ForgetHold(pawn);
+            scene.Master.ForgetHold(pawn.thingIDNumber);
             return Outcome.Done;
         }
         if (Busy(pawn)) return Outcome.Later;
@@ -737,7 +736,7 @@ public static partial class Steps
                 .ThenByDescending(other => Rand.Value * other.Worker.CommonalityFor(pawn, moodCaused: true)).FirstOrDefault();
         if (def == null || !pawn.mindState.mentalBreaker.TryDoMentalBreak("MentalStateReason_Mood".Translate(), def))
             return scene.Fail($"{pawn.LabelShort} did not have a breakdown after all");
-        scene.Master.ForgetHold(pawn);
+        scene.Master.ForgetHold(pawn.thingIDNumber);
         return Outcome.Done;
     }
 

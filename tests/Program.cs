@@ -281,13 +281,13 @@ static async Task<int> Checks()
     Check(Service.All.Where(each => each.Program != null && each.Id != "claude-key").All(each => Programs.SignInProblem(each, me, default).Result == null), "signed in with the plan, nothing is wrong");
 
     int before = Directory.GetFiles(folder, "prompt-*.txt").Length;
-    var limits = await Programs.PlanLimits(Service.Get("claude"), me, default);
+    var limits = await Programs.PlanLimits(Service.Get("claude"), me);
     Check(limits is [{ Name: Programs.FiveHours, Percent: 42, Model: null, Resets: { } reset }, { Name: Programs.Weekly, Percent: 87 }, { Percent: 12, Model: "Fable", Resets: null }] && reset.ToUnixTimeSeconds() == 1798211400, "Claude Code: the limits of the plan are read");
-    limits = await Programs.PlanLimits(Service.Get("codex"), me, default);
+    limits = await Programs.PlanLimits(Service.Get("codex"), me);
     Check(limits is [{ Name: Programs.FiveHours, Percent: 0, Resets: { } next }, { Name: Programs.Weekly, Percent: 100, Resets: null }] && next.ToUnixTimeSeconds() == 1798223397, "Codex: the limits of the plan are read");
     Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none");
     clock.Restart();
-    Check(await Programs.PlanLimits(Service.Get("claude"), me, default) == null && await Programs.PlanLimits(Service.Get("codex"), me, default) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe"), default) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
+    Check(await Programs.PlanLimits(Service.Get("claude"), me) == null && await Programs.PlanLimits(Service.Get("codex"), me) == null && await Programs.PlanLimits(Service.Get("claude"), Path.Combine(folder, "nothing.exe")) == null && clock.Elapsed.TotalSeconds < 15, "signed out or missing, there are none, and that is known at once");
     Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", null);
     Check(Directory.GetFiles(folder, "prompt-*.txt").Length == before && Running() <= 1, "reading them asks nothing and leaves no process running");
 
@@ -422,9 +422,9 @@ static void CustomEvents(Action<bool, string> check)
     }
     string Start(string body, string more = "") => "public class Event : StoryEvent\n{\n public override void Start() { " + body + " }\n" + more + "\n}";
 
-    using (var library = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(Path.Combine(game, "Assembly-CSharp.dll"))))
+    using (var library = new PEReader(File.OpenRead(Path.Combine(game, "Assembly-CSharp.dll"))))
     {
-        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(library);
+        var reader = library.GetMetadataReader();
         var real = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Select(type => (type.IsNested ? reader.GetString(reader.GetTypeDefinition(type.GetDeclaringType()).Name) + "/" : reader.GetString(type.Namespace) + ".") + reader.GetString(type.Name)).ToHashSet();
         var wrong = Allowed.GameTypes.Where(name => !real.Contains(name.Contains('/') ? name[(name.LastIndexOf('.') + 1)..] : name)).ToList();
         check(wrong.Count == 0, "every allowed type exists: " + string.Join(", ", wrong));
@@ -498,13 +498,13 @@ static void CustomEvents(Action<bool, string> check)
 
     static int Guards(byte[] image)
     {
-        using var file = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image));
-        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(file);
+        using var file = new PEReader(new MemoryStream(image));
+        var reader = file.GetMetadataReader();
         int tick = reader.MemberReferences.Where(handle => reader.GetString(reader.GetMemberReference(handle).Name) == "Tick").Select(handle => System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle)).Single();
         byte[] call = [0x28, .. BitConverter.GetBytes(tick)];
         return reader.MethodDefinitions.Sum(handle =>
         {
-            var code = System.Reflection.Metadata.PEReaderExtensions.GetMethodBody(file, reader.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes().AsSpan();
+            var code = file.GetMethodBody(reader.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes().AsSpan();
             int count = 0;
             for (int at; (at = code.IndexOf(call)) >= 0; code = code[(at + 5)..]) count++;
             return count;

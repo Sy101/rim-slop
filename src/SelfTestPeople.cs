@@ -213,9 +213,8 @@ public partial class SelfTest
         told = string.Join(" / ", log.Skip(after).Select(entry => entry.text));
         Check(told.Contains("You cancelled \"The deal\"") && told.Contains("Prevented: a party at home. No time for it."), "and what became of its plans and of held rolls: " + told);
 
-        TileFinder.TryFindNewSiteTile(out var elsewhere, Map.Tile, 7, 20, selectLandmarkChance: 0, validator: free => TileFinder.IsValidTileForNewSettlement(free));
-        var colony = SettleUtility.AddNewHome(elsewhere, Faction.OfPlayer);
-        var (home, away) = (Map, GetOrGenerateMapUtility.GetOrGenerateMap(elsewhere, new IntVec3(100, 1, 100), null));
+        var home = Map;
+        var (colony, away) = SecondColony();
         yield return 0;
         brother.DeSpawn();
         GenSpawn.Spawn(brother, away.Center, away);

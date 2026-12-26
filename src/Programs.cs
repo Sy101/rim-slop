@@ -204,7 +204,7 @@ public static class Programs
         }
     }
 
-    public static async Task<List<PlanLimit>> PlanLimits(Service service, string program, CancellationToken cancel)
+    public static async Task<List<PlanLimit>> PlanLimits(Service service, string program)
     {
         var timeout = TimeSpan.FromSeconds(30);
         try
@@ -220,7 +220,7 @@ public static class Programs
                     """;
                 // It can't ignore the player's settings file as "exec" does, and another address or provider in there would get the login.
                 string[] arguments = ["app-server", "-c", "model_provider=\"openai\"", "-c", "chatgpt_base_url=\"https://chatgpt.com/backend-api/\"", "-c", "openai_base_url=\"https://chatgpt.com/backend-api/codex\"", "-c", "features.plugins=false"];
-                var (output, _, _) = await Run(service, program, arguments, Questions, timeout, cancel, until: "\"id\":2"); // In an error, the id comes last.
+                var (output, _, _) = await Run(service, program, arguments, Questions, timeout, default, until: "\"id\":2"); // In an error, the id comes last.
                 var root = JsonNode.Parse(output)["result"]["rateLimits"];
                 limits = new[] { root["primary"], root["secondary"] }.OfType<JsonObject>().Select(each => new PlanLimit(
                     Json.Num(each, "windowDurationMins") switch { 300 => FiveHours, 10080 => Weekly, { } minutes => $"{minutes / 1440:0.#}-day limit", _ => "Plan limit" },
@@ -231,7 +231,7 @@ public static class Programs
                 string[] arguments = [.. NoSettings(service), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
                 // Not "/usage": a version that doesn't know this refuses it, where a text could be sent to the model.
                 const string Question = """{"type":"control_request","request_id":"1","request":{"subtype":"get_usage"}}""" + "\n";
-                var (output, _, _) = await Run(service, program, arguments, Question, timeout, cancel, until: "\"control_response\"");
+                var (output, _, _) = await Run(service, program, arguments, Question, timeout, default, until: "\"control_response\"");
                 limits = [];
                 foreach (var each in Json.List((JsonObject)JsonNode.Parse(output)["response"]["response"]["rate_limits"], "limits"))
                 {

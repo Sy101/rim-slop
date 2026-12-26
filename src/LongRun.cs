@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -80,7 +79,7 @@ public partial class SelfTest
         if (fake) Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         Set.model = Json.Str(LongOptions, "model");
         Set.effort = Json.Str(LongOptions, "effort");
-        Set.timeoutSeconds = Settings.Efforts.First(each => each.id == Set.effort).seconds;
+        Set.timeoutSeconds = Settings.Seconds(Set.effort);
         // A limit for the whole run. One per hour would stop a run in which a day takes a minute.
         (Set.callLimit, Set.callPeriod) = (Option("maxCalls", 60), Period.Week);
         SetBackup(Json.Str(LongOptions, "backup"));

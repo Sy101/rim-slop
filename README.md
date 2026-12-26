@@ -150,7 +150,7 @@ dotnet build custom-events/src -c Release
 
 Then switch it on under **Options > Mod options > Unwritten > Advanced**, where the add-on puts its part. A window reminds you of it once, after the welcome. There you also choose which model writes and which one fixes them (Opus, if you use Claude Code). Always build both mods from the same download.
 
-Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. If you had custom events on when they were still part of Unwritten, you have to switch them on again here. The two mods must be from the same version, otherwise the add-on stays off and says so.
+Switch it on before you load a colony that has custom events: with the switch off, one that is going on ends. The two mods must be from the same version, otherwise the add-on stays off and says so.
 
 You can add or remove it in a running colony. Without it, custom events that were planned or going on are dropped, and a question that is still open becomes an ordinary letter.
 
@@ -174,7 +174,7 @@ The AI service gets a report on your colony: people with their past, health, moo
 
 You can unsubscribe or switch the mod off at any time. Your colony goes on with its **backup storyteller**, and what the AI had planned is gone. The game warns about the missing mod when you load, and logs some red errors about our letters and moods. They are gone once you have saved again. If you put the mod back later, load an older save, or pick an AI storyteller again on the storyteller screen.
 
-This works for colonies saved with this version or a later one. Load and save an older one once before you remove the mod. If your backup storyteller comes from a mod too, keep that one.
+If your backup storyteller comes from a mod too, keep that one.
 
 ## How it works
 
@@ -331,7 +331,7 @@ If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File test
 - Hard-code no events, so other mods' events keep working.
 - Rules and schema together must stay under 25,000 characters, or they don't fit on a Windows command line.
 
-Pull requests are welcome. Run both `dotnet run --project tests` and `./test.ps1` first, and `./test.ps1 -Custom` if you touched the add-on, `AddOn.cs` or what is saved.
+Pull requests are welcome. Write comments only as [AGENTS.md](AGENTS.md#comments) says. Run both `dotnet run --project tests` and `./test.ps1` first, and `./test.ps1 -Custom` if you touched the add-on, `AddOn.cs` or what is saved.
 
 ## Legal
 

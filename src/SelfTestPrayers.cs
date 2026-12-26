@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using HarmonyLib;
 using RimWorld;
-using UnityEngine;
 using Verse;
 using Verse.AI.Group;
 
@@ -220,10 +219,7 @@ public partial class SelfTest
         int count = prayers.All.Count;
         string answers = string.Join("|", prayers.All.Select(plea => plea.answer));
         GameDataSaveLoader.SaveGame("unwritten-prayers");
-        GameDataSaveLoader.LoadGame("unwritten-prayers");
-        yield return 0;
-        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-        foreach (int _ in Frames(5)) yield return 0;
+        foreach (int _ in Load("unwritten-prayers")) yield return 0;
         Check(Master.Prayers.All.Count == count && string.Join("|", Master.Prayers.All.Select(plea => plea.answer)).ReplaceLineEndings("") == answers.ReplaceLineEndings(""), "prayers and answers survive saving and loading");
         Tell(before.defName);
     }

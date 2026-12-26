@@ -100,11 +100,7 @@ public partial class SelfTest
         Slay(Map.mapPawns.SpawnedPawnsInFaction(enemy)[0]);
         string before = fight.Line;
         GameDataSaveLoader.SaveGame("unwritten");
-        GameDataSaveLoader.LoadGame("unwritten");
-        yield return 0;
-        while (LongEventHandler.AnyEventNowOrWaiting) yield return 0;
-        foreach (int _ in Frames(5)) yield return 0;
-        Prefs.AutomaticPauseMode = AutomaticPauseMode.Never;
+        foreach (int _ in Load("unwritten")) yield return 0;
         all = (List<Fight>)Master.Fights.All;
         enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.def.permanentEnemy && faction.def.humanlikeFaction);
         fight = all.FirstOrDefault();

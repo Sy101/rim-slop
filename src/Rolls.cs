@@ -132,7 +132,7 @@ public static class Rolls
 
         private static void Postfix(Pawn ___pawn, bool __result)
         {
-            if (__result) GameMaster.Current?.ForgetHold(___pawn);
+            if (__result) GameMaster.Current?.ForgetHold(___pawn.thingIDNumber);
         }
     }
 
