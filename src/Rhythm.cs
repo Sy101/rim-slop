@@ -7,19 +7,16 @@ using Verse;
 
 namespace Unwritten;
 
-// How a normal storyteller sends threats to a colony. Read from its def, so storytellers of other mods work too.
-// The backup storyteller's is the reference for the AI: a few hard limits, and the usual pace, which it may leave for the story.
 public sealed class Rhythm
 {
-    // One of the storyteller's timers for threats of one size. A gap of 0 means that nothing keeps them apart.
     private sealed record Timer(float First, float Gap, float Cycle, FloatRange Strength, Func<Map, string> Pace);
 
     private const float LeastGap = 1, LeastTop = 1.3f, Never = 1000;
 
     public readonly StorytellerDef Of;
-    public readonly bool Borrowed; // Its def doesn't say when big threats come, so these are Cassandra's.
+    public readonly bool Borrowed;
     public readonly float FirstDay, GapDays, CycleDays, MaxStrength;
-    public readonly FloatRange Strength; // What the storyteller itself uses.
+    public readonly FloatRange Strength;
     private readonly List<Timer> big, small;
 
     public Rhythm(StorytellerDef of)
@@ -28,7 +25,7 @@ public sealed class Rhythm
         big = Timers(of, IncidentCategoryDefOf.ThreatBig);
         Borrowed = big.Count == 0;
         if (Borrowed) (of, big) = (StorytellerDefOf.Cassandra, Timers(StorytellerDefOf.Cassandra, IncidentCategoryDefOf.ThreatBig));
-        if (big.Count == 0) big.Add(Cycle(11, 4.6f, 6, 1.9f, new FloatRange(1, 2))); // Another mod changed even hers. These are the game's own numbers.
+        if (big.Count == 0) big.Add(Cycle(11, 4.6f, 6, 1.9f, new FloatRange(1, 2))); // The game's own numbers for Cassandra, in case another mod changed even hers.
         small = Timers(of, IncidentCategoryDefOf.ThreatSmall);
         FirstDay = big.Min(timer => timer.First);
         GapDays = Math.Max(LeastGap, big.Min(timer => timer.Gap));
@@ -37,7 +34,6 @@ public sealed class Rhythm
         MaxStrength = Math.Max(LeastTop, Strength.TrueMax);
     }
 
-    // The words can change with the colony: small threats end when it is strong.
     public string Big(Map map) => string.Join("; and ", big.Select(timer => timer.Pace(map)));
     public string Small(Map map) => small.Count == 0 ? "none" : string.Join("; and ", small.Select(timer => timer.Pace(map)));
 
@@ -59,7 +55,7 @@ public sealed class Rhythm
         _ => null,
     };
 
-    // Mods often copy one of the game's timers instead of building on it. This gives the game's own with the same values.
+    // Mods often copy one of the game's timers instead of building on it.
     // Not for CategoryMTB and SingleMTB: a part with little more than mtbDays often sends something only once, or under conditions.
     private static StorytellerCompProperties Copy(StorytellerCompProperties comp)
     {
@@ -76,7 +72,6 @@ public sealed class Rhythm
         System.Reflection.FieldInfo Same(System.Reflection.FieldInfo field) => AccessTools.Field(comp.GetType(), field.Name) is { } own && own.FieldType == field.FieldType ? own : null;
     }
 
-    // Not those for caravans or for the time a ship starts up.
     private static bool AtHome(StorytellerCompProperties comp) =>
         (comp.allowedTargetTags.NullOrEmpty() || comp.allowedTargetTags.Contains(IncidentTargetTagDefOf.Map_PlayerHome)) && comp.disallowedTargetTags?.Contains(IncidentTargetTagDefOf.Map_PlayerHome) != true;
 
@@ -89,14 +84,13 @@ public sealed class Rhythm
             return $"{many} per {on + off:0.#} days" + (off > 0 ? $" (within {on:0.#} days, then {off:0.#} quiet ones)" : "");
         });
 
-    // Everything comes from one pair of dice, and this is one of the things they can show.
     private static Timer Dice(StorytellerCompProperties_RandomMain random, IncidentCategoryDef size)
     {
         float share = random.categoryWeights.Where(entry => entry.category == size).Sum(entry => entry.weight) / Math.Max(0.001f, random.categoryWeights.Sum(entry => entry.weight));
         if (share <= 0 || random.mtbDays <= 0) return null;
         float days = random.mtbDays / share, longest = random.maxThreatBigIntervalDays;
         if (size != IncidentCategoryDefOf.ThreatBig || longest >= Never) return Chance(random.minDaysPassed, days, random.randomPointsFactorRange);
-        // After that long without a big threat, whatever the dice bring next is one. This makes them more frequent than the weights alone.
+        // After that long without a big threat, the game makes the next event one, so they come more often than the weights alone say.
         float waited = (float)Math.Exp(-longest / days);
         return Chance(random.minDaysPassed, days * (1 - waited) + random.mtbDays * waited, random.randomPointsFactorRange, $", and after {longest:0.#} quiet days the next one is due");
     }
@@ -104,17 +98,15 @@ public sealed class Rhythm
     private static Timer Chance(float first, float days, FloatRange? strength = null, string more = "") =>
         new(first, 0, days, strength ?? FloatRange.One, _ => $"one about every {days:0.#} days, at random{more}");
 
-    // How many of its events such a timer really sends now.
     private static float Share(StorytellerCompProperties_OnOffCycle cycle, Map map) =>
         (cycle.acceptFractionByDaysPassedCurve?.Evaluate(GenDate.DaysPassedSinceSettleFloat) ?? 1)
         * (cycle.acceptPercentFactorPerThreatPointsCurve?.Evaluate(StorytellerUtility.DefaultThreatPointsNow(map)) ?? 1)
         * (cycle.acceptPercentFactorPerProgressScoreCurve?.Evaluate(StorytellerUtility.GetProgressScore(map)) ?? 1);
 }
 
-// A big threat that really happened.
 public class PastThreat : IExposable
 {
-    public const string ByAi = "you"; // As the report puts it.
+    public const string ByAi = "you";
 
     public int tick;
     public string what = "", by = "", place = "";

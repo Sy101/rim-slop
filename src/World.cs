@@ -8,8 +8,6 @@ using Verse;
 
 namespace Unwritten;
 
-// The building blocks for the world map: how factions stand with each other, their settlements and their camps.
-// Hours may pass between the check and the run, so both ask the same Find... method, which looks everything up again and says what is in the way.
 public static partial class Steps
 {
     private const int MaxSettlementsNear = 12;
@@ -21,8 +19,6 @@ public static partial class Steps
         SendLetter(Json.Str(step, "title"), Json.Str(step, "text"), Tone(step), where, about);
         return Outcome.Done;
     }
-
-    // ---- Relations ----
 
     // The goodwill that surely brings each relation about, whatever it was before.
     private static readonly Dictionary<string, (FactionRelationKind kind, int goodwill)> Relations = new()
@@ -56,13 +52,9 @@ public static partial class Steps
         if (FindRelation(step, true, out var one, out var other) is { } problem) return scene.Fail(problem);
         var (kind, goodwill) = Relations[Json.Str(step, "to")];
         one.TryAffectGoodwillWith(other, goodwill - one.GoodwillWith(other), canSendMessage: false, canSendHostilityLetter: false);
-        // It can say yes without changing anything.
         return one.RelationKindWith(other) == kind ? Tell(step, null, one) : scene.Fail($"{Text.Clean(one.Name, 40)} and {Text.Clean(other.Name, 40)} did not change how they stand with each other");
     }
 
-    // ---- Settlements ----
-
-    // Whether these steps, as text, change what later ones may build on.
     public static bool MovesWorld(string steps) => steps.Contains("\"do\":\"relations\"") || steps.Contains("\"do\":\"settlement\"");
 
     private static string FindSettlement(JsonObject step, bool asItIs, Map map, out Settlement place, out Faction owner, out PlanetTile tile)
@@ -89,7 +81,6 @@ public static partial class Steps
         return FreeTile(map, out tile) ? null : "there is no free place near the colony";
     }
 
-    // The player would lose something, or the faction its last home.
     private static string WhyKeep(Settlement place) =>
         place.HasMap ? "something is going on there right now"
         : place.GetComponent<TradeRequestComp>() is { ActiveRequest: true } ? "it is waiting for goods it asked for"
@@ -98,7 +89,7 @@ public static partial class Steps
         : Find.WorldObjects.Caravans.Any(caravan => caravan.IsPlayerControlled && caravan.pather.Moving && caravan.pather.Destination == place.Tile) ? "the player's caravan is on its way there"
         : !Find.WorldObjects.Settlements.Any(other => other != place && other.Faction == place.Faction) ? "it is the last one its faction has" : null;
 
-    // The game's own rule for who gets settlements on the ground when it makes a world. Some factions live only in orbit.
+    // The game's own rule when it makes a world. Some factions live only in orbit.
     private static bool Settles(FactionDef def) => def.settlementGenerationWeight > 0
         && !def.layerBlacklist.NotNullAndContains(Find.WorldGrid.Surface.Def) && (def.layerWhitelist.NullOrEmpty() || def.layerWhitelist.Contains(Find.WorldGrid.Surface.Def));
 
@@ -126,7 +117,7 @@ public static partial class Steps
     private static Outcome RunSettlement(JsonObject step, Scene scene)
     {
         if (FindSettlement(step, true, scene.Map, out var place, out var owner, out var tile) is { } problem) return scene.Fail(problem);
-        // The check has put its exact name in the step. If it is gone by now, one with a similar name must not take its place.
+        // Names are matched loosely, so one with a similar name could take its place.
         if (place != null && place.Name != Json.Str(step, "name")) return scene.Fail($"{Text.Clean(Json.Str(step, "name"), 40)} is no longer there");
         scene.Master.lastSettlementTick = Find.TickManager.TicksGame;
         place?.Destroy();
@@ -138,16 +129,13 @@ public static partial class Steps
             Find.WorldObjects.Add(ruins);
             return Tell(step, ruins, place.Faction);
         }
-        // A new one also when it is taken: with only the owner changed, the old icon and the old trader's goods would stay.
+        // With only the owner changed, the old icon and the old trader's goods would stay.
         var home = SettleUtility.AddNewHome(tile, owner);
         string name = Json.Str(step, "name");
-        if (name != "") home.Name = name; // Otherwise the game's own idea of one.
+        if (name != "") home.Name = name;
         return Tell(step, home, owner);
     }
 
-    // ---- Camps ----
-
-    // What we call it, or null if it is another kind of place.
     private static string CampKind(SitePartDef def) =>
         def.defName == "BanditCamp" ? "bandit camp" : def.defName == "Outpost" ? "outpost" : typeof(SitePartWorker_WorkSite).IsAssignableFrom(def.workerClass) ? "work site" : null;
 
@@ -168,7 +156,6 @@ public static partial class Steps
                 + (DefDatabase<SitePartDef>.AllDefs.Any(def => CampKind(def) == kind) ? "" : $". This game has no {kind}s at all");
         if (Colony.Nearest(map, Find.WorldObjects.Sites).Count(near => near.tiles <= Colony.NearTiles && near.place.parts.Any(each => CampKind(each.def) != null)) >= MaxCampsNear)
             return $"there are {MaxCampsNear} camps near the colony already";
-        // Work sites need the right land: hills to mine, trees to fell.
         for (int i = 0; i < 20 && part == null; i++)
         {
             if (!FreeTile(map, out var free)) return "there is no free place near the colony";

@@ -10,8 +10,6 @@ using Verse;
 
 namespace Unwritten;
 
-// The choice of the backup storyteller, and the player's own personality and portrait, on the game's own storyteller screen, below the description of ours.
-// The same screen is used for a new colony and in a running game. The colony exists before the first of them, so the choice always has a place.
 [HarmonyPatch(typeof(StorytellerUI), nameof(StorytellerUI.DrawStorytellerSelectionInterface))]
 public static class StorytellerScreen
 {
@@ -28,7 +26,7 @@ public static class StorytellerScreen
         catch (Exception e) { Log.WarningOnce("[Unwritten] The portrait could not be shown. " + e, 0x51A8); }
     }
 
-    // Swaps the one call that writes the description, so everything below it moves down by itself.
+    // Not a postfix, because everything below the description has to move down.
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
     {
         bool near = false, done = false;
@@ -45,7 +43,7 @@ public static class StorytellerScreen
             near |= line.LoadsField(Description);
             yield return line;
         }
-        if (!done) throw new InvalidOperationException("The storyteller screen is not as expected."); // The game then keeps its own.
+        if (!done) throw new InvalidOperationException("The storyteller screen is not as expected.");
     }
 
     private static Rect Describe(Listing_Standard list, string text, float maxHeight, TipSignal? tip, StorytellerDef chosen)

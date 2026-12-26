@@ -11,18 +11,16 @@ using Verse.AI;
 
 namespace Unwritten;
 
-// How somebody turned to the storyteller. All but Direct happen inside the story.
 public enum Way { Prayer, Ritual, Direct }
 
-// Words to the storyteller, and what it answered.
 public class Plea : IExposable
 {
     public int tick;
     public Way way;
-    public string who = ""; // Name and #number, or empty when nobody in particular spoke.
+    public string who = "";
     public string tone = "";
     public string words = "";
-    public string with = ""; // Their role in the colony, or how the ritual went.
+    public string with = "";
     public string answer = "";
     public bool waiting = true;
 
@@ -41,7 +39,6 @@ public class Plea : IExposable
     }
 }
 
-// What the colony, or the player, says to the storyteller. It goes along with the next plan, so asking costs no request of its own, only writing directly does.
 public class Prayers : IExposable
 {
     public const int MaxWords = 500;
@@ -49,18 +46,18 @@ public class Prayers : IExposable
 
     public static readonly (string id, string label)[] Tones = [("begs for help", "Beg for help"), ("offers a deal", "Offer a deal"), ("gives thanks", "Give thanks"), ("is defiant", "Defy")];
 
-    private List<Plea> all = []; // Newest last.
-    private Plea coming; // Its colonist is still on the way or on their knees.
+    private List<Plea> all = [];
+    private Plea coming;
     private int comingFrom;
 
     public IReadOnlyList<Plea> All => all;
     public List<Plea> Waiting => all.Where(plea => plea.waiting).ToList();
-    // What the next plan answers. Never both kinds in one answer: the colony knows nothing of a player.
+    // Never both kinds in one answer: the colony knows nothing of a player.
     public List<Plea> Next => Waiting is var waiting && waiting.Any(plea => plea.Direct) ? waiting.Where(plea => plea.Direct).ToList() : waiting;
 
     public static string Name => Text.Clean(Find.Storyteller.def.LabelCap, 40);
 
-    // Why nobody would hear a prayer now, or null. A ritual has its own waiting time in the game.
+    // A ritual has its own waiting time in the game.
     public string WhyNot(bool ritual = false)
     {
         if (GameMaster.Current?.AiInCharge != true) return $"{Name} is far away right now.";
@@ -79,10 +76,8 @@ public class Prayers : IExposable
         if (all.Count > Kept) all.RemoveAt(0);
         if (!plea.Direct) master.Record($"{(plea.who == "" ? "The colony" : plea.who)} turned to you ({plea.way.ToString().ToLowerInvariant()}) and {plea.tone}", told: true);
         if (plea.Direct) master.PlanNow(byPlayer: true);
-        else if (plea.way != Way.Prayer) master.PlanSoon(); // Loud enough to be heard before the next plan is due.
+        else if (plea.way != Way.Prayer) master.PlanSoon();
     }
-
-    // ---- A colonist does it ----
 
     public void Send(Pawn pawn, Plea plea)
     {
@@ -97,8 +92,6 @@ public class Prayers : IExposable
         coming = null;
         Say(plea);
     }
-
-    // ---- For the AI ----
 
     public string Report(List<Plea> heard)
     {
@@ -128,12 +121,11 @@ public class Prayers : IExposable
         {
             string text = plan.Answer == null ? "" : Json.Str(plan.Answer, "text"), choices = (plan.Answer?["choices"] as JsonArray)?.ToJsonString() ?? "[]";
             foreach (var plea in plan.Heard) (plea.waiting, plea.answer) = (false, Colony.ForPlayer(text));
-            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You ignored them" : $"You answered: {text}", told: true); // A chat is not part of the story.
-            // A chat shows its answers itself, except for a deal, which has to be answered.
+            if (plan.Heard.Any(plea => !plea.Direct)) master.Record(text == "" ? "You ignored them" : $"You answered: {text}", told: true);
             if (plan.Heard.Any(plea => !plea.Direct) || choices != "[]") SendLetter(text, choices, plan.MapId, plan.Heard[0].who);
         }
         if (all.Any(plea => plea.waiting && plea.Direct)) master.PlanNow(byPlayer: true);
-        else if (Waiting.Count > 0 && plan.Heard.Any(plea => plea.Direct)) master.PlanSoon(); // It had to wait for the chat.
+        else if (Waiting.Count > 0 && plan.Heard.Any(plea => plea.Direct)) master.PlanSoon();
     }
 
     private static void SendLetter(string text, string choices, int mapId, string who)
@@ -154,9 +146,6 @@ public class Prayers : IExposable
         if (Scribe.mode == LoadSaveMode.PostLoadInit) all = all?.Where(plea => plea != null).ToList() ?? [];
     }
 
-    // ---- Where it starts ----
-
-    // With Ideology only a leader or a moral guide, unless the player lets everyone. Without it nobody has such a role.
     public static bool MayPray(Pawn pawn) => !ModsConfig.IdeologyActive || Settings.Current.everyonePrays || pawn.Ideo?.GetRole(pawn)?.def is { } role && (role.leaderRole || role == PreceptDefOf.IdeoRole_Moralist);
 
     private static Command Button(Pawn pawn)
@@ -183,7 +172,7 @@ public class Prayers : IExposable
         }
     }
 
-    // Nearly every ritual ends here, also those of other mods. Not a trial, and nothing without an outcome, such as linking with an anima tree. One that went well opens an ear.
+    // Nearly every ritual ends here, also modded ones, but not trials or those without an outcome, such as linking with an anima tree.
     [HarmonyPatch(typeof(RitualOutcomeEffectWorker_FromQuality), nameof(RitualOutcomeEffectWorker_FromQuality.GetOutcome))]
     private static class RitualHook
     {
@@ -220,12 +209,11 @@ public class JobDriver_Pray : JobDriver
     }
 }
 
-// Comes after a ritual, and leads to the window where the player says what the colony hopes for.
 public class Letter_Listening : LetterWithTimeout
 {
     public string with = "", what = "";
 
-    public override bool ShouldAutomaticallyOpenLetter => false; // Its time can simply run out.
+    public override bool ShouldAutomaticallyOpenLetter => false;
     protected override string GetMouseoverText() => what;
     public override void OpenLetter()
     {
@@ -240,7 +228,6 @@ public class Letter_Listening : LetterWithTimeout
     }
 }
 
-// The storyteller's own words, with its portrait. A deal is a letter with choices like any other.
 public class ChoiceLetter_Answer : ChoiceLetter_Story
 {
     public StorytellerDef teller;
@@ -282,11 +269,10 @@ public class Dialog_Answer(DiaNode node, string heading, StorytellerDef teller) 
     }
 }
 
-// Where the player says what the colony asks for.
 public class Dialog_Plea : Window
 {
     private readonly GameMaster master = GameMaster.Current;
-    private readonly Pawn pawn; // Who prays. Null after a ritual.
+    private readonly Pawn pawn;
     private readonly Letter_Listening listening;
     internal int tone;
     internal string words = "";
@@ -299,7 +285,6 @@ public class Dialog_Plea : Window
         (forcePause, absorbInputAroundWindow, closeOnClickedOutside, closeOnAccept, closeOnCancel) = (true, true, false, false, false); // Escape must not lose the text.
     }
 
-    // The portrait of who listens, on the left. Returns where the rest of the window begins.
     public static float DrawTeller(Rect inRect, StorytellerDef teller)
     {
         if (teller == Catalog.Ours) Portrait.Show(GameMaster.Current?.Portrait ?? "", GameMaster.Current is { OwnPersonality: not "" });

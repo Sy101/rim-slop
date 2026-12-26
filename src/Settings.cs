@@ -16,43 +16,40 @@ public class Settings : ModSettings
 {
     public static Settings Current = new();
 
-    // More reasoning takes longer, so each level also has its own time limit for one answer.
     public static readonly (string id, string label, int seconds)[] Efforts =
         [("low", "Low", 90), ("medium", "Medium", 150), ("high", "High", 240), ("xhigh", "Extra high", 420), ("max", "Max", 600)];
 
     public const int MaxCallLimit = 1000;
-    public static readonly Regex ModelName = new(@"^[A-Za-z0-9~][\w.:/@\[\]-]{0,99}$"); // Never starts with a dash, so it can't be read as an option.
+    public static readonly Regex ModelName = new(@"^[A-Za-z0-9~][\w.:/@\[\]-]{0,99}$"); // Never a dash first, or a program would read it as an option.
 
-    public bool welcomed; // Has seen Dialog_Welcome.
+    public bool welcomed;
     public bool aiOn = true;
-    public bool askFirst; // Every request waits for the player's click.
+    public bool askFirst;
     public string service = "claude";
-    public bool serviceChosen; // By the player, so it is never changed for them.
+    public bool serviceChosen;
     public string model = "sonnet";
-    public string address = Service.LocalAddress; // Only for a local model.
-    internal Dictionary<string, string> keys = []; // One for each service, so a key is never sent to another one.
+    public string address = Service.LocalAddress;
+    internal Dictionary<string, string> keys = [];
     public string effort = "low";
     public int callLimit = 40;
     public Period callPeriod = Period.Hour;
     public int timeoutSeconds = 90;
     public float planDays = 1;
-    public string backup = "Cassandra"; // The last choice of a backup storyteller, for the next new colony. Each colony saves its own.
-    public string personality = "", portrait = ""; // The same for the personality the player wrote and the picture they chose.
+    public string backup = "Cassandra";
+    public string personality = "", portrait = "";
     public string program = "";
-    public bool everyonePrays; // With Ideology: not only leaders and moral guides.
-    public bool talk; // The player may write to the AI directly.
-    public string correctionModel = "", correctionEffort = ""; // Empty: the same as for planning.
-    // The most the report to the AI lists.
+    public bool everyonePrays;
+    public bool talk;
+    public string correctionModel = "", correctionEffort = "";
     public int peopleListed = 24, factionsListed = 20, activeQuestsListed = 12, recentDays = 7, eventsListed = 150, questsListed = 60, settlementsListed = 10;
     public List<string> leftToGame = [];
-    private List<long> callTimes = []; // UTC ticks. Kept in the settings, so restarting the game does not reset the limit.
-    private Dictionary<string, Spent> spent = []; // One for each paid service.
-    private readonly ConcurrentQueue<(string service, Used used)> arrived = []; // Not in there yet, because the connection test ends in the background.
+    private List<long> callTimes = [];
+    private Dictionary<string, Spent> spent = [];
+    private readonly ConcurrentQueue<(string service, Used used)> arrived = [];
 
     public Service Service => Service.Get(service);
-    public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel; // The player may still be typing it.
+    public string Model => ModelName.IsMatch(model) ? model : Service.DefaultModel;
 
-    // Everything the AI is asked for, and how long one answer may take.
     public (string model, string effort, TimeSpan timeout) Planning => (Model, effort, Timeout);
     public (string model, string effort, TimeSpan timeout) Correcting =>
         (Own(correctionModel) ?? Model, correctionEffort == "" ? effort : correctionEffort, correctionEffort == "" ? Timeout : Limit(Seconds(correctionEffort)));
@@ -60,10 +57,8 @@ public class Settings : ModSettings
     internal static string Own(string typed) => ModelName.IsMatch(typed) ? typed : null;
     internal static int Seconds(string effort) => Efforts.First(each => each.id == effort).seconds;
 
-    // Without a path it is only the server, and the part we need is under /v1.
     public string Address => !Service.Local ? Service.Url : Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.AbsolutePath == "/" ? address.TrimEnd('/') + "/v1" : address;
     public string ProgramPath => Service.Program == null ? null : Programs.Find(Service.Program, program);
-    // A local model may first have to load, and is slower.
     public TimeSpan Timeout => Limit(timeoutSeconds);
     private TimeSpan Limit(int seconds) => TimeSpan.FromSeconds(Service.Local ? Math.Max(seconds, 300) : seconds);
 
@@ -73,9 +68,8 @@ public class Settings : ModSettings
         set => keys[Service.Id] = value;
     }
 
-    // Still as the mod came. Any of these is a choice that another service would undo.
     public bool Untouched => !serviceChosen && (service, model, program, address) == ("claude", "sonnet", "", Service.LocalAddress) && correctionModel == ""
-        && callTimes.Count == 0; // Whoever has used it chose it, also before we kept note of that.
+        && callTimes.Count == 0;
     public bool NeedsLocal => Service.Local && model == "" && address == Service.LocalAddress;
 
     public void Take(Found found)
@@ -85,7 +79,6 @@ public class Settings : ModSettings
         if (found.Service.Local) address = found.Address;
     }
 
-    // Why the chosen service can't be asked yet, or null.
     public string Missing => MissingWith(ProgramPath);
     public string MissingWith(string path) =>
         Service.Program != null ? path == null ? $"{Service.Name} was not found on this computer." : null
@@ -105,7 +98,6 @@ public class Settings : ModSettings
         }
     }
 
-    // Calls in the last hour, day or week, counted back from now.
     public int CallsUsed
     {
         get
@@ -116,17 +108,15 @@ public class Settings : ModSettings
         }
     }
 
-    // Counts a call, or says no because the limit is reached.
     public bool TryUseCall()
     {
         if (AtLimit) return false;
         callTimes.Add(DateTime.UtcNow.Ticks);
-        if (callTimes.Count > MaxCallLimit) callTimes.RemoveAt(0); // Older ones can't matter: the limit is never higher.
+        if (callTimes.Count > MaxCallLimit) callTimes.RemoveAt(0);
         Write();
         return true;
     }
 
-    // Adds what a counted call cost, or takes it back if it was never sent.
     public void Answered(Service service, AiReply reply)
     {
         if (reply.Unsent && callTimes.Count > 0) callTimes.RemoveAt(callTimes.Count - 1);
@@ -159,11 +149,11 @@ public class Settings : ModSettings
         Scribe_Values.Look(ref address, "address", Service.LocalAddress);
         Scribe_Collections.Look(ref keys, "keys", LookMode.Value, LookMode.Value);
         Scribe_Values.Look(ref effort, "effort", "low");
-        Scribe_Values.Look(ref callLimit, "callLimit"); // Without a default, so that it is always written.
+        Scribe_Values.Look(ref callLimit, "callLimit");
         Scribe_Values.Look(ref callPeriod, "callPeriod", Period.Hour);
         Scribe_Values.Look(ref timeoutSeconds, "timeoutSeconds", 90);
         Scribe_Values.Look(ref planDays, "planDays", 1);
-        Scribe_Values.Look(ref backup, "standIn", "Cassandra"); // Its name from when this was a setting.
+        Scribe_Values.Look(ref backup, "standIn", "Cassandra"); // The name in existing settings files.
         Scribe_Values.Look(ref personality, "personality", "");
         Scribe_Values.Look(ref portrait, "portrait", "");
         Scribe_Values.Look(ref program, "program", "");
@@ -181,7 +171,7 @@ public class Settings : ModSettings
         Scribe_Collections.Look(ref leftToGame, "leftToGame", LookMode.Value);
         AddUp();
         Scribe_Collections.Look(ref spent, "spent", LookMode.Value, LookMode.Deep);
-        var times = callTimes.ConvertAll(ticks => ticks.ToString()); // As text: the game can take 8 ms to write this many numbers.
+        var times = callTimes.ConvertAll(ticks => ticks.ToString()); // As text, because the game takes up to 8 ms to write this many numbers.
         Scribe_Collections.Look(ref times, "callTimes", LookMode.Value);
         if (Scribe.mode != LoadSaveMode.LoadingVars) return;
         leftToGame ??= [];
@@ -191,9 +181,8 @@ public class Settings : ModSettings
         address ??= "";
         service = Service.Id;
         program = program.Replace("\n", "\\n"); // The game turns the \n in a path like C:\npm into a line break.
-        // Before the default was 40 it was 20, and not written down. Whoever chose a day or a week meant those 20.
+        // Old settings only hold a limit that was changed. The default was 20 then, which is what a chosen day or week meant.
         if (callLimit == 0) callLimit = callPeriod == Period.Hour ? 40 : 20;
-        // The file can be edited by hand, so don't trust the numbers.
         callLimit = Mathf.Clamp(callLimit, 1, MaxCallLimit);
         timeoutSeconds = Mathf.Clamp(timeoutSeconds, 5, 600);
         planDays = Mathf.Clamp(planDays, 0.5f, 3);
@@ -216,24 +205,23 @@ public class UnwrittenMod : Mod
     internal enum Page { AI, Story, Advanced }
 
     internal Page page;
-    internal float height; // Of the page's content.
+    internal float height;
     private readonly List<TabRecord> tabs = [];
     private Vector2 scroll;
     private string limitText;
-    private Task<List<string>> installed; // Being asked from the local server.
+    private Task<List<string>> installed;
     private Action<List<string>> showInstalled;
-    private string looking; // The setting whose models are being asked for.
-    internal string typing; // The one whose model is typed in.
+    private string looking;
+    internal string typing;
     private static (Service service, string typed, string path, float until) found;
-    internal Task<string> test; // Of the connection. Ends with what is wrong, or null.
-    private (Service, string, string, string, string) tested; // What it was about.
-    internal Task<List<PlanLimit>> plan; // How much of it is used. Asked once each time the settings are opened.
+    internal Task<string> test;
+    private (Service, string, string, string, string) tested;
+    internal Task<List<PlanLimit>> plan;
     private (Service, string) planOf;
-    // For an add-on, which has its settings on the Advanced page: what it draws there, how it saves them, and the models it uses.
     internal static Action<Listing_Standard> AddOnPage = _ => { };
     internal static Action SaveAddOn = () => { };
     internal static Func<string[]> OtherModels = () => [];
-    private Task<Found> looked; // For an AI on this computer.
+    private Task<Found> looked;
     private float lookAgain;
     private bool lookedOnce;
 
@@ -248,13 +236,12 @@ public class UnwrittenMod : Mod
 
     public override string SettingsCategory() => "Unwritten";
 
-    // The game calls this when the window closes.
     public override void WriteSettings()
     {
         base.WriteSettings();
         SaveAddOn();
-        plan = null; // Later it may no longer be true.
-        if (!Find.WindowStack.IsOpen<Dialog_Welcome>()) test = null; // That window shows it, and clears it when it closes.
+        plan = null;
+        if (!Find.WindowStack.IsOpen<Dialog_Welcome>()) test = null;
         typing = null;
         GameMaster.Current?.TryAgain();
     }
@@ -274,8 +261,8 @@ public class UnwrittenMod : Mod
         inRect = inRect.ContractedBy(12);
         var view = new Rect(0, 0, inRect.width - 20, height);
         Widgets.BeginScrollView(inRect, ref scroll, view);
-        var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Otherwise it starts a second column, out of sight, whenever the content grows.
-        if (page != Page.Advanced) list.verticalSpacing = 6; // That page needs the room.
+        var list = new Listing_Standard { ColumnWidth = view.width, maxOneColumn = true }; // Or it starts a second column, out of sight, when the content grows.
+        if (page != Page.Advanced) list.verticalSpacing = 6;
         list.Begin(view);
         switch (page)
         {
@@ -288,8 +275,7 @@ public class UnwrittenMod : Mod
         Widgets.EndScrollView();
     }
 
-    // Where the program is, only to show it. This window is drawn many times a second and looking reads the disk, so it looks once a second,
-    // and at once after a change. Planning always looks for itself.
+    // The settings are drawn many times a second, and ProgramPath reads the disk.
     internal static string ShownPath(Settings settings)
     {
         float now = Time.realtimeSinceStartup;
@@ -297,7 +283,6 @@ public class UnwrittenMod : Mod
         return found.path;
     }
 
-    // Until the player chooses, it is what they already have. Looks every few seconds, because they may be installing or starting it right now.
     internal void LookAround(Settings settings)
     {
         if (!settings.Untouched && !settings.NeedsLocal) return;
@@ -312,15 +297,12 @@ public class UnwrittenMod : Mod
         (looked, lookAgain, lookedOnce) = (null, Time.realtimeSinceStartup + 5, true);
     }
 
-    // Only the first time, or the text would change every few seconds.
     internal bool Looking => looked != null && !lookedOnce && Settings.Current.Untouched && ShownPath(Settings.Current) == null;
 
-    // The last test found nothing wrong, and nothing has changed since.
     internal bool Works => test is { IsCompletedSuccessfully: true, Result: null } && tested == Tested(Settings.Current);
     internal bool Failed => test is { IsCompletedSuccessfully: true, Result: not null } && tested == Tested(Settings.Current);
     internal static string Worked(Service service) => service.Program != null ? $"{service.Name} is signed in with your {service.Uses}." : $"It works: {service.Name} answered.";
 
-    // Which AI, and how often it may be asked.
     private void AiPage(Listing_Standard list, Settings settings)
     {
         LookAround(settings);
@@ -329,7 +311,7 @@ public class UnwrittenMod : Mod
 
         Choose(list, "AI service", settings.Service.Label, Service.All, each => each.Label, each =>
             {
-                (settings.serviceChosen, looked, lookAgain) = (true, null, 0); // What is being looked for was for the old choice.
+                (settings.serviceChosen, looked, lookAgain) = (true, null, 0);
                 if (each == settings.Service) return;
                 (settings.service, settings.model, settings.correctionModel, settings.program) = (each.Id, each.DefaultModel, "", "");
                 installed = null;
@@ -381,7 +363,6 @@ public class UnwrittenMod : Mod
         if (plan == null || planOf != (service, program)) (planOf, plan) = ((service, program), Task.Run(() => Programs.PlanLimits(service, program, default)));
         if (!plan.IsCompleted)
         {
-            // As high as the usual answer, so nothing moves under the mouse.
             foreach (string name in (string[])[Programs.FiveHours, Programs.Weekly]) Bar(Row(list, name, null), 0, "Looking...");
             return;
         }
@@ -408,7 +389,7 @@ public class UnwrittenMod : Mod
         string program = ShownPath(settings);
         if (settings.MissingWith(program) is { } missing)
         {
-            if (service.Program == null) return; // Shown where the player enters it.
+            if (service.Program == null) return;
             Todo(list, missing, null, ("Open install page", () => Application.OpenURL(service.Page)));
             Hint(list, "Install it, then come back here: the mod notices by itself. If you already have it, enter where it is under Advanced.");
             return;
@@ -440,10 +421,9 @@ public class UnwrittenMod : Mod
     {
         if (test is { IsCompleted: false }) return;
         tested = Tested(settings);
-        plan = null; // The player may just have signed in.
+        plan = null;
         var (service, program, address, key, model) = tested;
         var timeout = settings.Timeout;
-        // Only an answer proves that a web service works. A program tells whether it is signed in, which costs nothing.
         test = service.Program != null ? Task.Run(() => Programs.SignInProblem(service, program, default))
             : !settings.TryUseCall() ? Task.FromResult(GameMaster.LimitText)
             : Task.Run(async () =>
@@ -454,7 +434,6 @@ public class UnwrittenMod : Mod
             });
     }
 
-    // How the story feels.
     private static void StoryPage(Listing_Standard list, Settings settings)
     {
         settings.planDays = Mathf.Round(list.SliderLabeled($"In-game days between plans: {settings.planDays:0.#}", settings.planDays, 0.5f, 3, 0.6f, "Shorter means a story that reacts faster, and more requests.") * 2) / 2;
@@ -481,7 +460,6 @@ public class UnwrittenMod : Mod
         list.CheckboxLabeled("Write to the storyteller directly", ref settings.talk, "Adds a page to the Story tab where you can talk to the AI as yourself. That breaks the immersion a bit: inside the story, your people can pray to the storyteller instead. Each message is a request of its own, with the whole report on your colony.");
     }
 
-    // Only for players who want to tune it.
     private void AdvancedPage(Listing_Standard list, Settings settings)
     {
         var service = settings.Service;
@@ -513,7 +491,6 @@ public class UnwrittenMod : Mod
         settings.questsListed = Slide(list, "New quests to choose from", settings.questsListed, 10, 200, 10);
     }
 
-    // One thing the AI does, with its model and reasoning level. Same: what an empty choice means, or null if there is none.
     internal void Job(Listing_Standard list, Settings settings, string label, string model, string used, Action<string> setModel, string effort, Action<string> setEffort, string same, string tooltip)
     {
         var row = Row(list, label, tooltip);
@@ -533,7 +510,6 @@ public class UnwrittenMod : Mod
             Find.WindowStack.Add(new FloatMenu([.. same == null ? (FloatMenuOption[])[] : [new(same, () => setEffort(""))], .. Settings.Efforts.Select(each => new FloatMenuOption(each.label, () => setEffort(each.id)))]));
     }
 
-    // The models of the service. A local server is asked first, and the menu opens when it answers.
     private void ModelMenu(Settings settings, string label, Action<string> pick, params FloatMenuOption[] more)
     {
         if (!settings.Service.Local) Show(settings.Service.Models.Select(each => each.id));
@@ -548,7 +524,7 @@ public class UnwrittenMod : Mod
 
     private const string KeyTooltip = "Kept as plain text in this mod's settings file on your computer, and only sent to this service. Don't share that file.";
 
-    // Pasted instead of typed, so the key is never on screen, for example in a stream.
+    // Pasted, not typed, so the key is never on screen, for example in a stream.
     private static void ApiKey(Listing_Standard list, Settings settings)
     {
         string key = settings.Key;
@@ -571,13 +547,10 @@ public class UnwrittenMod : Mod
         }
     }
 
-    // A quiet line that belongs to the setting above it.
     internal static void Hint(Listing_Standard list, string text, string tooltip = null) => Line(list, text, ColoredText.SubtleGrayColor, tooltip);
 
-    // Something the player has to do first.
     internal static void Warn(Listing_Standard list, string text) => Line(list, text, ColorLibrary.Yellow, null);
 
-    // The same, with one or two buttons that help.
     private static void Todo(Listing_Standard list, string text, string tooltip, params (string label, Action click)[] buttons)
     {
         GUI.color = ColorLibrary.Yellow;
@@ -596,7 +569,6 @@ public class UnwrittenMod : Mod
         list.Gap(4);
     }
 
-    // A label with room for something on the right, in line with the buttons of the other settings.
     private static Rect Row(Listing_Standard list, string label, string tooltip)
     {
         var row = list.GetRect(30);
@@ -608,7 +580,6 @@ public class UnwrittenMod : Mod
         return row.RightPart(0.4f);
     }
 
-    // Every row with two boxes is divided the same way.
     private static (Rect left, Rect right) Halves(Rect row)
     {
         float width = (row.width - 6) / 2;

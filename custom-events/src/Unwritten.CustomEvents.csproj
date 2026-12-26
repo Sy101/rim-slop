@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Also builds Unwritten itself, because the two only fit together when they come from the same state of the code. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RimWorldDir>C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldDir>
@@ -8,7 +7,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <DebugType>embedded</DebugType>
-    <!-- Nobody has to know in which folder this was built. Source Link would name it too. The doubled signs are for folders with = or , in their name. -->
+    <!-- Keeps the builder's folder and user name out of the DLL. Source Link would put them back. The doubled = and , are escapes. -->
     <PathMap>$(MSBuildProjectDirectory.Replace('=', '==').Replace(',', ',,'))=custom-events</PathMap>
     <EnableSourceLink>false</EnableSourceLink>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

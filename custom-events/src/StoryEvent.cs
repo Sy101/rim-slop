@@ -9,8 +9,7 @@ using Verse;
 
 namespace Unwritten;
 
-// What a custom event written by the AI builds on. Everything public or protected here can be used by that code, so it must stay harmless.
-// The AI's own class never ends up in a save: only the texts in Memory do.
+// The AI's code can use everything public or protected here, so it must stay harmless.
 public abstract class StoryEvent
 {
     internal RunningEvent run;
@@ -45,16 +44,13 @@ public abstract class StoryEvent
         Find.LetterStack.ReceiveLetter(letter);
     }
 
-    // Names are checked before the event is ever approved, so a missing one means that the player removed a mod since.
     protected T Def<T>(string name) where T : Def => DefDatabase<T>.GetNamed(name);
     protected List<T> Defs<T>() where T : Def => DefDatabase<T>.AllDefsListForReading.ToList();
 
     protected Pawn Person(string who) => Colony.Person(who);
 
-    // Remembers a thing or a person over saving and loading.
     protected void Keep(string key, Thing thing) => Memory["thing " + key] = thing == null ? "" : thing.thingIDNumber.ToString();
 
-    // Null if it is gone.
     protected T Kept<T>(string key) where T : Thing
     {
         if (!int.TryParse(Memory.TryGetValue("thing " + key), out int id)) return null;
@@ -63,7 +59,6 @@ public abstract class StoryEvent
 
     protected int InStock(ThingDef def) => Colony.Stock(Map, def).Sum(thing => thing.stackCount);
 
-    // All or nothing.
     protected bool Take(ThingDef def, int amount)
     {
         if (amount <= 0 || InStock(def) < amount) return false;
@@ -78,7 +73,7 @@ public abstract class StoryEvent
     }
 }
 
-// The compiler puts Tick into every loop and method of a custom event. Code that never ends is stopped here.
+// The compiler puts Tick into every loop and method of a custom event.
 public static class Guard
 {
     private const int MaxSteps = 2_000_000;
@@ -96,7 +91,6 @@ public static class Guard
     }
 }
 
-// A custom event that is going on. This is what gets saved; the AI's code is only looked up by its fingerprint.
 public class RunningEvent : IExposable
 {
     public const int MaxDays = 6;
@@ -113,10 +107,8 @@ public class RunningEvent : IExposable
 
     public Map Map => Find.Maps.Find(map => map.uniqueID == mapId);
 
-    // What the enemies it brings may be worth, in the game's own measure.
     public float Points => Map == null ? 0 : Math.Clamp(StorytellerUtility.DefaultThreatPointsNow(Map) * GameMaster.Current.Rhythm.MaxStrength * (Find.Storyteller.difficulty.allowBigThreats ? 1 : 0.3f), StorytellerUtility.GlobalPointsMin(), StorytellerUtility.GlobalPointsMax);
 
-    // Runs one part of the AI's code. Null if all went well, otherwise what went wrong. The event is over then.
     internal string Call(Action<StoryEvent> part)
     {
         Guard.Reset();
@@ -182,14 +174,12 @@ public class ChoiceLetter_Custom : ChoiceLetter
         Workshop.Current?.Answer(run, title, option);
     }
 
-    // Its event is over, so nobody is waiting for the answer.
     public void Withdraw()
     {
         answered = true;
         Find.LetterStack.RemoveLetter(this);
     }
 
-    // Timed out.
     public override void Removed()
     {
         base.Removed();

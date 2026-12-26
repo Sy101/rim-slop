@@ -5,15 +5,13 @@ using Verse;
 
 namespace Unwritten;
 
-// Makes a storyteller one that the AI plays, and says who the AI is then. Storytellers with their own are in Storyteller.xml, and other mods can add more.
 public class Personality : DefModExtension
 {
     public const int MaxLength = 1500;
 
-    public string text; // Empty: what the player wrote, or else the balanced one.
+    public string text;
 }
 
-// Where the player writes a personality of their own.
 public class Dialog_Personality : Window
 {
     private const string Help = "Tell the AI who it is, in any language: what it wants, what it likes to send, how often big threats come compared to normal, what it does when the colony is struggling or thriving, and how it sounds. The limits of your difficulty and your backup storyteller still count.";
@@ -26,8 +24,8 @@ public class Dialog_Personality : Window
 
     public Dialog_Personality(GameMaster master)
     {
-        (this.master, text) = (master, (master.OwnPersonality == "" ? Protocol.Balanced : master.OwnPersonality).Replace("\r", "")); // Loading a save adds these, and they would count as characters.
-        (forcePause, absorbInputAroundWindow, closeOnClickedOutside, closeOnAccept, closeOnCancel) = (true, true, false, false, false); // Enter starts a new line. A click beside it or Escape must not lose the text.
+        (this.master, text) = (master, (master.OwnPersonality == "" ? Protocol.Balanced : master.OwnPersonality).Replace("\r", "")); // Loading a save adds \r, which would count as characters.
+        (forcePause, absorbInputAroundWindow, closeOnClickedOutside, closeOnAccept, closeOnCancel) = (true, true, false, false, false);
     }
 
     public override void DoWindowContents(Rect inRect)

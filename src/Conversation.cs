@@ -17,27 +17,26 @@ public sealed record RollChoice(int Id, string Action, float Hours, JsonObject S
 
 public sealed class Plan
 {
-    public int MapId = -1; // The colony it was made and checked for.
-    public Action Extra; // Of the add-on.
+    public int MapId = -1;
+    public Action Extra;
     public readonly List<PlannedEvent> Events = [];
     public readonly List<WeatherChoice> Weather = [];
     public readonly List<RollChoice> Rolls = [];
     public HashSet<int> Cancel = [];
     public string Reason = "", Notes = "", ChronicleAdd = "", ChronicleRewrite = "";
     public int CondensedUntil;
-    public IReadOnlyList<Plea> Heard = []; // What was said to the storyteller before this plan, and its answer as a letter step. Without a text it ignored them. Null: it gave no answer that could be used.
+    public IReadOnlyList<Plea> Heard = [];
     public JsonObject Answer;
 
-    // A quiet day is fine, but the AI says so in the reason. Taken as a plan, this would only wipe its notes.
+    // A quiet day still has a reason. Taken as a plan, an empty answer would only wipe the notes.
     public bool Empty => Extra == null && Answer == null && Events.Count + Weather.Count + Rolls.Count + Cancel.Count == 0 && Reason + Notes + ChronicleAdd + ChronicleRewrite == "";
 }
 
-// One planning talk: report -> lookups -> plan -> corrections. The AI runs in the background, the rest runs here on the game thread.
 public sealed class Conversation
 {
     private const int MaxLookupRounds = 2;
     private const int MaxWaiting = 6;
-    private const int MaxTicksForClick = GenDate.TicksPerDay / 2; // After that the report is too old.
+    private const int MaxTicksForClick = GenDate.TicksPerDay / 2;
 
     private readonly GameMaster master;
     private readonly Scan scan;
@@ -52,7 +51,7 @@ public sealed class Conversation
     private bool corrected;
     private bool clicked;
     private int giveUpTick;
-    private JsonObject firstAnswer; // What is fine in it counts if the correction never comes. Read only then, because time goes on meanwhile.
+    private JsonObject firstAnswer; // Read only if no correction comes, because the checks are for that moment.
 
     // Fixed for the whole talk, because the player may be changing the settings meanwhile.
     private readonly Service service = Settings.Current.Service;
@@ -64,8 +63,8 @@ public sealed class Conversation
     public Plan Result { get; private set; }
     public string Problem { get; private set; }
     public bool HitLimit { get; private set; }
-    public bool Unsent { get; private set; } // The try that failed cost no request.
-    public bool AwaitsClick { get; private set; } // The next request is ready, but the player wants to send each one.
+    public bool Unsent { get; private set; }
+    public bool AwaitsClick { get; private set; }
 
     public Conversation(GameMaster master, Scan scan, Map map)
     {
@@ -79,7 +78,6 @@ public sealed class Conversation
     public void Cancel() => cancel.Cancel();
     public void Click() => clicked = true;
 
-    // Called every frame. True when the talk is over: then either Result or Problem is set.
     public bool Poll()
     {
         if (Problem != null) return true;
@@ -95,7 +93,7 @@ public sealed class Conversation
         else if (!waiting.IsCompleted) return false;
         else try
         {
-            var reply = waiting.Result; // Ask never throws, and it is finished, so this does not wait.
+            var reply = waiting.Result;
             Settings.Current.Answered(service, reply);
             if (reply.Answer == null) (Problem, Unsent) = (reply.Error, reply.Unsent);
             else Handle(reply.Answer);
@@ -114,7 +112,6 @@ public sealed class Conversation
         return Problem != null || Result != null;
     }
 
-    // The first request has had its click before the report was written, so that the report is fresh.
     private void SendNext()
     {
         AwaitsClick = Settings.Current.askFirst;
@@ -141,7 +138,6 @@ public sealed class Conversation
         var lookups = Json.List(answer, "lookups").Take(4).ToList();
         if (lookups.Count > 0 && !Json.List(answer, "events").Any())
         {
-            // Never a plan, whatever else is in it: it would leave the day without events, and maybe wipe the notes.
             if (lookupRounds++ == MaxLookupRounds) { Problem = "The AI kept asking for details instead of making a plan."; return; }
             message.Append("\n\n=== YOU ASKED, HERE ARE THE RESULTS ===");
             foreach (var lookup in lookups) message.Append('\n').Append(Briefing.Lookup(lookup, master, scan));
@@ -166,7 +162,6 @@ public sealed class Conversation
         else Result = plan;
     }
 
-    // Takes over what is right and lists what is wrong. Never trusts a type, a name or a number. Checks for now, so the plan has to be accepted at once.
     private Plan Read(JsonObject answer, List<string> errors, bool replaceBroken)
     {
         var plan = new Plan
@@ -208,7 +203,6 @@ public sealed class Conversation
                 continue;
             }
             errors.AddRange(check.Errors);
-            // Still wrong after the correction: something ordinary happens at that time instead.
             if (replaceBroken && waiting + plan.Events.Count < MaxWaiting && scan.NormalEvent() is { } normal)
                 plan.Events.Add(new PlannedEvent(normal.LabelCap, Math.Clamp(hours, 0, horizon), [new JsonObject { ["do"] = "event", ["name"] = normal.defName, ["target"] = "home", ["strength"] = 1 }], ""));
         }
@@ -227,7 +221,6 @@ public sealed class Conversation
         return plan;
     }
 
-    // Checked like a letter with choices, so a deal keeps to the same rules as any other.
     private void ReadAnswer(JsonObject said, Plan plan, List<string> errors)
     {
         plan.Heard = heard;
@@ -245,7 +238,7 @@ public sealed class Conversation
     private void ReadRoll(JsonObject entry, Plan plan, List<string> errors)
     {
         var roll = master.Held.FirstOrDefault(roll => roll.id == (Json.Num(entry, "id") ?? -1));
-        if (roll == null) return; // Already settled while the AI was thinking.
+        if (roll == null) return;
         string action = Json.Str(entry, "action");
         var step = JsonNode.Parse(roll.step) as JsonObject;
         if (action == "change")
@@ -263,7 +256,6 @@ public sealed class Conversation
         plan.Rolls.Add(new RollChoice(roll.id, action, Math.Clamp(Json.Num(entry, "hours") ?? 12, 1, 48), step, Text.Clean(Json.Str(entry, "why"), 200)));
     }
 
-    // The latest an event may start.
     public static float Horizon => Settings.Current.planDays * 24 + 12;
 
     public static int Hours(int ticks) => (int)Math.Ceiling(ticks / (float)GenDate.TicksPerHour);

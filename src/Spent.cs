@@ -4,12 +4,11 @@ using Verse;
 
 namespace Unwritten;
 
-// What the player's requests to one paid service have used, over all colonies. Kept in the settings and not in a save, because loading an older save doesn't bring the money back.
 public sealed class Spent : IExposable
 {
     private long since = DateTime.Now.Ticks;
     private double dollars;
-    private long read, written, unpriced; // Tokens. Unpriced: those of models without a known price, which are not in the dollars.
+    private long read, written, unpriced;
 
     public void Add(Used used)
     {

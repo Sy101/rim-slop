@@ -12,7 +12,6 @@ using static Unwritten.SelfTest;
 
 namespace Unwritten;
 
-// Debug builds only: ./test.ps1 -Custom. Built on the tools of SelfTest.
 public static class CustomTest
 {
     private static readonly string Idea = Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_IDEA") ?? "";
@@ -20,26 +19,23 @@ public static class CustomTest
     private static Map Map => Find.CurrentMap;
     private static CustomEventsSettings Own => CustomEventsSettings.Current;
 
-    // Called when the mod loads.
     public static void Prepare()
     {
         string[] arguments = Environment.GetCommandLineArgs();
-        if (arguments.Any(each => each.StartsWith("-unwritten"))) Own.welcomed = true; // Its window would pause the game and cover the screenshots.
+        if (arguments.Any(each => each.StartsWith("-unwritten"))) Own.welcomed = true;
         if (arguments.Contains("-unwrittenlive") && Idea != "") SelfTest.Other = LiveIdea;
         else if (arguments.Contains("-unwrittencustom")) SelfTest.Other = Saved != null ? WithAddOn : CustomEvents;
     }
 
-    // From an idea in a plan to the event itself, with a real rehearsal in a second copy of the game.
     private static IEnumerable<int> CustomEvents()
     {
         Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
         (Set.callLimit, Set.timeoutSeconds, Own.customModel, Own.repairModel, Own.repairEffort) = (1000, 5, "claude-haiku-5-5", "claude-sonnet-5-6", "high");
-        (Set.service, Own.service) = ("claude-key", "claude-key"); // Paid, to see that these requests are counted too.
+        (Set.service, Own.service) = ("claude-key", "claude-key");
         Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "api_key");
         Set.Key = "sk-not-for-the-copy";
         void Write(string code, string more = "[]") => Say(new JsonObject { ["look_up"] = JsonNode.Parse(more), ["code"] = code });
 
-        // Its window comes once, after the welcome of Unwritten.
         (Set.welcomed, Own.welcomed) = (false, false);
         foreach (int _ in Frames(40)) yield return 0;
         bool waits = Find.WindowStack.IsOpen<Dialog_Welcome>() && !Find.WindowStack.IsOpen<Dialog_CustomEvents>();
@@ -53,14 +49,12 @@ public static class CustomTest
         foreach (int _ in Frames(5)) yield return 0;
         Check(!Find.WindowStack.IsOpen<Dialog_CustomEvents>() && LoadedModManager.ReadModSettings<CustomEventsSettings>(CustomEventsMod.Instance.Content.FolderName, nameof(CustomEventsMod)).welcomed, "once closed, it never comes again");
 
-        // Switched off, the AI hears nothing of it.
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
         Check(!File.ReadAllText(Path.Combine(Fake, "args-01.txt")).Contains("in_days") && !LastReport.Contains("CUSTOM EVENTS"), "switched off, custom events are not offered");
         Own.customEvents = true;
-        Own.Write(); // The hidden copy reads it.
+        Own.Write();
         Set.Write();
-        // Files of mods that we know nothing of.
         string[] strange = ["Mod_Unknown_Settings.xml", "Unknown/keys.xml"];
         foreach (string name in strange)
         {
@@ -86,7 +80,7 @@ public static class CustomTest
         Check(Workshop.Status.StartsWith("waiting: half") && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "half of the requests are left for planning: " + Workshop.Status);
         for (int i = 0; i < 3; i++)
         {
-            Workshop.Stop(); // As when a save is loaded.
+            Workshop.Stop();
             foreach (int _ in Frames(2)) yield return 0;
         }
         Check(Workshop.Drafts.Count == 1 && Workshop.Drafts[0].tries == 0, "waiting does not count as a try, however often the game is loaded");
@@ -96,13 +90,13 @@ public static class CustomTest
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.AwaitsClick && Master.AwaitsClick && Workshop.Drafts[0].tries == 0 && Directory.GetFiles(Fake, "prompt-*.txt").Length == 3, "a custom event waits for the player's click too: " + Workshop.Status);
         string now = Set.service;
-        Set.service = "mistral"; // Without a key.
+        Set.service = "mistral";
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.Drafts.Count == 1 && !Master.AwaitsClick, "while the player sets up another service, it is kept and can't be sent");
         Set.service = now;
         foreach (int _ in Frames(5)) yield return 0;
         Check(Workshop.AwaitsClick, "and then it waits again");
-        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none"); // It is refused, so the answers below are still there.
+        Environment.SetEnvironmentVariable("UNWRITTEN_LOGIN", "none"); // A refused request uses up none of the answers below.
         Master.Click();
         foreach (int _ in Frames(5)) yield return 0;
         Check(!Workshop.AwaitsClick, "and goes on after it: " + Workshop.Status);
@@ -178,7 +172,7 @@ public static class CustomTest
         foreach (int _ in Ticks(GenDate.TicksPerHour + 100)) yield return 0;
         var question = Find.LetterStack.LettersListForReading.OfType<ChoiceLetter_Custom>().FirstOrDefault();
         Check(question?.Choices.Count() == 3, "its question comes: " + question?.Label.Resolve());
-        // For the test without the add-on: one of everything.
+        // test.ps1 loads this save without the add-on, so it needs one of everything.
         var draft = new Draft { id = Master.NextId(), title = "Only a draft", idea = "x", due = Find.TickManager.TicksGame + 9 * GenDate.TicksPerDay };
         var planned = Master.Schedule("Planned for later", [new JsonObject { ["do"] = "custom", ["name"] = run.code, ["text"] = "x", ["threat"] = false }], Find.TickManager.TicksGame + 5 * GenDate.TicksPerDay);
         Workshop.Add(draft);
@@ -212,7 +206,6 @@ public static class CustomTest
             blank.options = [];
         });
 
-        // What can still go wrong at the real moment.
         Steps.RunList([new JsonObject { ["do"] = "custom", ["name"] = new string('A', 64) }], new Scene(Master, Map, new Planned { title = "Not from here" }));
         Check(Workshop.Running.All(one => one.title != "Not from here") && Master.Decisions.Last().text.Contains("has not tested it"), "code this computer never tested is not started");
         foreach (string bad in (string[])["while (true) { }", "Again();", "Letter(Kept<Pawn>(\"x\").LabelShort, \"\");", "Ask(\"x\", \"y\", \" \", null);"])
@@ -245,7 +238,6 @@ public static class CustomTest
             (Own.customEvents, UnwrittenMod.Instance.typing) = (on, on ? "Fix custom events" : null);
             foreach (int _ in Frames(40)) yield return 0;
             ScreenshotTaker.TakeNonSteamShot(on ? "custom-settings" : "custom-settings-off");
-            // Switched off, the page fits without scrolling. Switched on, only the last sliders are below the edge.
             Check(UnwrittenMod.Instance.height > 100 && UnwrittenMod.Instance.height <= (on ? 640 : 528), $"the Advanced settings have room for the add-on, switched {(on ? "on" : "off")}: {UnwrittenMod.Instance.height:0}");
             foreach (int _ in Frames(20)) yield return 0;
         }
@@ -253,7 +245,6 @@ public static class CustomTest
         Check(Own.Writing.model == Set.Model && Own.Repairing.model == Set.Model, "a model of another service is not used");
         (Own.service, Own.customModel, Own.customEffort, Own.repairModel, Own.repairEffort) = ("codex", "", "xhigh", "gpt-6.3-astra", "high");
         Own.Write();
-        // What the game does when it starts.
         var loaded = LoadedModManager.ReadModSettings<CustomEventsSettings>(CustomEventsMod.Instance.Content.FolderName, nameof(CustomEventsMod));
         Check(loaded.Writing == (Set.Model, "xhigh", TimeSpan.FromSeconds(840)) && loaded.Repairing == ("gpt-6.3-astra", "high", TimeSpan.FromSeconds(480)), $"the settings are still there after a restart: {loaded.Writing}, {loaded.Repairing}");
         Set.service = "claude";
@@ -277,7 +268,6 @@ public static class CustomTest
 
     private static void Break() => throw new InvalidOperationException("broken report");
 
-    // The colony went on without the add-on for a while, and now it is back.
     private static IEnumerable<int> WithAddOn()
     {
         Set.program = Environment.GetEnvironmentVariable("UNWRITTEN_PROGRAM");
@@ -292,10 +282,9 @@ public static class CustomTest
         foreach (int _ in Ticks(120)) yield return 0;
     }
 
-    // The real Claude writes one event from the idea in UNWRITTEN_LIVE_IDEA. Everything it was told and wrote ends up in live\.
     private static IEnumerable<int> LiveIdea()
     {
-        Set.callLimit = 2 * int.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_CALLS") ?? "12"); // Custom events get half.
+        Set.callLimit = 2 * int.Parse(Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_CALLS") ?? "12");
         Own.customModel = Environment.GetEnvironmentVariable("UNWRITTEN_LIVE_MODEL") ?? "opus";
         Own.customEvents = true;
         AccessTools.Field(typeof(GameMaster), "nextPlanTick").SetValue(Master, int.MaxValue);

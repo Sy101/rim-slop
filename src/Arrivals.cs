@@ -8,9 +8,7 @@ using Verse;
 
 namespace Unwritten;
 
-// Choosing who comes with an event: raiders, allies, visitors and traders.
-// The game never asks whether a faction it is given can come at all. A friend sent to raid is silently replaced by somebody else, and nobody minds the heat.
-// So we ask its own rules, when the plan is checked and again when the event runs.
+// The game never asks whether a faction it is given can come: a friend sent to raid is silently replaced by somebody else.
 public static partial class Steps
 {
     private static bool OnRightSide(IncidentWorker worker, Faction faction) => worker switch
@@ -20,7 +18,6 @@ public static partial class Steps
         _ => !faction.HostileTo(Faction.OfPlayer),
     };
 
-    // What waiting won't change, or null.
     private static string WrongFaction(IncidentWorker worker, Faction faction)
     {
         string name = Text.Clean(faction.Name, 40);
@@ -31,7 +28,6 @@ public static partial class Steps
             : $"{name} is hostile to the player, so it does not come in peace";
     }
 
-    // Why the faction in parms can't come at this moment, or null. Then parms has enough points for it, and the way it attacks if the step asks for one.
     private static string Hindrance(IncidentWorker worker, IncidentParms parms, JsonObject step, float mostPoints)
     {
         // This asks the code of other mods, and one of them must not cost the AI its whole plan.
@@ -55,12 +51,11 @@ public static partial class Steps
                 : worker is IncidentWorker_RaidEnemy && GenDate.DaysPassedSinceSettle < faction.def.earliestRaidDays ? $"{name} does not raid before day {faction.def.earliestRaidDays:0}"
                 : $"{name} can't come here now";
         }
-        if (worker is not IncidentWorker_RaidEnemy || parms.points <= 0) return null; // The others work out for themselves how many people come.
+        if (worker is not IncidentWorker_RaidEnemy || parms.points <= 0) return null;
         float least = faction.def.MinPointsToGeneratePawnGroup(PawnGroupKindDefOf.Combat);
         if (least > mostPoints) return $"{name} sends nobody for less than {least:0} points, and this colony gets {mostPoints:0} at most";
         parms.points = Math.Max(parms.points, least);
 
-        // The question the game asks itself before it picks one.
         var ways = DefDatabase<RaidStrategyDef>.AllDefs.Where(tactic => tactic.Worker.CanUseWith(parms, PawnGroupKindDefOf.Combat))
             .SelectMany(tactic => (tactic.arriveModes ?? []).Where(arrival => arrival.Worker.CanUseWith(parms)).Select(arrival => (tactic, arrival))).ToList();
         if (ways.Count == 0) return $"{name} has no way to attack here now";
@@ -87,7 +82,6 @@ public static partial class Steps
 
     private static float MostPoints(float normal) => Points(normal, new JsonObject { ["strength"] = 100 }, normal);
 
-    // Whether this faction could come with this event now, if the AI wanted it.
     public static bool CanCome(IncidentDef incident, Faction faction, IIncidentTarget target)
     {
         var parms = StorytellerUtility.DefaultParmsNow(incident.category, target);
@@ -114,7 +108,7 @@ public static partial class Steps
         WayTo<PawnsArrivalModeDef>(step, "arrival", check);
 
         problem = WrongFaction(incident.Worker, faction);
-        if (problem != null && !faction.defeated && !(faction.def.permanentEnemy && incident.Worker is not IncidentWorker_RaidEnemy) && (!check.Soon || check.Swayed.Contains(faction.Name))) return; // It may have changed sides by then.
+        if (problem != null && !faction.defeated && !(faction.def.permanentEnemy && incident.Worker is not IncidentWorker_RaidEnemy) && (!check.Soon || check.Swayed.Contains(faction.Name))) return;
         var target = Colony.Place(Json.Str(step, "target"), check.Map);
         if (problem == null && check.Soon && target != null)
         {
@@ -135,7 +129,6 @@ public static partial class Steps
         else check.Fail($"\"{Text.Clean(wanted, 40)}\" is no {field} of a raid.{hint}");
     }
 
-    // The factions whose opinion of the player these steps change, also those in choices.
     public static IEnumerable<string> Swayed(IEnumerable<JsonObject> steps) => steps.SelectMany(step => Json.Str(step, "do") == "goodwill" ? [Json.Str(step, "name")]
         : Swayed(Branches(step).Concat(Json.List(step, "choices").SelectMany(choice => Json.List(choice, "steps")))));
 }

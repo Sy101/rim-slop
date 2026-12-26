@@ -13,19 +13,17 @@ public class CustomEventsSettings : ModSettings
     public static CustomEventsSettings Current = new();
 
     public bool customEvents;
-    public bool welcomed; // Has seen Dialog_CustomEvents.
-    public string customModel = "", customEffort = "medium"; // Without a model: chosen by CustomModel.
-    public string repairModel = "", repairEffort = ""; // Empty: the same as for writing.
-    public string service = "claude"; // The one the models were chosen for. Another one doesn't have them.
+    public bool welcomed;
+    public string customModel = "", customEffort = "medium";
+    public string repairModel = "", repairEffort = "";
+    public string service = "claude";
 
     private string Own(string typed) => service == Settings.Current.service ? Settings.Own(typed) : null;
 
-    // Writing code is harder than planning. Of other services we don't know what the player can use, so there it is the model they already chose.
     private string CustomModel => Own(customModel) ?? (Settings.Current.Service.Id == "claude" ? "opus" : Settings.Current.Model);
     public (string model, string effort, TimeSpan timeout) Writing => Coding(CustomModel, customEffort);
     public (string model, string effort, TimeSpan timeout) Repairing => Coding(Own(repairModel) ?? CustomModel, repairEffort == "" ? customEffort : repairEffort);
 
-    // Code takes longer than a plan, and is written days ahead.
     private static (string, string, TimeSpan) Coding(string model, string effort) => (model, effort, TimeSpan.FromSeconds(Math.Max(400, 2 * Settings.Seconds(effort))));
 
     public override void ExposeData()
@@ -54,8 +52,7 @@ public class CustomEventsMod : Mod
         else Log.Error($"[Unwritten: Custom Events] {Mismatch}");
     }
 
-    // Steam can update one of the two mods before the other. Then what this one calls in Unwritten may be gone, which would stop the whole storyteller.
-    // Built is a constant, so it is the number of the Unwritten this was built with. Loaded is that of the one in the game.
+    // Steam can update one of the two mods before the other. Built is a constant, so it stays the number this was compiled with; Loaded is that of the Unwritten in the game.
     private static readonly bool Fits = BuildNumber.Built == BuildNumber.Loaded;
     private const string Mismatch = "Custom events are off, because this mod and Unwritten are not from the same version. Update both and restart the game. "
         + "If your colony has custom events, don't save it before that: they would be lost.";
@@ -65,7 +62,7 @@ public class CustomEventsMod : Mod
     {
         CustomEventsSettings.Current = GetSettings<CustomEventsSettings>();
         AddOn.Make = () => new Workshop();
-        Steps.Blocks["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => Workshop.Current.Begin(step, scene), "a custom event"); // Only the workshop makes these.
+        Steps.Blocks["custom"] = new((_, check) => check.Fail("not a step. Use the field custom of the plan"), (step, scene) => Workshop.Current.Begin(step, scene), "a custom event");
         (UnwrittenMod.AddOnPage, UnwrittenMod.SaveAddOn) = (Page, WriteSettings);
         UnwrittenMod.OtherModels = () => CustomEventsSettings.Current is { customEvents: true } on ? [on.Writing.model, on.Repairing.model] : [];
         Rolls.PatchAll("Sy101.Unwritten.CustomEvents", GetType().Assembly);
@@ -76,7 +73,7 @@ public class CustomEventsMod : Mod
 #endif
     }
 
-    // The settings are on the Advanced page of Unwritten. Only when that is not possible this mod has a page of its own, to say so.
+    // An empty name means no settings page: the settings are on the Advanced page of Unwritten.
     public override string SettingsCategory() => Fits ? "" : "Unwritten: Custom Events";
     public override void DoSettingsWindowContents(Rect inRect) => Widgets.Label(inRect, Mismatch);
 
@@ -101,10 +98,9 @@ public class CustomEventsMod : Mod
     }
 }
 
-// Comes up once, after the welcome of Unwritten, in the first colony that our storyteller tells with this add-on.
 public class Dialog_CustomEvents : Window
 {
-    internal float height; // Of everything above the last button.
+    internal float height;
     internal float Room => InitialSize.y - 2 * Margin - 48;
 
     public override Vector2 InitialSize => new(680, 390);
@@ -128,7 +124,6 @@ public class Dialog_CustomEvents : Window
         height = 40 + list.CurHeight + 10;
         list.End();
 
-        // This window stays open below the settings, to come back to.
         bool on = CustomEventsSettings.Current.customEvents;
         if (Dialog_Welcome.Step(ref height, inRect.width, "Custom events", on ? "Switched on." : "Switched off. You find the switch in the settings of Unwritten, on the Advanced page.", on, "Open settings"))
         {
@@ -142,7 +137,6 @@ public class Dialog_CustomEvents : Window
         if (Widgets.ButtonText(done, "Continue")) Close();
     }
 
-    // Closed, not only shown: whoever quits the game before that sees it again.
     public override void PostClose()
     {
         base.PostClose();

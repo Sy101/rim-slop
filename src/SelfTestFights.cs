@@ -11,12 +11,11 @@ using Verse.AI.Group;
 
 namespace Unwritten;
 
-// Fights in the real game, and what the AI reads about them. The texts are also written to fights.txt in the test's data folder.
 public partial class SelfTest
 {
     private static IEnumerable<int> FightRecords()
     {
-        // The AI is in charge, so the stand-in sends no raid of its own into this.
+        // With the AI in charge, the stand-in sends no raid into this.
         Say(Answer());
         foreach (int _ in PlanRound()) yield return 0;
         ((List<Planned>)Master.Plans).Clear();
@@ -26,9 +25,8 @@ public partial class SelfTest
             GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(spot, map ?? Map, 6), map ?? Map);
             return pawn;
         }
-        // Enemies who are there but do nothing by themselves, so that only the test decides what happens.
         void Freeze() { foreach (var pawn in Find.Maps.SelectMany(map => map.mapPawns.AllPawnsSpawned).Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.stances.stunner.StunFor(100_000, null); }
-        // Where real raids walk in. Just any cell can be in the fog, where the game sees no danger.
+        // Any other cell can be in the fog, where the game sees no danger.
         IntVec3 Edge(Map map = null) => RCellFinder.TryFindRandomPawnEntryCell(out var cell, map ?? Map, 0) ? cell : CellFinder.RandomEdgeCell(map ?? Map);
         var center = Map.mapPawns.FreeColonistsSpawned.First().Position;
         List<Pawn> Attack(Faction faction, string kind, int count, IntVec3 spot, Map map = null)
@@ -49,7 +47,6 @@ public partial class SelfTest
         string LastLog() => Master.Log.LastOrDefault(line => line.text.StartsWith("Fight "))?.text ?? "";
         Clear();
 
-        // What the colony can do: mixed weapons, turrets that work and don't, a mortar with shells.
         string[] weapons = ["Gun_AssaultRifle", "Gun_AssaultRifle", "MeleeWeapon_LongSword", ""];
         var guards = weapons.Select(weapon =>
         {
@@ -84,21 +81,19 @@ public partial class SelfTest
         string defences = string.Join("\n", Defences.Report(Map));
         Check(defences.Contains(" can fight") && defences.Contains("2 assault rifles") && defences.Contains("1 longsword") && defences.Contains(" unarmed") && defences.Contains(Colony.Tag(guards[0]) + " shooting 20"), "the report knows who can fight, with what, and who is best");
         Check(defences.Contains("3 mini-turrets, 1 working (2 without power)") && defences.Contains("1 mortar") && defences.Contains("7 high-explosive shell") && defences.Contains("Traps: 1 ") && defences.Contains("For the wounded: "), "and the turrets, mortars, traps and medicine");
-        string armed = Defences.Lookup(Colony.Tag(guards[0])).Split('\n')[0]; // Then the line with the best fighters.
+        string armed = Defences.Lookup(Colony.Tag(guards[0])).Split('\n')[0];
         Check(armed.Contains("assault rifle (good)") && armed.Contains("flak vest") && !armed.Contains(Colony.Tag(guards[1])) && Defences.Lookup("").Length <= 2500, "the lookup has each fighter: " + armed);
 
-        // How a fight is judged.
         Check((Fight.Judge(8, 0, 0, 8, 0), Fight.Judge(8, 0, 1, 7, 0), Fight.Judge(8, 1, 0, 7, 0), Fight.Judge(8, 0, 0, 8, 0.1f), Fight.Judge(8, 2, 0, 6, 0), Fight.Judge(8, 0, 6, 2, 0), Fight.Judge(8, 4, 0, 4, 0), Fight.Judge(1, 0, 1, 0, 0), Fight.Judge(3, 0, 0, 0, 0))
             == (Verdict.Easy, Verdict.Easy, Verdict.Costly, Verdict.Costly, Verdict.Narrow, Verdict.Narrow, Verdict.Lost, Verdict.Lost, Verdict.Easy), "easy, costly, narrow and lost fights are told apart");
 
-        // 1. A real raid that is beaten, with a save and load in the middle.
         var enemy = Find.FactionManager.AllFactionsVisible.First(faction => faction.def.permanentEnemy && faction.def.humanlikeFaction);
         var parms = StorytellerUtility.DefaultParmsNow(IncidentCategoryDefOf.ThreatBig, Map);
         (parms.faction, parms.points, parms.raidStrategy, parms.raidArrivalMode, parms.forced) = (enemy, 500, RaidStrategyDefOf.ImmediateAttack, PawnsArrivalModeDefOf.EdgeWalkIn, true);
         bool came = IncidentDefOf.RaidEnemy.Worker.TryExecute(parms);
         Freeze();
         foreach (int _ in Ticks(251)) yield return 0;
-        int raiders = Map.mapPawns.SpawnedPawnsInFaction(enemy).Count; // With their animals.
+        int raiders = Map.mapPawns.SpawnedPawnsInFaction(enemy).Count;
         var fight = all.FirstOrDefault();
         string going = Master.Fights.Report().FirstOrDefault() ?? "";
         Check(came && all.Count == 1 && fight.foes.Count == raiders && going.StartsWith("GOING ON NOW at home") && going.Contains($"{raiders} of {Text.Clean(enemy.Name, 40)}") && going.Contains("immediate attack, edge walk in") && fight.points > 0, $"a fight that is going on is in the report: {going}");
@@ -117,7 +112,7 @@ public partial class SelfTest
         guards = guards.Select(old => Map.mapPawns.FreeColonistsSpawned.Find(pawn => pawn.thingIDNumber == old.thingIDNumber)).ToList();
         center = guards[0].Position;
         Freeze();
-        var left = Map.mapPawns.SpawnedPawnsInFaction(enemy).OrderByDescending(pawn => pawn.RaceProps.Humanlike).ToList(); // The first is captured later, so no animal.
+        var left = Map.mapPawns.SpawnedPawnsInFaction(enemy).OrderByDescending(pawn => pawn.RaceProps.Humanlike).ToList(); // Raiders can bring animals, but the first one is captured later.
         left[0].Position = CellFinder.RandomClosewalkCellNear(center, Map, 6); // Too far from the edge to crawl off the map.
         left[0].Notify_Teleported();
         HealthUtility.DamageLegsUntilIncapableOfMoving(left[0], allowBleedingWounds: false);
@@ -126,7 +121,6 @@ public partial class SelfTest
         foreach (int _ in Ticks(1300)) yield return 0;
         Check(all.Count == 1 && fight.over && fight.foes?.Count == raiders && fight.Fates == $"1 downed, {raiders - 1} killed" && LastLog().StartsWith($"Fight at home, {fight.Verdict.ToString().ToLowerInvariant()}. Ours: ") && Master.Log.Skip(logged).Count(line => line.text.StartsWith("Fight ")) == 1
             && !Master.Log.Any(line => line.text == "The fighting is over."), $"a beaten raid, whose people are found again after loading: {LastLog()} {all.Count} fights, {string.Join(" / ", all.Select(one => one.Line))}, log {string.Join(" / ", Master.Log.Skip(logged).Select(line => line.text))}");
-        // Gets up again, and is no new fight.
         left[0].health.RemoveAllHediffs();
         Freeze();
         foreach (int _ in Ticks(251)) yield return 0;
@@ -136,7 +130,6 @@ public partial class SelfTest
         Check(fight.foes == null && fight.Line.Contains($"{raiders - 1} killed, 1 captured"), "who is captured after the fight still counts: " + fight.Line);
         left[0].Destroy();
 
-        // 2. Another fight soon after, with losses of our own, a second wave by others, and at the same time one on another map.
         var first = Attack(enemy, "Mercenary_Gunner", 3, Edge());
         foreach (int _ in Ticks(251)) yield return 0;
         TileFinder.TryFindNewSiteTile(out var tile);
@@ -144,14 +137,14 @@ public partial class SelfTest
         camp.Tile = tile;
         Find.WorldObjects.Add(camp);
         var field = GetOrGenerateMapUtility.GetOrGenerateMap(tile, new IntVec3(75, 1, 75), WorldObjectDefOf.Camp);
-        foreach (var pawn in field.mapPawns.AllPawnsSpawned.ToList()) pawn.Destroy(); // A random place may have dangers of its own.
+        foreach (var pawn in field.mapPawns.AllPawnsSpawned.ToList()) pawn.Destroy();
         var traveller = New(PawnKindDefOf.Colonist, Faction.OfPlayer, Edge(field), field);
         var bandits = Attack(enemy, "Drifter", 2, Edge(field), field);
         var machines = Attack(Faction.OfMechanoids, "Mech_Scyther", 2, Edge());
         turrets = Map.listerBuildings.allBuildingsColonist.Where(building => building.def.defName == "Turret_MiniTurret").ToList();
         turrets[0].TakeDamage(new DamageInfo(DamageDefOf.Blunt, 9999));
         turrets[1].Destroy(DestroyMode.Deconstruct);
-        Slay(guards[3]); // One blow, without any harm before it.
+        Slay(guards[3]);
         HealthUtility.DamageLegsUntilIncapableOfMoving(guards[2], allowBleedingWounds: false);
         foreach (int _ in Ticks(251)) yield return 0;
         var (home, away) = (all.Find(one => one.home && !one.over), all.Find(one => !one.home));
@@ -167,7 +160,6 @@ public partial class SelfTest
         Current.Game.DeinitAndRemoveMap(field, false);
         if (!camp.Destroyed) camp.Destroy();
 
-        // 3. One that ends with the enemies running away.
         var cowards = Attack(enemy, "Drifter", 4, Edge());
         foreach (int _ in Ticks(251)) yield return 0;
         Slay(cowards[0]);
@@ -178,7 +170,6 @@ public partial class SelfTest
         foreach (int _ in Ticks(1300)) yield return 0;
         Check(all.Count == 4 && all[^1].over && all[^1].Fates == "1 killed, 3 fled" && LastLog().Contains("1 killed, 3 fled"), "enemies who ran away: " + all[^1].Line);
 
-        // 4. A mad squirrel is nothing, prisoners who break out are.
         int fights = all.Count;
         var squirrel = New(DefDatabase<PawnKindDef>.GetNamed("Squirrel"), null, Edge());
         squirrel.mindState.mentalStateHandler.TryStartMentalState(MentalStateDefOf.Manhunter, forced: true);
@@ -198,14 +189,12 @@ public partial class SelfTest
         prisoner.Destroy();
         foreach (int _ in Ticks(2300)) yield return 0;
 
-        // 5. What the AI reads.
         string report = Briefing.Write(Master, new Scan(), Map, out _);
         string Section(string title) => report.Split($"\n--- {title}")[1].Split("\n--- ")[0];
         string detail = Master.Fights.Lookup(""), some = Master.Fights.Lookup("scyther");
         Check(detail.Contains("Kinds: ") && detail.Length <= 2500 && some.Contains("mechanoids") && !some.Contains("3 fled") && Master.Fights.Lookup("nonsense") == "nothing found", "fights can be looked up, all or by a word");
         Check(Section("DEFENCES").Length < 1900 && Section("FIGHTS").Length < 2500, $"both parts are short: {Section("DEFENCES").Length} and {Section("FIGHTS").Length} characters");
         File.WriteAllText(Path.Combine(GenFilePaths.SaveDataFolderPath, "fights.txt"), $"{defences}\n\n--- DEFENCES{Section("DEFENCES")}\n--- FIGHTS{Section("FIGHTS")}\n--- lookup fights\n{detail}\n\n--- lookup defences\n{Defences.Lookup("")}\n\n--- log\n{string.Join("\n", Master.Log.Where(line => line.text.StartsWith("Fight ")).Select(line => line.text))}\n");
-        // The oldest only stay as numbers.
         var worst = all.Find(one => one.Verdict != Verdict.Easy);
         for (int i = 0; i < 50; i++) all.Insert(0, new Fight { over = true, attackers = "2 of Nobody", fates = "2 killed", place = "at home", start = i, lastDanger = i, had = 5, least = 5, wealth = 100, worth = i < 2 ? 50 : 0 });
         int total = all.Count;

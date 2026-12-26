@@ -7,14 +7,12 @@ using Verse;
 
 namespace Unwritten;
 
-// Shows the AI what the game really offers, read from the game that is running. What it remembers from training is often an older version.
 public static class EventReference
 {
     private const BindingFlags Shown = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
     public static string TypeList => string.Join(", ", Allowed.GameTypes.Select(name => name[(name.LastIndexOf('.') + 1)..].Split('`')[0].Replace('/', '.')).Distinct());
 
-    // "PawnGenerator" lists what a type can do, "ThingDef: mortar" searches the names of a kind of definition.
     public static string Look(string query, int max = 6000)
     {
         query = Text.Clean(query, 80);

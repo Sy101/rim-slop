@@ -11,7 +11,6 @@ using Verse;
 
 namespace Unwritten;
 
-// Has one custom event written: idea -> code -> compile and check -> rehearse in a hidden copy of the game. Mistakes go back to the AI until it works.
 public sealed class EventWriter
 {
     private const int MaxLookups = 5, MaxFixes = 6;
@@ -29,7 +28,7 @@ public sealed class EventWriter
     private RehearsalRun rehearsal;
     private int lookups, fixes, failures;
     private bool counted, clicked;
-    private Action next; // What to do once waitUntil is reached. Everything written so far is kept meanwhile.
+    private Action next;
     private int waitUntil;
     private string waitWhy;
 
@@ -44,8 +43,8 @@ public sealed class EventWriter
             if (asked != null) asked.Problem = value;
         }
     }
-    public bool AwaitsClick { get; private set; } // As in Conversation.
-    public bool Outdated => AwaitsClick && service != Settings.Current.Service; // The player's click is not meant for that one.
+    public bool AwaitsClick { get; private set; }
+    public bool Outdated => AwaitsClick && service != Settings.Current.Service;
     public string Status => AwaitsClick ? "waiting for you to send a request" : next != null ? "waiting: " + waitWhy : rehearsal != null ? "in rehearsal" : fixes > 0 ? "being corrected" : "being written";
 
     public EventWriter(Draft draft, Map map)
@@ -56,7 +55,6 @@ public sealed class EventWriter
         (next, waitWhy) = (Begin, "about to start");
     }
 
-    // What the one who writes it should know.
     private static string Report(Map map)
     {
         int factions = Settings.Current.factionsListed;
@@ -68,7 +66,6 @@ public sealed class EventWriter
         return text.ToString();
     }
 
-    // Without the memory for a rehearsal there is no point in writing anything.
     private void Begin()
     {
         if (RehearsalRun.EnoughMemory(out string memory)) Send();
@@ -95,7 +92,6 @@ public sealed class EventWriter
         rehearsal?.Dispose();
     }
 
-    // Called every frame. True when it is over: then Problem is set, or Source is ready to use.
     public bool Poll()
     {
         if (Problem != null) return true;
@@ -130,7 +126,7 @@ public sealed class EventWriter
             Settings.Current.Answered(service, reply);
             if (reply.Answer != null) { failures = 0; Handle(reply.Answer); }
             else if (!reply.Unsent && ++failures > 2) Problem = reply.Error;
-            else Wait(reply.Error, Send); // Perhaps only the internet was gone for a moment.
+            else Wait(reply.Error, Send);
         }
         else if (building is { IsCompleted: true })
         {
@@ -166,7 +162,7 @@ public sealed class EventWriter
         if (room && Settings.Current.askFirst && !clicked) { AwaitsClick = true; return; }
         clicked = false;
         if (!room || !Settings.Current.TryUseCall()) { Wait("half of the request limit is used", Send); return; }
-        if (!counted) draft.tries++; // Only now, because waiting costs nothing and may go on over many saves and loads.
+        if (!counted) draft.tries++; // Not before, because waiting may go on over many saves and loads.
         counted = true;
         string text = message.ToString();
         var (model, effort, timeout) = fixes > 0 ? repairing : writing;
@@ -198,7 +194,6 @@ public sealed class EventWriter
         Log.Message($"[Unwritten] Custom event \"{title}\": {what.ToLowerInvariant()}: {string.Join(" | ", problems.Take(6))}");
         if (fixes++ >= MaxFixes) { Problem = "it never got through the checks"; return; }
         message.Append("\n\n=== YOUR CODE ===\n").Append(Source).Append($"\n\n=== {what} ===\n- ").Append(string.Join("\n- ", problems.Take(20)));
-        // Most mistakes are about something that this version of the game calls differently, so show that right away.
         var types = problems.SelectMany(problem => Regex.Matches(problem, @"'(\w+)[.'(]").Select(match => match.Groups[1].Value)).Distinct().Where(name => Allowed.GameTypes.Any(full => full.EndsWith("." + name))).Take(3).ToList();
         if (types.Count > 0) message.Append("\n\n=== WHAT THE GAME OFFERS ===\n").Append(string.Join("\n", types.Select(name => EventReference.Look(name))));
         message.Append("\n\nSend the whole class again with this fixed.");

@@ -6,13 +6,11 @@ using Verse;
 
 namespace Unwritten;
 
-// How well a colony can defend itself, for the report and the lookup. Only runs when one of them is written.
 public static class Defences
 {
     private const int LineLength = 260;
 
-    // Why this person can't fight now, or null if they can.
-    // Somebody of another mod who can't be read counts as able, so that they don't cost the AI the whole report.
+    // Null if they can fight, and also if a modded pawn can't be read.
     public static string WhyNot(Pawn pawn) => Briefing.Safely("who can fight", () =>
         pawn.Downed ? "downed"
         : pawn.DevelopmentalStage.Juvenile() ? "a child"
@@ -21,7 +19,6 @@ public static class Defences
         : !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Moving) || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation) || pawn.health.summaryHealth.SummaryHealthPercent < 0.4f ? "too hurt or ill"
         : null);
 
-    // "3 assault rifles, 2 clubs, 1 unarmed", the most frequent first.
     public static string Grouped(IEnumerable<string> labels, int most = 6, bool things = true)
     {
         var groups = labels.GroupBy(label => label).OrderByDescending(group => group.Count()).ThenBy(group => group.Key).ToList();
@@ -41,7 +38,6 @@ public static class Defences
     {
         var here = map.mapPawns.FreeColonistsSpawned.ToList(); // The game uses its list again for the next caller.
         var fighters = here.Where(pawn => WhyNot(pawn) == null).ToList();
-        // One thing of another mod that breaks must not cost the AI the other lines.
         return ((Func<string>[])[
             () => Hands(here, fighters), () => Weapons(fighters), () => Armour(fighters), () => Best(fighters),
             () => Helpers(map), () => Powers(here), () => Turrets(map), () => Mortars(map), () => Traps(map), () => Medicine(map, here),
@@ -67,11 +63,10 @@ public static class Defences
             + (weapons.Count > 0 ? $" Technology up to {weapons.Max(weapon => weapon.def.techLevel).ToStringHuman()}." : "");
     }
 
-    // As a share of what a flak vest gives in this game, because some mods measure armour in other units.
+    // As a share of what a flak vest gives, because some mods measure armour in other units.
     private static float Protection(Thing piece) =>
         piece.GetStatValue(StatDefOf.ArmorRating_Sharp) / Math.Max(0.01f, DefDatabase<ThingDef>.GetNamedSilentFail("Apparel_FlakVest")?.GetStatValueAbstract(StatDefOf.ArmorRating_Sharp) ?? 1);
 
-    // By the best piece they wear: a flak vest, plate or power armour is heavy, leather and dusters are light.
     private static string ArmourOf(Pawn pawn) =>
         (pawn.apparel?.WornApparel.Select(Protection).DefaultIfEmpty().Max() ?? 0) switch { >= 0.8f => "heavy", >= 0.25f => "light", _ => "none" };
 
@@ -107,7 +102,6 @@ public static class Defences
             + string.Join(", ", each.other.Prepend(each.level > 0 ? $"psycaster of level {each.level}" : "").Where(part => part != "")))) + (people.Count > 5 ? $"; {people.Count - 5} others" : "") + ".";
     }
 
-    // What keeps a turret from firing, or null.
     private static string Broken(Building_Turret turret) =>
         turret.GetComp<CompBreakdownable>()?.BrokenDown == true ? "broken down"
         : turret.GetComp<CompPowerTrader>() is { PowerOn: false } ? "without power"
@@ -143,8 +137,6 @@ public static class Defences
             + (doctor == null ? "nobody who can doctor." : $"best doctor {Colony.Tag(doctor)} (medicine {Level(doctor, SkillDefOf.Medicine)}).");
     }
 
-    // ---- Lookup ----
-
     public static string Lookup(string query)
     {
         if (Colony.Home is not { } map) return "nobody is home";
@@ -159,10 +151,8 @@ public static class Defences
         return $"{Colony.Tag(pawn)}: {Weapon(pawn)}{quality}, {(worn == "" ? "no armour" : worn)}, {Skills(pawn)}, health {pawn.health.summaryHealth.SummaryHealthPercent:P0}{(WhyNot(pawn) is { } why ? ", can't fight: " + why : "")}";
     }
 
-    // Whether all search words are in there.
     public static bool Has(string text, string query) => query.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    // As many whole lines as fit in the answer to a lookup, and how many did not.
     public static string Fit(IEnumerable<string> lines)
     {
         var all = lines.ToList();

@@ -4,8 +4,7 @@ using Verse;
 
 namespace Unwritten;
 
-// Allies who come to help in a fight. The game's own component picks its moments in advance, all over the year, so they almost never meet a fight.
-// This one throws its dice while the fight is going on, and counts the days since they last came.
+// The game's own component picks its moments in advance, so its allies almost never meet a fight.
 public class StorytellerComp_AlliedHelp : StorytellerComp
 {
     private StorytellerCompProperties_FactionInteraction Props => (StorytellerCompProperties_FactionInteraction)props;

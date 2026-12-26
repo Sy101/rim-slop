@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Defs>
-  <!-- What all of ours share. A storyteller is played by the AI if it has the Personality extension. Another mod can add one: this parent, a name, a description, two portraits and a personality of up to 1,500 characters. -->
+  <!-- The AI plays every storyteller that has the Personality extension. README.md says how another mod adds one. -->
   <StorytellerDef Name="UnwrittenStoryteller" ParentName="BaseStoryteller" Abstract="True">
-    <!-- BaseStoryteller's list, minus everything on a random timer: the AI starts those. What stays is the game endings, one-time story quests and direct consequences. Added is what all of the game's own storytellers have on top of it. -->
+    <!-- BaseStoryteller's list without everything on a random timer, because the AI starts those. -->
     <comps Inherit="False">
       <li Class="StorytellerCompProperties_SingleOnceFixed">
         <fireAfterDaysPassed>20</fireAfterDaysPassed>
@@ -72,7 +72,6 @@
         </allowedTargetTags>
         <enableIfAnyModActive><li>Ludeon.RimWorld.Biotech</li></enableIfAnyModActive>
       </li>
-      <!-- The raids while the ship starts up, as in the game's own storytellers. -->
       <li Class="StorytellerCompProperties_ThreatsGenerator">
         <allowedTargetTags><li>Map_RaidBeacon</li></allowedTargetTags>
         <parms>
@@ -84,12 +83,11 @@
           <minThreatPoints>500</minThreatPoints>
         </parms>
       </li>
-      <!-- The man in black, when nobody is left standing. -->
       <li Class="StorytellerCompProperties_Triggered">
         <incident>StrangerInBlackJoin</incident>
         <delayTicks>180</delayTicks>
       </li>
-      <!-- Allies who come to help. The number is for a year of nothing but fighting: 5 to 8 percent for each 1000 ticks of high danger, the more of the factions are allies. -->
+      <!-- The number is for a year of nothing but fighting: 5 to 8 percent for each 1000 ticks of high danger. -->
       <li Class="StorytellerCompProperties_FactionInteraction">
         <compClass>Unwritten.StorytellerComp_AlliedHelp</compClass>
         <incident>RaidFriendly</incident>
@@ -98,9 +96,8 @@
         <fullAlliesOnly>true</fullAlliesOnly>
         <minDanger>High</minDanger>
       </li>
-      <!-- Only listens: tells the mod when a colonist is lost. -->
       <li Class="Unwritten.StorytellerCompProperties_Unwritten" />
-      <!-- Never starts anything: other mods ask a threat timer how strong a raid should be. The numbers only have to be valid. Last, because the game seeds each part's timing with its place in this list. -->
+      <!-- Never starts anything: other mods ask a threat timer how strong a raid should be. Must stay last, because the game seeds each part's timing with its place in this list. -->
       <li Class="Unwritten.StorytellerCompProperties_Silent">
         <category>ThreatBig</category>
         <onDays>1</onDays>

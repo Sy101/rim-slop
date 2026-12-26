@@ -15,7 +15,6 @@ using Verse;
 
 namespace Unwritten;
 
-// Starts a second, hidden copy of the game with a copy of the colony, and waits for its verdict on one custom event.
 public sealed class RehearsalRun : IDisposable
 {
     private const string Prefix = "Unwritten-rehearsal-";
@@ -29,7 +28,7 @@ public sealed class RehearsalRun : IDisposable
     private bool disposed;
     private Task starting;
 
-    public string Broken { get; private set; } // The rehearsal itself did not work. Says nothing about the event.
+    public string Broken { get; private set; }
     public List<string> Problems { get; private set; } = [];
     public bool Threat { get; private set; }
 
@@ -43,7 +42,7 @@ public sealed class RehearsalRun : IDisposable
     // Without its graphics, the copy needs about half of what this game uses.
     public static bool EnoughMemory(out string why)
     {
-        GC.Collect(0); // So that the numbers are fresh.
+        GC.Collect(0);
         var memory = GC.GetGCMemoryInfo(GCKind.Any);
         long free = memory.TotalAvailableMemoryBytes - memory.MemoryLoadBytes, needed = (long)(Environment.WorkingSet * 0.6);
         why = $"a rehearsal needs {needed >> 20} MB of free memory, and there are {free >> 20}";
@@ -67,7 +66,7 @@ public sealed class RehearsalRun : IDisposable
         return true;
     }
 
-    // Like the game's own saving, but it doesn't count as the player's save.
+    // Not the game's own saving, which would count as the player's save.
     private void Save()
     {
         try
@@ -84,25 +83,23 @@ public sealed class RehearsalRun : IDisposable
         catch (Exception e) { Broken = "the colony could not be copied: " + Text.Clean(e.Message, 150); }
     }
 
-    // Folders of games that were closed in the middle of a rehearsal. In the background, when the mod loads.
     public static void DeleteOld()
     {
         foreach (string old in Directory.GetDirectories(Path.GetTempPath(), Prefix + "*"))
         {
             if (!int.TryParse(Path.GetFileName(old)[Prefix.Length..], out int id)) continue;
             try { Process.GetProcessById(id).Dispose(); }
-            catch (ArgumentException) // That game is gone.
+            catch (ArgumentException)
             {
                 try { Directory.Delete(old, true); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // Next time.
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
         }
     }
 
-    // Mods that use a paid service, ours too, keep the player's key for it in their settings, and nothing shows reliably which part that is.
-    // So the settings of every mod that could go online stay behind, and so does every file of which we don't know whose it is. In the copy those mods have their defaults.
+    // Mods may keep the player's API keys anywhere in their settings, so the files of those that could go online, and files of unknown origin, are not copied.
     private static IEnumerable<string> SettingsFiles() => ((string[])["Prefs.xml", "KeyPrefs.xml", "ModsConfig.xml", "Knowledge.xml"])
-        .Concat(LoadedModManager.ModHandles.Where(mod => !CanGoOnline(mod.Content)).Select(mod => GenText.SanitizeFilename($"Mod_{mod.Content.FolderName}_{mod.GetType().Name}.xml"))); // The game's own name for it.
+        .Concat(LoadedModManager.ModHandles.Where(mod => !CanGoOnline(mod.Content)).Select(mod => GenText.SanitizeFilename($"Mod_{mod.Content.FolderName}_{mod.GetType().Name}.xml")));
 
     // shortcut: only sees what a mod's own code names, look into the mods it needs too once one keeps a key but leaves the sending to another.
     private static bool CanGoOnline(ModContentPack mod) => ModContentPack.GetAllFilesForModPreserveOrder(mod, "Assemblies/", extension => extension.ToLower() == ".dll").Any(dll =>
@@ -115,18 +112,17 @@ public sealed class RehearsalRun : IDisposable
             return reader.TypeReferences.Select(reader.GetTypeReference).Any(type => reader.GetString(type.Namespace) is var name
                 && (name.StartsWith("System.Net") || name.StartsWith("UnityEngine.Networking") || (name == "UnityEngine" && reader.GetString(type.Name) == "WWW")));
         }
-        catch (Exception e) when (e is BadImageFormatException or InvalidOperationException) { return true; } // Not .NET, so nobody knows.
+        catch (Exception e) when (e is BadImageFormatException or InvalidOperationException) { return true; }
     });
 
     private void Launch()
     {
         File.WriteAllText(Path.Combine(folder, "event.cs"), source);
         File.WriteAllText(Path.Combine(folder, "title.txt"), title);
-        // The same mods as in the player's game, with their settings.
         string config = Path.Combine(folder, "Config"), own = GenFilePaths.ConfigFolderPath;
         Directory.CreateDirectory(config);
         foreach (var file in SettingsFiles().Select(name => new FileInfo(Path.Combine(own, name))).Where(file => file.Exists && file.Length < 5_000_000)) file.CopyTo(Path.Combine(config, file.Name), true);
-        // With this the game loads "autostart" by itself.
+        // In dev mode the game loads "autostart" by itself.
         string prefs = Path.Combine(config, "Prefs.xml");
         string text = File.Exists(prefs) ? Regex.Replace(File.ReadAllText(prefs), "<devMode>.*?</devMode>", "") : "<PrefsData></PrefsData>";
         File.WriteAllText(prefs, text.Replace("</PrefsData>", "<devMode>True</devMode></PrefsData>"));
@@ -148,7 +144,7 @@ public sealed class RehearsalRun : IDisposable
         void Write(object _, DataReceivedEventArgs line)
         {
             try { lock (log) log.WriteLine(line.Data); }
-            catch (Exception) { } // The folder is already being cleaned up.
+            catch (Exception) { }
         }
         process.OutputDataReceived += Write;
         process.ErrorDataReceived += Write;
@@ -156,8 +152,8 @@ public sealed class RehearsalRun : IDisposable
         process.EnableRaisingEvents = true;
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } // The player's own game comes first.
-        catch (Exception) { } // Not allowed, or already gone.
+        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+        catch (Exception) { }
     }
 
     private void Read(bool late)
@@ -183,25 +179,23 @@ public sealed class RehearsalRun : IDisposable
             Processes.Remove(process);
         }
         process.WaitForExit(3000);
-        try { if (!Prefs.DevMode) Directory.Delete(folder, true); } // Developers can look at what happened.
-        catch (Exception) { } // Something still holds a file. The next rehearsal cleans up.
+        try { if (!Prefs.DevMode) Directory.Delete(folder, true); }
+        catch (Exception) { }
     }
 
     private static void Kill(Process process)
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        catch (Exception) { } // Already gone.
+        catch (Exception) { }
     }
 }
 
-// Back in the main menu, nobody waits for the verdict any more.
 [HarmonyPatch(typeof(GenScene), nameof(GenScene.GoToMainMenu))]
 public static class LeavingTheGame
 {
     public static void Prefix() => Workshop.Current?.Stop();
 }
 
-// The other side: this runs inside the hidden copy. Plays the event through and writes down everything that goes wrong.
 public static class Rehearsal
 {
     private const int WarmUpTicks = 6 * GenDate.TicksPerHour;
@@ -212,23 +206,22 @@ public static class Rehearsal
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static readonly HashSet<string> KnownErrors = [];
     private static readonly HashSet<string> Problems = [];
-    private static readonly List<string> Story = []; // What happened, for the log.
+    private static readonly List<string> Story = [];
     private static IEnumerator<int> script;
     private static string stage = "";
     private static bool threat;
 
     private static int mapId;
-    private static HashSet<int> strangers; // Everyone who was already here.
-    private static readonly Dictionary<int, float> Enemies = []; // What each enemy that came since is worth.
+    private static HashSet<int> strangers;
+    private static readonly Dictionary<int, float> Enemies = [];
     private static readonly Dictionary<int, string> EnemyNames = [];
     private static float items;
-    private static float limit; // The most that Points has been. It falls as soon as the enemies hurt someone, which doesn't make them too strong afterwards.
-    private static readonly Dictionary<int, Dictionary<string, string>> memories = []; // Still there after an event has ended.
+    private static float limit; // The most that Points has been: it falls as soon as the enemies hurt someone.
+    private static readonly Dictionary<int, Dictionary<string, string>> memories = [];
 
     private static string InFolder(string name) => Path.Combine(GenFilePaths.SaveDataFolderPath, name);
     private static Workshop Workshop => Workshop.Current;
 
-    // Called once, when the mod loads. Never outlives the player's game, not even if this copy hangs.
     public static void Watchdog()
     {
         if (!int.TryParse(Environment.GetEnvironmentVariable("UNWRITTEN_PARENT"), out int parent)) return;
@@ -244,19 +237,18 @@ public static class Rehearsal
         }) { IsBackground = true }.Start();
     }
 
-    // Every frame.
     public static void Update()
     {
-        LongEventHandler.SetCurrentEventText(""); // Work with a text, such as the daily autosave, waits until the text was drawn. Without a window that is never.
+        LongEventHandler.SetCurrentEventText(""); // Work with a text waits until the text was drawn. Without a window that is never.
         if (LongEventHandler.AnyEventNowOrWaiting || Find.CurrentMap == null) return;
-        Find.TickManager.CurTimeSpeed = TimeSpeed.Paused; // The script moves time itself.
+        Find.TickManager.CurTimeSpeed = TimeSpeed.Paused;
         script ??= Script().GetEnumerator();
         bool more = false;
         try { more = script.MoveNext(); }
         catch (Exception e) { Problems.Add($"{stage}: {Text.Clean(e.ToString(), 400)}"); }
         if (more && Problems.Count == 0) return;
         Stage("done");
-        Process.GetCurrentProcess().Kill(); // Nothing here is worth saving, and mods may ask questions on the way out.
+        Process.GetCurrentProcess().Kill(); // Mods may ask questions on a normal way out.
     }
 
     private static void Stage(string now)
@@ -278,7 +270,6 @@ public static class Rehearsal
         if (built.Broken != null) Problems.Add(built.Broken);
         if (Problems.Count > 0) yield break;
         Workshop.Clear();
-        // Mods have errors of their own. What shows up without the event is not its fault.
         var clock = Stopwatch.StartNew();
         foreach (int _ in Ticks(WarmUpTicks)) yield return 0;
         double normalSpeed = clock.Elapsed.TotalMilliseconds / WarmUpTicks;
@@ -299,7 +290,6 @@ public static class Rehearsal
         clock.Restart();
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            // A question can depend on chance, so it gets more than one try to come up.
             if (attempt > 0)
             {
                 foreach (int _ in Load("middle")) yield return 0;
@@ -317,7 +307,6 @@ public static class Rehearsal
         var before = Enemies.ToDictionary(pair => pair.Key, pair => pair.Value);
         if (Question(id) != null) foreach (int _ in SaveAndLoad("question")) yield return 0;
 
-        // Every option of an open question gets its own try, and so does not answering.
         List<string> options = Question(id) is { } open ? [.. open.options, ""] : [null];
         for (int i = 0; i < options.Count; i++)
         {
@@ -335,7 +324,6 @@ public static class Rehearsal
             for (int rest = 0; hours < most && rest < 6 && Clock.Elapsed.TotalMinutes < MaxMinutes; hours++)
             {
                 foreach (int _ in Hour()) yield return 0;
-                // Later questions get a random answer.
                 if (Question(id) is { } next && Rand.Chance(0.3f)) Pick(id, next.options.RandomElementWithFallback(""));
                 if (Workshop.Running.Count == 0) rest++;
             }
@@ -353,7 +341,6 @@ public static class Rehearsal
         if (hours >= 6 && speed > normal * 3 + 5) Problems.Add($"the game became much slower{answer}: {speed:0.0} instead of {normal:0.0} ms per tick");
     }
 
-    // For the log and for the one who has to fix the code: the last letters, and what became of those the event keeps an eye on.
     private static string WhatHappened(int id)
     {
         var letters = Find.Archive.ArchivablesListForReading.OfType<Letter>().TakeLast(5).Select(letter => Text.Clean(letter.Label.Resolve(), 50));
@@ -418,11 +405,9 @@ public static class Rehearsal
     private static float Items(Map map)
     {
         map.wealthWatcher.ForceRecount(true);
-        // With what the caravans carry, so that one coming home is no gift.
         return map.wealthWatcher.WealthItems + Find.WorldObjects.Caravans.Where(caravan => caravan.IsPlayerControlled).Sum(caravan => caravan.PawnsListForReading.Sum(WealthWatcher.GetEquipmentApparelAndInventoryWealth));
     }
 
-    // Runs one part of the event and sees to it that it does no direct harm.
     public static string Watch(RunningEvent run, Action<StoryEvent> part)
     {
         int Alive() => PawnsFinder.AllMapsCaravansAndTravellingTransporters_Alive_FreeColonists.Count;
@@ -432,7 +417,7 @@ public static class Rehearsal
         float buildings = map.wealthWatcher.WealthBuildings;
         var calm = map.mapPawns.AllPawnsSpawned.Where(pawn => !IsEnemy(pawn)).ToList();
         string problem = run.Call(part);
-        strangers.ExceptWith(calm.Where(IsEnemy).Select(pawn => pawn.thingIDNumber)); // Those it turned against the colony itself do count.
+        strangers.ExceptWith(calm.Where(IsEnemy).Select(pawn => pawn.thingIDNumber));
         memories[run.id] = run.memory;
         if (problem != null) Problems.Add($"{stage}: {problem}");
         if (Alive() < alive) Problems.Add($"{stage}, it killed or removed {alive - Alive()} colonists directly");
