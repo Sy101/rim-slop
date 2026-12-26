@@ -26,7 +26,7 @@ public static class Briefing
             Math.Max(1000, 100 * settings.settlementsListed), count: settings.settlementsListed);
         Part(text, "CAMPS AND OTHER PLACES NEARBY", Late(() => Colony.Nearest(map, Find.WorldObjects.Sites)).Where(near => near.tiles <= Colony.NearTiles && near.place.parts.Count > 0).Select(near => Spot(near)
             + (near.place.Faction == null ? "" : ", " + Text.Clean(near.place.Faction.Name, 40)) + (HoursLeft(near.place) is int left ? $", gone in {left} hours" : "")), 1000);
-        Part(text, "FACTIONS AMONG THEMSELVES (each pair is listed once, and those not listed are neutral)", Late(Among), 2500);
+        Part(text, "FACTIONS AMONG THEMSELVES (those not listed are neutral)", Late(Among), 2500);
         Part(text, "ACTIVE QUESTS", Find.QuestManager.QuestsListForReading.Where(quest => !quest.hidden && quest.State is QuestState.NotYetAccepted or QuestState.Ongoing)
             .Select(quest => $"{Text.Clean(quest.name, 60)} ({(quest.State == QuestState.Ongoing ? "accepted" : "offered")})"), Math.Max(1000, 80 * settings.activeQuestsListed), count: settings.activeQuestsListed);
 
@@ -262,12 +262,9 @@ public static class Briefing
         var never = all.Except(others).Select(faction => Name(faction) + " with everyone")
             .Concat(pairs.Where(pair => pair.one.def.PermanentlyHostileTo(pair.other.def) || pair.other.def.PermanentlyHostileTo(pair.one.def)).Select(pair => $"{Name(pair.one)} with {Name(pair.other)}")).ToList();
         if (never.Count > 0) yield return Text.Clean("Hostile forever: " + string.Join(", ", never), 1000);
-        foreach (var group in pairs.Where(pair => pair.one.CanChangeGoodwillFor(pair.other, 1)).GroupBy(pair => pair.one, pair => pair.other))
-        {
-            var stands = group.ToLookup(other => group.Key.RelationKindWith(other), Name);
-            string enemies = string.Join(", ", stands[FactionRelationKind.Hostile]), allies = string.Join(", ", stands[FactionRelationKind.Ally]);
-            if (enemies + allies != "") yield return $"{Name(group.Key)}: {(enemies == "" ? "" : "hostile to " + enemies)}{(enemies == "" || allies == "" ? "" : "; ")}{(allies == "" ? "" : "allied with " + allies)}";
-        }
+        foreach (var (one, other) in pairs)
+            if (one.RelationKindWith(other) is var kind and not FactionRelationKind.Neutral && one.CanChangeGoodwillFor(other, 1))
+                yield return $"{Name(one)} and {Name(other)}: {(kind == FactionRelationKind.Ally ? "allies" : "hostile")}";
     }
 
     // Without this, a new colony with its meals still on the ground looks as if it were starving.
