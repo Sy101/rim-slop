@@ -9,6 +9,7 @@ using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
+using Verse.AI.Group;
 using static Unwritten.SelfTest;
 
 namespace Unwritten;
@@ -53,7 +54,12 @@ public static class CustomTest
         var map = Find.Maps.Find(each => each.uniqueID == int.Parse(Noise[2]));
         if (passed == 600) foreach (var pawn in map.mapPawns.AllPawnsSpawned.Where(pawn => pawn.HostileTo(Faction.OfPlayer)).ToList()) pawn.Kill(null);
         if (passed == 5000) Log.ErrorOnce("[Some Other Mod] Could not find a stall for a cow.", 0x51A2);
-        if (passed == 6000) for (int i = 0; i < 12; i++) GenSpawn.Spawn(PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Pirate, Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false))), CellFinder.RandomEdgeCell(map), map);
+        if (passed == 6000)
+        {
+            var foes = Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
+            var raid = Enumerable.Range(0, 12).Select(_ => (Pawn)GenSpawn.Spawn(PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Pirate, foes)), CellFinder.RandomEdgeCell(map), map)).ToList();
+            LordMaker.MakeNewLord(foes, new LordJob_DefendPoint(raid[0].Position), map, raid); // Without one they leave at once.
+        }
         if (passed == 8000) GenPlace.TryPlaceThing(Gold(300), map.Center, map, ThingPlaceMode.Near);
     }
 
