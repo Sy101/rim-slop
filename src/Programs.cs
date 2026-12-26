@@ -126,6 +126,10 @@ public static class Programs
         // Says openly who is asking, as T3 Code does. Each program reads only its own.
         start.Environment["CLAUDE_CODE_ENTRYPOINT"] = "unwritten";
         start.Environment["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] = "Unwritten";
+        // Claude Code would send the whole report a second time, to a small model, only to name the session.
+        start.Environment["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1";
+        // On a plan it pays 2 times the price to keep a report for an hour, and 1.25 times for 5 minutes. The next report is a new one, and mostly comes sooner than that.
+        start.Environment["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m";
 
         using var process = Process.Start(start);
         lock (Running) Running.Add(process);

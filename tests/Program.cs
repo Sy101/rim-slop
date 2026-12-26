@@ -247,6 +247,7 @@ static async Task<int> Checks()
         var passed = Sent("env").ReplaceLineEndings("\n").Split('\n');
         Check(reply.Error == null && !passed.Any(name => starts.Any(name.StartsWith)) && plan.All(passed.Contains), $"{id}: keys, cloud services and other addresses are not passed on, plan logins are {reply.Error}");
         Check(passed.Contains("CLAUDE_CODE_ENTRYPOINT") && passed.Contains("CODEX_INTERNAL_ORIGINATOR_OVERRIDE"), $"{id}: is told who asks");
+        Check(passed.Contains("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") && passed.Contains("CLAUDE_CODE_PROMPT_CACHE_TTL"), $"{id}: is told not to name the session, and how long to keep the report");
     }
     Next("answer", """{"reason":"x"}""");
     reply = await AskAs("claude-key", "x", "low");
