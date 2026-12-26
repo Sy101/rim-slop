@@ -1,6 +1,6 @@
 # Rules for AI agents
 
-These hold for every agent and every change in this repository. How the code is laid out, built and tested is in [README.md](README.md#for-modders), and why it is that way in [HANDOFF.md](HANDOFF.md).
+These hold for every agent and every change in this repository. README.md says how the code is [laid out](README.md#how-it-works), and how to [build and test](README.md#for-modders) it. Why it is that way is in [HANDOFF.md](HANDOFF.md).
 
 ## Comments
 

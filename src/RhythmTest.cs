@@ -108,12 +108,16 @@ public partial class SelfTest
         string portrait = Master.Portrait;
         GameDataSaveLoader.SaveGame("unwritten-backup");
         Check(Find.Storyteller.def == Catalog.Ours, "saving leaves the AI in charge: " + Find.Storyteller.def);
+        var period = Set.callPeriod;
+        Set.callPeriod = Period.Week;
         Master.Backup = Named("Randy");
         Master.OwnPersonality = Protocol.Balanced;
         Master.Portrait = "";
         Check(Master.OwnPersonality == "" && Master.Personality == Protocol.Balanced, "the balanced personality doesn't count as one of the player's own");
         var restarted = LoadedModManager.ReadModSettings<Settings>(UnwrittenMod.Instance.Content.FolderName, nameof(UnwrittenMod));
         Check(restarted.backup == "Randy" && (restarted.callLimit, restarted.callPeriod) == (Set.callLimit, Set.callPeriod), "the last choice and the request limit are remembered");
+        Set.callPeriod = period;
+        Set.Write();
         var ours = Master;
         var instance = AccessTools.Field(typeof(GameMaster), "instance");
         Check(new GameMaster(Current.Game).Backup.defName == "Randy", "and a new colony begins with it");
