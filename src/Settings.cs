@@ -527,7 +527,7 @@ public class UnwrittenMod : Mod
         if (service.Program != null && settings.MissingWith(ShownPath(settings)) is { } missing) Warn(list, missing);
         if (service.Local) ApiKey(list, settings);
         bool ask = settings.AskFirst;
-        list.CheckboxLabeled("Ask me before each request", ref ask, "On from the start if you use a plan. Nothing is sent to the AI until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. A chapter needs no second click. If you don't click, your backup storyteller takes over once the last plan has run out.");
+        list.CheckboxLabeled("Ask me before each request", ref ask, "On from the start if you use a plan. Nothing is sent to the AI on its own: the mod waits until you click \"Send\" in the letter that comes up or in the Story tab, or the alert on the right of the screen. A plan usually takes one or two clicks. A chapter needs no second click. If you don't click, your backup storyteller takes over once the last plan has run out.");
         if (ask != settings.AskFirst) settings.askFirst = ask;
         list.GapLine();
 
