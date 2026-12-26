@@ -1577,13 +1577,16 @@ public partial class SelfTest(Game game) : GameComponent
             Check(check.Errors.Count == 0 && (worked == null ? !trouble.Contains("broke and") : trouble == "" && !waits && worked()), $"building block {kind}{(waits ? " (waits for a better moment)" : "")} {trouble}");
             yield return 0;
         }
+        var grouped = new System.Text.StringBuilder();
+        Briefing.Part(grouped, "TEST", ["From the mod A:\nfirst", "of the game", "From the mod B:\nother", "From the mod A:\nsecond", "From the mod A:\nno room"], 90);
+        Check(grouped.ToString() == "\n--- TEST ---\nof the game\nFrom the mod A:\nfirst\nsecond\nFrom the mod B:\nother\n(and 1 more not listed)\n", "a heading is written once, above all that belongs to it: " + grouped);
         // What the AI then reads about the world.
         RunWorld(Camp("Southern League", "outpost"));
         Refused(Camp("Red Knives", "outpost"), "3 camps", "a fourth camp is too many");
         string world = Briefing.Write(Master, scan, Map, out _);
         string PartOf(string title) => world.Split("\n--- " + title)[1].Split("\n--- ")[0];
         Check(PartOf("SETTLEMENTS NEARBY").Contains("Oldbridge: ") && !world.Contains("Eastwatch: ") && PartOf("CAMPS AND").Contains("bandit camp: ") && PartOf("CAMPS AND").Contains("Red Knives, gone in 100 hours"), "the report shows settlements and camps nearby: " + PartOf("SETTLEMENTS NEARBY") + PartOf("CAMPS AND"));
-        Check(PartOf("FACTIONS AMONG").Contains("Northern Pact and Southern League: allies") && PartOf("FACTIONS AMONG").Contains("Red Knives with everyone"), "and how factions stand with each other:" + PartOf("FACTIONS AMONG"));
+        Check(PartOf("FACTIONS AMONG").Split('\n').Any(line => line.StartsWith("Northern Pact: ") && line.Split("allied with ")[^1].Contains("Southern League")) && PartOf("FACTIONS AMONG").Contains("Red Knives with everyone"), "and how factions stand with each other:" + PartOf("FACTIONS AMONG"));
         Check(world.Contains("The next settlement change may come 72 hours from now"), "and when the next settlement change is allowed: " + world.Split('\n')[^1]);
         string league = Briefing.Lookup(JsonNode.Parse("""{"kind":"faction","query":"southern league"}""").AsObject(), Master, scan);
         Master.Record("Rose thanked the traders from the coast");
