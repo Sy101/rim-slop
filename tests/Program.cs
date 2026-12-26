@@ -88,7 +88,8 @@ static int FakeProgram(string[] args)
         case "hang": Thread.Sleep(100_000); return 0;
         case "refuse": Console.Error.WriteLine("warning: x\nERROR: No such model.\nERROR: No such model."); return 1;
         case "failed": Console.Write("""{"event":"result","result":{"status":"ERROR","response":"","error":"Quota used up"}}"""); return 1;
-        case "old": Console.Error.WriteLine("Error: unknown configuration field `skills.include_instructions` for -c/--config. Use a dedicated flag or set the key in config.toml."); return 1;
+        case "old": Console.Error.WriteLine($"Error: unknown configuration field `{script["answer"]}` for -c/--config. Use a dedicated flag or set the key in config.toml."); return 1;
+        case "quote": Console.Error.WriteLine("unknown configuration field `skills.include_instructions`"); break;
         case "crash": Console.Error.WriteLine("Fake crash"); return 3;
         case "garbage": Console.Write("Sure! Here is <b>your</b> plan: {\"events\": [oops"); return 0;
         case "limit": Console.Write("""{"type":"result","is_error":true,"result":"Usage limit reached"}"""); return 1;
@@ -221,10 +222,17 @@ static async Task<int> Checks()
     Check((string)reply.Answer?["reason"] == "é😀" && Sent("prompt") == "Héllo \"wörld\" \ud83d\ude00\nline 2", "Codex: report and answer arrive intact " + reply.Error);
     Check(sent.Contains("--model\ngpt-6.2-sol\n") && sent.Contains("model_reasoning_effort=\"max\"") && sent.Contains("features.shell_tool=false") && sent.EndsWith("-\n"), "Codex: model, reasoning level and no tools");
     Check(File.ReadAllText(JsonSerializer.Deserialize<string>(Regex.Match(sent, "model_instructions_file=(\".*\")").Groups[1].Value)) is { } file && file.Contains(Protocol.Rules) && file.Contains(Protocol.Schema) && file.Contains("AGENTS.md"), "Codex: rules and schema are in the file it is told to read");
-    Check(sent.Contains("\n--config=skills.include_instructions=false\n"), "Codex: the player's skills are not sent");
-    Next("old");
-    Next("answer", """{"reason":"x"}""");
-    Check((await AskAs("codex", "x", "low")).Error == null && !Sent("args").Contains("skills."), "Codex: a version without that setting is asked without it");
+    string[] nameless = ["skills.include_instructions", "include_environment_context"];
+    Check(nameless.All(each => sent.Contains($"\n--config={each}=false\n")), "Codex: the player's skills and the folder are not sent");
+    foreach (string[] unknown in (string[][])[[nameless[0]], [nameless[1]], nameless, [nameless[1], nameless[0]]])
+    {
+        foreach (string each in unknown) Next("old", $"\"{each}\"");
+        Next("answer", """{"reason":"x"}""");
+        Check((await AskAs("codex", "x", "low")).Error == null && nameless.All(each => Sent("args").Contains(each) != unknown.Contains(each)), "Codex: a version that doesn't know this is asked without it, and only without it: " + string.Join(", ", unknown));
+    }
+    int requests = Directory.GetFiles(folder, "prompt-*.txt").Length;
+    Next("quote", """{"reason":"x"}""");
+    Check((await AskAs("codex", "x", "low")).Error == null && Directory.GetFiles(folder, "prompt-*.txt").Length == requests + 1, "Codex: a request that worked is never sent twice");
     Next("refuse");
     Check((await AskAs("codex", "x", "low")).Error == "Codex said: No such model.", "Codex: its own error is passed on");
     Next("crash");

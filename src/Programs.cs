@@ -76,8 +76,9 @@ public static class Programs
                 message = new JsonObject { ["event"] = "user", ["message"] = new JsonObject { ["content"] = $"{Protocol.InText(rules, schema)}\n\n=== THE REPORT ===\n{message}" } }.ToJsonString() + "\n";
 
             var (output, errors, exitCode) = await Run(service, program, arguments, message, timeout, cancel);
-            // A Codex that doesn't know this setting stops before it asks anything.
-            if (errors.Contains("unknown configuration field `skills.")) (output, errors, exitCode) = await Run(service, program, [.. arguments.Where(each => each != NoSkills)], message, timeout, cancel);
+            // A Codex that doesn't know one of these settings names it and stops before it asks anything.
+            while (exitCode != 0 && NoUserName.FirstOrDefault(each => arguments.Contains(each) && errors.Contains($"unknown configuration field `{each.Split('=')[1]}`")) is { } unknown)
+                (output, errors, exitCode) = await Run(service, program, arguments = [.. arguments.Where(each => each != unknown)], message, timeout, cancel);
             heard?.Invoke($"(code {exitCode}) {output}\n{errors}");
             return service.Id switch
             {
@@ -250,8 +251,8 @@ public static class Programs
 
     public const string FiveHours = "Five-hour limit", Weekly = "Weekly limit";
 
-    // Codex would send the list of the player's skills, with folders that hold the user name.
-    private const string NoSkills = "--config=skills.include_instructions=false";
+    // Codex would send the list of the player's skills and the folder it runs in, and both paths hold the user name.
+    private static readonly string[] NoUserName = ["--config=skills.include_instructions=false", "--config=include_environment_context=false"];
 
     private static string[] CodexArguments(string model, string effort, string rules)
     {
@@ -263,7 +264,7 @@ public static class Programs
         // Codex stops at a switch it doesn't know, but keeps knowing old ones. All of these exist in 0.180.
         string[] off = ["shell_tool", "unified_exec", "code_mode_host", "apps", "plugins", "hooks", "view_image", "image_generation", "browser_use", "computer_use", "memories", "goals", "sleep_tool"];
         string[] settings = [$"model_reasoning_effort=\"{effort}\"", $"model_instructions_file={JsonSerializer.Serialize(file)}", "approval_policy=\"never\"", "web_search=\"disabled\"", .. off.Select(each => $"features.{each}=false")];
-        return ["exec", "--model", model, "--ephemeral", "--ignore-user-config", "--ignore-rules", "--no-subagents", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", NoSkills, .. settings.SelectMany(each => new[] { "-c", each }), "-"];
+        return ["exec", "--model", model, "--ephemeral", "--ignore-user-config", "--ignore-rules", "--no-subagents", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", .. NoUserName, .. settings.SelectMany(each => new[] { "-c", each }), "-"];
     }
 
     private static string[] AntigravityArguments(Service service, string model, string effort)
